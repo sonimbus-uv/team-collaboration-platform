@@ -165,6 +165,38 @@ class CoreApiTest {
         assertFalse(e.getMessage().contains("SELECT"), e.getMessage());
     }
 
+    @Test
+    void voiceTokenIsRequestedWithPostAndNoBody() throws ApiException {
+        respond(200, "{\"data\":{\"token\":\"jwt-1\",\"url\":\"ws://192.168.33.30:7880\","
+                + "\"expires_at\":\"2026-11-21T12:05:00Z\"}}");
+
+        VoiceToken token = api.createVoiceToken("c1");
+
+        assertEquals("POST", requestMethod);
+        assertEquals("/api/v1/channels/c1/voice-token", requestPath);
+        assertEquals("", requestBody);
+        assertEquals("jwt-1", token.token());
+        assertEquals("ws://192.168.33.30:7880", token.url());
+        assertEquals(Instant.parse("2026-11-21T12:05:00Z"), token.expiresInstant());
+    }
+
+    @Test
+    void voiceTokenIsNeverPrintedByToString() throws ApiException {
+        respond(200, "{\"data\":{\"token\":\"jwt-secret\",\"url\":\"ws://h\","
+                + "\"expires_at\":\"2026-11-21T12:05:00Z\"}}");
+
+        assertFalse(api.createVoiceToken("c1").toString().contains("jwt-secret"));
+    }
+
+    @Test
+    void voiceTokenErrorsKeepTheirStatus() {
+        respond(422, problem("not-a-voice-channel", 422));
+
+        ApiException e = assertThrows(ApiException.class, () -> api.createVoiceToken("c1"));
+
+        assertEquals(422, e.status());
+    }
+
     private static String problem(String type, int status) {
         return "{\"type\":\"/problems/" + type + "\",\"title\":\"x\",\"status\":" + status + "}";
     }
