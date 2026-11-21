@@ -1,0 +1,57 @@
+package mx.uv.sonimbus.desktop.domain.voice;
+
+import java.util.List;
+import java.util.Objects;
+
+public final class VoiceService {
+
+    private final VoiceTokenGateway tokens;
+    private final VoiceClient client;
+
+    public VoiceService(VoiceTokenGateway tokens, VoiceClient client) {
+        this.tokens = Objects.requireNonNull(tokens);
+        this.client = Objects.requireNonNull(client);
+    }
+
+    public void join(String channelId) throws VoiceException {
+        Objects.requireNonNull(channelId);
+        if (client.state() != VoiceState.DISCONNECTED) {
+            client.disconnect();
+        }
+        client.connect(tokens.issue(channelId));
+    }
+
+    public void leave() {
+        client.disconnect();
+    }
+
+    public void setMicrophoneMuted(boolean muted) {
+        if (client.state() == VoiceState.LISTEN_ONLY) {
+            return;
+        }
+        client.setMicrophoneMuted(muted);
+    }
+
+    public void setCameraEnabled(boolean enabled) {
+        if (client.state() == VoiceState.LISTEN_ONLY) {
+            return;
+        }
+        client.setCameraEnabled(enabled);
+    }
+
+    public VoiceState state() {
+        return client.state();
+    }
+
+    public List<VoiceParticipant> participants() {
+        return client.participants();
+    }
+
+    public void addListener(VoiceListener listener) {
+        client.addListener(listener);
+    }
+
+    public void removeListener(VoiceListener listener) {
+        client.removeListener(listener);
+    }
+}
