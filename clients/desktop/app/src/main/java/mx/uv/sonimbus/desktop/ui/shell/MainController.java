@@ -34,6 +34,7 @@ import mx.uv.sonimbus.desktop.ui.navigation.ContentHost;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceChannelParams;
 
 /**
  * Shell: grupos del usuario, canales del grupo elegido y el canal abierto en el centro. Al
@@ -65,7 +66,7 @@ public class MainController implements Navigable, ContentHost {
     @FXML private Button createTextChannelButton;
     @FXML private ListView<Channel> textChannelsList;
     @FXML private Button createVoiceChannelButton;
-    @FXML private ListView<Channel> voiceChannelsList;    // TODO CU-22: participantes conectados
+    @FXML private ListView<Channel> voiceChannelsList;
     @FXML private Button sharedFilesButton;
     @FXML private Button projectsButton;
     @FXML private Button reportsButton;
@@ -102,6 +103,11 @@ public class MainController implements Navigable, ContentHost {
         textChannelsList.getSelectionModel().selectedItemProperty().addListener((obs, old, channel) -> {
             if (channel != null) {
                 openTextChannel(channel);
+            }
+        });
+        voiceChannelsList.getSelectionModel().selectedItemProperty().addListener((obs, old, channel) -> {
+            if (channel != null) {
+                openVoiceChannel(channel);
             }
         });
         showGroupActions(null);
@@ -260,6 +266,15 @@ public class MainController implements Navigable, ContentHost {
         setSectionHeader("# " + channel.name(), group.name());
     }
 
+    private void openVoiceChannel(Channel channel) {
+        Group group = currentGroup;
+        if (group == null) {
+            return;
+        }
+        viewManager.showContent(View.VOICE_CHANNEL, new VoiceChannelParams(group, channel));
+        setSectionHeader("🔊 " + channel.name(), group.name());
+    }
+
     // --- Otras secciones ---
 
     @FXML
@@ -298,6 +313,9 @@ public class MainController implements Navigable, ContentHost {
         if (view != View.TEXT_CHANNEL) {
             textChannelsList.getSelectionModel().clearSelection();
         }
+        if (view != View.VOICE_CHANNEL) {
+            voiceChannelsList.getSelectionModel().clearSelection();
+        }
         switch (view) {
             case TEXT_CHANNEL -> showSectionHeader("Canal de texto", "", null);
             case VOICE_CHANNEL -> showSectionHeader("Canal de voz", "", null);
@@ -314,6 +332,8 @@ public class MainController implements Navigable, ContentHost {
 
     @Override
     public void clearContent() {
+        textChannelsList.getSelectionModel().clearSelection();
+        voiceChannelsList.getSelectionModel().clearSelection();
         contentPane.getChildren().setAll(emptyStateLabel);
         showSectionHeader("", "", null);
     }

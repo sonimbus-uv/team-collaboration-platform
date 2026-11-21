@@ -63,6 +63,10 @@ public final class BackgroundTasks implements AutoCloseable {
                 }, ui);
     }
 
+    public void onUi(Runnable action) {
+        ui.execute(action);
+    }
+
     @Override
     public void close() {
         if (owned != null) {

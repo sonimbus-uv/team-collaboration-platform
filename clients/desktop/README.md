@@ -54,6 +54,7 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 | Navegación | Vistas, shell, diálogos, parámetros y control de acceso por sesión. |
 | Apariencia | Claro y Oscuro con cambio inmediato y preferencia local. |
 | Perfil | Cambio de contraseña, logout y vinculación de Google integrados. |
+| Voz | Interfaz de voz en `domain/voice`, token de Core y vista del canal con una implementación falsa (SIM-05); la implementación real sobre `livekit-sdk/` está pendiente. |
 | Otras áreas | Conservan sus vistas; su presencia no implica conexión con sus servicios. |
 
 ## Requisitos
