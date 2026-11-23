@@ -67,6 +67,18 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 
 - Maven 3.8.7 o posterior.
 
+- **SDK de LiveKit (`livekit-sdk/`, Gradle).** El escritorio depende de él por coordenadas
+  (`com.github.Trirrin.livekit-java-sdk:rtc:0.1.0-sonimbus.1`), así que antes del primer
+  `mvn -pl app verify`, y cada vez que cambie el fork, hay que publicarlo en `~/.m2` desde la
+  raíz del repositorio:
+
+  ```bash
+  scripts/desktop/build-livekit-sdk.sh
+  ```
+
+  Tarda cerca de un minuto. Los nativos de `webrtc-java` 0.18.0 se eligen por sistema con un
+  perfil de Maven: `linux-x86_64` o `windows-x86_64`.
+
 Los comandos Maven se ejecutan desde `clients/desktop/`. Los scripts de desarrollo
 indican su directorio de ejecución en la sección correspondiente.
 
@@ -77,6 +89,12 @@ mvn -pl app javafx:run
 ```
 
 La clase principal para la ejecución desde el IDE es `mx.uv.sonimbus.desktop.Launcher`.
+
+La voz usa LiveKit real por defecto. Para ejecutar con la implementación falsa:
+
+```bash
+JAVA_TOOL_OPTIONS=-Dsonimbus.voice=fake mvn -pl app javafx:run
+```
 
 ### URL de Auth Service y de Core Service
 
