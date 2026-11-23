@@ -26,6 +26,7 @@
     <monocle.version>21.0.2</monocle.version>
     <livekit.sdk.version>0.1.0-sonimbus.1</livekit.sdk.version>
     <webrtc.java.version>0.18.0</webrtc.java.version>
+    <protobuf.version>3.25.5</protobuf.version>
   </properties>
 
   <dependencyManagement>
