@@ -13,12 +13,15 @@ import io.livekit.sdk.rtc.RtcClient;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import livekit.LivekitRtc;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceError;
@@ -69,6 +72,7 @@ public final class LiveKitVoiceClient implements VoiceClient {
             throw new VoiceException(VoiceError.UNAVAILABLE, e);
         }
         publishMicrophone(opened);
+        opened.client.getRoom().getRemoteParticipants().values().forEach(opened::declineVideo);
         if (opened.closed.get()) {
             throw new VoiceException(VoiceError.UNAVAILABLE);
         }
@@ -200,11 +204,40 @@ public final class LiveKitVoiceClient implements VoiceClient {
         final AtomicBoolean closed = new AtomicBoolean();
         volatile boolean listenOnly;
         volatile boolean microphoneMuted;
+        private final Set<String> declinedVideo = ConcurrentHashMap.newKeySet();
         private final RoomListener roomListener = new Events(this);
 
         Session(RtcClient client) {
             this.client = Objects.requireNonNull(client);
             client.getRoom().addListener(roomListener);
+        }
+
+        void declineVideo(Participant participant) {
+            declineVideo(participant, null);
+        }
+
+        void declineVideo(Participant participant, TrackPublication extra) {
+            List<String> sids = new ArrayList<>();
+            for (TrackPublication publication : participant.getTrackPublications().values()) {
+                collectVideo(publication, sids);
+            }
+            collectVideo(extra, sids);
+            if (sids.isEmpty() || closed.get()) {
+                return;
+            }
+            client.getSignalClient().sendUpdateSubscription(LivekitRtc.UpdateSubscription.newBuilder()
+                    .addAllTrackSids(sids)
+                    .setSubscribe(false)
+                    .build());
+        }
+
+        private void collectVideo(TrackPublication publication, List<String> sids) {
+            if (publication != null
+                    && publication.getType() == TrackType.VIDEO
+                    && publication.getSid() != null
+                    && declinedVideo.add(publication.getSid())) {
+                sids.add(publication.getSid());
+            }
         }
 
         void close() {
@@ -262,6 +295,7 @@ public final class LiveKitVoiceClient implements VoiceClient {
         @Override
         public void onParticipantConnected(Room room, RemoteParticipant participant) {
             if (active()) {
+                owner.declineVideo(participant);
                 VoiceParticipant joined = toParticipant(participant, null);
                 notifyListeners(l -> l.participantJoined(joined));
             }
@@ -277,6 +311,9 @@ public final class LiveKitVoiceClient implements VoiceClient {
 
         @Override
         public void onTrackPublished(Room room, TrackPublication publication, Participant participant) {
+            if (active() && participant instanceof RemoteParticipant) {
+                owner.declineVideo(participant, publication);
+            }
             publicationChanged(publication, participant);
         }
 
