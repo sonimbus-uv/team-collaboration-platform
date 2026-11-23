@@ -90,6 +90,10 @@ mvn -pl app javafx:run
 
 La clase principal para la ejecución desde el IDE es `mx.uv.sonimbus.desktop.Launcher`.
 
+La voz es solo de audio hasta que T-14 valide el video con LiveKit real: el cliente no crea ni
+publica pista de cámara y pide al servidor no suscribirse al video remoto, de modo que no se recibe
+ni se decodifica. `setCameraEnabled` sigue en la interfaz de voz como punto de extensión.
+
 La voz usa LiveKit real por defecto. Para ejecutar con la implementación falsa:
 
 ```bash
