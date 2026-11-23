@@ -316,6 +316,7 @@ class LiveKitVoiceClientTest {
         when(second.getRoom()).thenReturn(secondRoom);
         when(second.connect(anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(secondRoom));
         when(second.createAudioTrack()).thenReturn(mock(LocalAudioTrack.class));
+        when(secondRoom.getRemoteParticipants()).thenReturn(Map.of());
         List<RtcClient> pending = new ArrayList<>(List.of(rtc, second));
         LiveKitVoiceClient sequential = new LiveKitVoiceClient(() -> pending.remove(0));
 
