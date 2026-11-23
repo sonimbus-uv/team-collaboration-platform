@@ -24,6 +24,8 @@
     <mockito.version>5.24.0</mockito.version>
     <testfx.version>4.0.18</testfx.version>
     <monocle.version>21.0.2</monocle.version>
+    <livekit.sdk.version>0.1.0-sonimbus.1</livekit.sdk.version>
+    <webrtc.java.version>0.18.0</webrtc.java.version>
   </properties>
 
   <dependencyManagement>
