@@ -61,27 +61,35 @@ class AuthSession {
 
 class AuthApiClient {
   AuthApiClient({required Uri baseUrl, required http.Client client})
-    : _loginUrl = baseUrl.resolve('/api/v1/auth/login'),
+    : _baseUrl = baseUrl,
       _client = client;
 
-  final Uri _loginUrl;
+  final Uri _baseUrl;
   final http.Client _client;
 
   Future<AuthSession> login({
     required String email,
     required String password,
-  }) async {
+  }) => _request('login', {
+    'email': email,
+    'password': password,
+    'client_type': 'mobile',
+  });
+
+  Future<AuthSession> refresh(String token) =>
+      _request('refresh', {'refresh_token': token});
+
+  Future<AuthSession> _request(
+    String action,
+    Map<String, String> payload,
+  ) async {
     final http.Response response;
     try {
       response = await _client
           .post(
-            _loginUrl,
+            _baseUrl.resolve('/api/v1/auth/$action'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'email': email,
-              'password': password,
-              'client_type': 'mobile',
-            }),
+            body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 15));
     } on http.ClientException {
