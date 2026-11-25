@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'package:http/http.dart' as http;
+
+import 'data/auth/auth-api-client.dart';
+import 'data/auth/auth-repository.dart';
 import 'ui/auth/login.dart';
 import 'ui/auth/recover-password.dart';
 import 'ui/auth/register.dart';
@@ -19,17 +23,33 @@ void main() {
 }
 
 class SonimbusApp extends StatefulWidget {
-  const SonimbusApp({super.key});
+  const SonimbusApp({super.key, this.authRepository});
+  final AuthRepository? authRepository;
 
   @override
   State<SonimbusApp> createState() => _SonimbusAppState();
 }
 
 class _SonimbusAppState extends State<SonimbusApp> {
+  final _client = http.Client();
+  late final _auth =
+      widget.authRepository ??
+      AuthRepository(
+        AuthApiClient(
+          baseUrl: Uri.parse(
+            const String.fromEnvironment(
+              'AUTH_BASE_URL',
+              defaultValue: 'https://localhost:8443',
+            ),
+          ),
+          client: _client,
+        ),
+      );
   final ThemeController _themeController = ThemeController();
 
   @override
   void dispose() {
+    _client.close();
     _themeController.dispose();
     super.dispose();
   }
@@ -49,7 +69,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
             themeMode: currentMode,
             initialRoute: '/login',
             routes: {
-              '/login': (context) => const LoginScreen(),
+              '/login': (context) => LoginScreen(repository: _auth),
               '/register': (context) => const RegisterScreen(),
               '/verify-account': (context) => const VerifyAccountScreen(),
               '/recover-password': (context) => const RecoverPasswordScreen(),
