@@ -1,6 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import 'auth_api_client.dart';
+import 'auth-api-client.dart';
 
 /// Share one instance across the app so refresh-token rotation is serialized.
 class AuthRepository {

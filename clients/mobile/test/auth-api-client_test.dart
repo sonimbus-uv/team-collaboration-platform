@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mobile/data/auth/auth_api_client.dart';
+import 'package:mobile/data/auth/auth-api-client.dart';
 
 void main() {
   final origin = Uri.parse('https://example.test');
