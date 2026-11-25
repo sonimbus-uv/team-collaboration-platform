@@ -1,0 +1,73 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'auth_api_client.dart';
+
+/// Share one instance across the app so refresh-token rotation is serialized.
+class AuthRepository {
+  AuthRepository(
+    this._api, {
+    FlutterSecureStorage storage = const FlutterSecureStorage(),
+    DateTime Function()? clock,
+  }) : _storage = storage,
+       _now = clock ?? DateTime.now;
+
+  static const _key = 'sonimbus.auth.refresh.v1';
+  final AuthApiClient _api;
+  final FlutterSecureStorage _storage;
+  final DateTime Function() _now;
+  Future<void> _pending = Future.value();
+  AuthSession? _session;
+  DateTime? _accessExpiresAt;
+
+  Future<T> _serialize<T>(Future<T> Function() operation) {
+    final result = _pending.then((_) => operation());
+    _pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  Future<AuthSession> login({
+    required String email,
+    required String password,
+  }) => _serialize(() async {
+    final started = _now();
+    final session = await _api.login(email: email, password: password);
+    return _save(session, started);
+  });
+
+  /// Called on startup and before making authenticated requests.
+  Future<AuthSession?> restoreSession() => _serialize(() async {
+    final current = _session;
+    final now = _now();
+    if (current != null &&
+        now.isBefore(current.sessionExpiresAt) &&
+        now.isBefore(_accessExpiresAt!)) {
+      return current;
+    }
+    _session = null;
+    if (current != null && !now.isBefore(current.sessionExpiresAt)) {
+      await _storage.delete(key: _key);
+      return null;
+    }
+    final token = await _storage.read(key: _key);
+    if (token == null) return null;
+    // Consume before sending: after a crash or timeout rotation may have committed.
+    await _storage.delete(key: _key);
+    try {
+      final session = await _api.refresh(token);
+      return await _save(session, now);
+    } on LoginException catch (error) {
+      if (error.statusCode == 401) return null;
+      if (error.statusCode == 429 || error.statusCode == 503) {
+        await _storage.write(key: _key, value: token);
+      }
+      rethrow;
+    }
+  });
+
+  Future<AuthSession> _save(AuthSession session, DateTime started) async {
+    await _storage.write(key: _key, value: session.refreshToken);
+    _accessExpiresAt = started.add(session.accessExpiresIn);
+    _session = session;
+    return session;
+  }
+}
