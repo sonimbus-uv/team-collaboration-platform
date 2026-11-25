@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/auth/auth-repository.dart';
-import 'loginViewModel.dart';
+import '../../ViewModels/auth/login-view-model.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
