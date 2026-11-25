@@ -1,0 +1,106 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+enum LoginFailure { invalidCredentials, connection, invalidResponse, server }
+
+class LoginException implements Exception {
+  const LoginException(this.reason, {this.statusCode});
+
+  final LoginFailure reason;
+  final int? statusCode;
+}
+
+class AuthSession {
+  const AuthSession({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.accessExpiresIn,
+    required this.sessionExpiresAt,
+    required this.sessionId,
+    required this.accountId,
+  });
+
+  final String accessToken;
+  final String refreshToken;
+  final Duration accessExpiresIn;
+  final DateTime sessionExpiresAt;
+  final String sessionId;
+  final String accountId;
+
+  factory AuthSession.fromJson(Object? json) {
+    if (json
+        case {
+          'access_token': String access,
+          'refresh_token': String refresh,
+          'token_type': 'Bearer',
+          'access_expires_in': int seconds,
+          'session_expires_at': String expiry,
+          'sid': String sid,
+          'account_id': String account,
+        }
+        when access.isNotEmpty &&
+            refresh.isNotEmpty &&
+            sid.isNotEmpty &&
+            account.isNotEmpty &&
+            seconds > 0 &&
+            seconds <= 900) {
+      return AuthSession(
+        accessToken: access,
+        refreshToken: refresh,
+        accessExpiresIn: Duration(seconds: seconds),
+        sessionExpiresAt: DateTime.parse(expiry),
+        sessionId: sid,
+        accountId: account,
+      );
+    }
+    throw const FormatException('Invalid session response');
+  }
+}
+
+class AuthApiClient {
+  AuthApiClient({required Uri baseUrl, required http.Client client})
+    : _loginUrl = baseUrl.resolve('/api/v1/auth/login'),
+      _client = client;
+
+  final Uri _loginUrl;
+  final http.Client _client;
+
+  Future<AuthSession> login({
+    required String email,
+    required String password,
+  }) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            _loginUrl,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email,
+              'password': password,
+              'client_type': 'mobile',
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on http.ClientException {
+      throw const LoginException(LoginFailure.connection);
+    } on TimeoutException {
+      throw const LoginException(LoginFailure.connection);
+    }
+    if (response.statusCode != 200) {
+      throw LoginException(
+        response.statusCode == 401
+            ? LoginFailure.invalidCredentials
+            : LoginFailure.server,
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      return AuthSession.fromJson(jsonDecode(utf8.decode(response.bodyBytes)));
+    } on FormatException {
+      throw const LoginException(LoginFailure.invalidResponse);
+    }
+  }
+}
