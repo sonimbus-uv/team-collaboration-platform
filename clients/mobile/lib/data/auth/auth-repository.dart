@@ -34,6 +34,14 @@ class AuthRepository {
     return _save(session, started);
   });
 
+  Future<void> logout() => _serialize(() async {
+    final token = _session?.refreshToken ?? await _storage.read(key: _key);
+    if (token != null) await _api.logout(token);
+    await _storage.delete(key: _key);
+    _session = null;
+    _accessExpiresAt = null;
+  });
+
   /// Called on startup and before making authenticated requests.
   Future<AuthSession?> restoreSession() => _serialize(() async {
     final current = _session;

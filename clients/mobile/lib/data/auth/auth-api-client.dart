@@ -83,6 +83,23 @@ class AuthApiClient {
     String action,
     Map<String, String> payload,
   ) async {
+    final response = await _post(action, payload, 200);
+    try {
+      return AuthSession.fromJson(jsonDecode(utf8.decode(response.bodyBytes)));
+    } on FormatException {
+      throw const LoginException(LoginFailure.invalidResponse);
+    }
+  }
+
+  Future<void> logout(String token) async {
+    await _post('logout', {'refresh_token': token}, 204);
+  }
+
+  Future<http.Response> _post(
+    String action,
+    Map<String, String> payload,
+    int expectedStatus,
+  ) async {
     final http.Response response;
     try {
       response = await _client
@@ -97,7 +114,7 @@ class AuthApiClient {
     } on TimeoutException {
       throw const LoginException(LoginFailure.connection);
     }
-    if (response.statusCode != 200) {
+    if (response.statusCode != expectedStatus) {
       throw LoginException(
         response.statusCode == 401
             ? LoginFailure.invalidCredentials
@@ -105,10 +122,6 @@ class AuthApiClient {
         statusCode: response.statusCode,
       );
     }
-    try {
-      return AuthSession.fromJson(jsonDecode(utf8.decode(response.bodyBytes)));
-    } on FormatException {
-      throw const LoginException(LoginFailure.invalidResponse);
-    }
+    return response;
   }
 }

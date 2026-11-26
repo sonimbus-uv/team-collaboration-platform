@@ -9,6 +9,12 @@ import 'package:mobile/main.dart';
 class _Repository extends Fake implements AuthRepository {
   final response = Completer<AuthSession>();
   int calls = 0;
+  int logoutCalls = 0;
+  @override
+  Future<void> logout() async {
+    logoutCalls++;
+  }
+
   @override
   Future<AuthSession> login({required String email, required String password}) {
     expect(email, 'user@example.com');
@@ -19,6 +25,35 @@ class _Repository extends Fake implements AuthRepository {
 }
 
 void main() {
+  testWidgets('confirmed logout removes protected routes', (tester) async {
+    final repository = _Repository();
+    await tester.pumpWidget(SonimbusApp(authRepository: repository));
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushNamed('/main-menu');
+    await tester.pumpAndSettle();
+    navigator.pushNamed('/profile');
+    await tester.pumpAndSettle();
+    final logout = find.text('Cerrar sesión');
+    await tester.ensureVisible(logout);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(repository.logoutCalls, 0);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(AlertDialog), matching: logout),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.logoutCalls, 1);
+    expect(
+      find.widgetWithText(ElevatedButton, 'Iniciar sesión'),
+      findsOneWidget,
+    );
+    expect(navigator.canPop(), isFalse);
+  });
+
   for (final accepted in [false, true]) {
     testWidgets('Login handles accepted=$accepted', (tester) async {
       final repository = _Repository();

@@ -27,6 +27,11 @@ void main() {
             ? 'login'
             : body['refresh_token'] as String,
       );
+      if (req.url.path == '/api/v1/auth/logout') {
+        expect(req.method, 'POST');
+        expect(body.keys, ['refresh_token']);
+        return http.Response('', status);
+      }
       final n = requests.length;
       return http.Response(
         jsonEncode({
@@ -63,6 +68,21 @@ void main() {
     expect(requests, ['login', 'refresh1', 'refresh2']);
     expect(sessions.map((s) => s?.accessToken), ['access3', 'access3']);
   });
+
+  test(
+    'logout retries failed revocation and clears stored and cached sessions',
+    () async {
+      final repo = open();
+      await repo.login(email: 'user@example.test', password: 'password');
+      status = 503;
+      await expectLater(repo.logout(), throwsA(isA<LoginException>()));
+      status = 204;
+      await repo.logout();
+      expect(await repo.restoreSession(), isNull);
+      expect(await open().restoreSession(), isNull);
+      expect(requests, ['login', 'refresh1', 'refresh1']);
+    },
+  );
 
   for (final code in [401, 429, 500, 503]) {
     test('handles refresh status $code across restart', () async {

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../data/auth/auth-repository.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, required this.repository});
+  final AuthRepository repository;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -36,62 +38,92 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final appColors = Theme.of(context).extension<AppThemeColors>()!;
 
+    bool pending = false;
+    String? error;
     showDialog(
+      barrierDismissible: false,
       context: context,
       builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          backgroundColor: colorScheme.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: appColors.divider),
-          ),
-          title: Text(
-            '¿Cerrar sesión?',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          content: Text(
-            'Tendrás que volver a iniciar sesión para ver tus grupos y mensajes en este equipo.',
-            style: TextStyle(color: colorScheme.onSurfaceVariant),
-          ),
-          actionsPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              style: TextButton.styleFrom(
-                foregroundColor: colorScheme.onSurfaceVariant,
+        return StatefulBuilder(
+          builder: (context, updateDialog) => PopScope(
+            canPop: !pending,
+            child: AlertDialog(
+              backgroundColor: colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: appColors.divider),
               ),
-              child: const Text(
-                'Cancelar',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                // TODO: Ejecutar lógica de CU-06 Cerrar sesión
-                Navigator.of(dialogContext)
-                    .pushNamedAndRemoveUntil('/login', (route) => false);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
+              title: Text(
+                '¿Cerrar sesión?',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: colorScheme.onSurface,
                 ),
-                elevation: 0,
               ),
-              child: const Text(
-                'Cerrar sesión',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              content: Text(
+                error ?? 'Tendrás que volver a iniciar sesión para ver tus grupos y mensajes en este equipo.',
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
+              actionsPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: pending
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colorScheme.onSurfaceVariant,
+                  ),
+                  child: const Text(
+                    'Cancelar',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: pending
+                      ? null
+                      : () async {
+                          if (pending) return;
+                          updateDialog(() {
+                            pending = true;
+                            error = null;
+                          });
+                          try {
+                            await widget.repository.logout();
+                          } on Exception {
+                            if (dialogContext.mounted)
+                              updateDialog(() {
+                                pending = false;
+                                error = 'No se pudo cerrar la sesión. Inténtalo de nuevo.';
+                              });
+                            return;
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.of(dialogContext).pushNamedAndRemoveUntil(
+                              '/login',
+                              (route) => false,
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colorScheme.primary,
+                    foregroundColor: colorScheme.onPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    elevation: 0,
+                  ),
+                  child: Text(
+                    pending ? 'Cerrando sesión…' : 'Cerrar sesión',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -163,37 +195,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            secondary: Icon(
-              isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-              color: colorScheme.primary,
-            ),
-            title: Text(
-              'Modo oscuro',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                color: colorScheme.primary,
               ),
-            ),
-            subtitle: Text(
-              isDark ? 'Activado' : 'Desactivado (modo claro)',
-              style: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-                fontSize: 12,
+              title: Text(
+                'Modo oscuro',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface,
+                ),
               ),
+              subtitle: Text(
+                isDark ? 'Activado' : 'Desactivado (modo claro)',
+                style: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
+              ),
+              value: isDark,
+              activeThumbColor: colorScheme.onPrimary,
+              activeTrackColor: colorScheme.primary,
+              inactiveThumbColor: colorScheme.outline,
+              inactiveTrackColor: appColors.highlight,
+              onChanged: (enabled) {
+                themeController.setThemeMode(
+                  enabled ? ThemeMode.dark : ThemeMode.light,
+                );
+              },
             ),
-            value: isDark,
-            activeThumbColor: colorScheme.onPrimary,
-            activeTrackColor: colorScheme.primary,
-            inactiveThumbColor: colorScheme.outline,
-            inactiveTrackColor: appColors.highlight,
-            onChanged: (enabled) {
-              themeController.setThemeMode(
-                enabled ? ThemeMode.dark : ThemeMode.light,
-              );
-            },
           ),
         ],
       ),

@@ -77,7 +77,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/text-channel': (context) => const TextChannelView(),
               '/main-menu': (context) => const MainShellScreen(),
               '/notifications': (context) => const NotificationsScreen(),
-              '/profile': (context) => const ProfileScreen(),
+              '/profile': (context) => ProfileScreen(repository: _auth),
               '/group-settings': (context) => const GroupSettingsScreen(),
             },
           );
