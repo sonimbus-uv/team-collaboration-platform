@@ -49,7 +49,7 @@ Contexto mínimo para trabajar cada módulo de forma independiente. Los contrato
 - **Responsable:** @Maple-M136279841 · [`services/files/`](../../services/files/)
 - **Casos de uso:** CU-23 y CU-24.
 - **Requisitos:** RF-MSG-04, RF-MSG-08 · RNF-DIS-01 · RNF-SEG-02, 03.
-- **Decisiones:** D-03 (Elixir), D-13 (esquema `files`). La transferencia (gRPC o REST) está pendiente.
+- **Decisiones:** D-03 (Elixir), D-13 (esquema `files`). Los clientes transfieren archivos por REST ([borrador OpenAPI](../../contracts/openapi/files.yaml)).
 - **Consume:** `checkAccess` de Core para decidir quién puede ver un archivo.
 
 ### Report Service
