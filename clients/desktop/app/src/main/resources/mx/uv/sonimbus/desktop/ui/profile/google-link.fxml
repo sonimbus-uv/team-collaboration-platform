@@ -39,12 +39,8 @@
                 onAction="#onToggleGooglePasswordVisibility"/>
         </HBox>
     </VBox>
-    <HBox spacing="10">
-        <Button fx:id="linkGoogleButton" text="Vincular Google" styleClass="button-primary"
-            onAction="#onLinkGoogle"/>
-        <Button fx:id="refreshGoogleConnectionButton" text="Consultar estado"
-            styleClass="button-secondary" onAction="#onRefreshGoogleConnection"/>
-    </HBox>
+    <Button fx:id="linkGoogleButton" text="Comprobando vinculación…" styleClass="button-primary"
+        onAction="#onLinkGoogle"/>
     <Button fx:id="cancelGoogleLinkButton" text="Cancelar vinculación" visible="false"
         managed="false" styleClass="button-secondary" onAction="#onCancelGoogleLink"/>
 </VBox>

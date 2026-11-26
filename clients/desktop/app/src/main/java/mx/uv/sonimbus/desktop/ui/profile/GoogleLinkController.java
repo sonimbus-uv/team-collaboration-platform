@@ -54,7 +54,6 @@ public final class GoogleLinkController {
     @FXML private TextField googlePasswordVisibleField;
     @FXML private ToggleButton showGooglePasswordToggle;
     @FXML private Button linkGoogleButton;
-    @FXML private Button refreshGoogleConnectionButton;
     @FXML private Button cancelGoogleLinkButton;
 
     public GoogleLinkController(
@@ -101,13 +100,6 @@ public final class GoogleLinkController {
 
     ReadOnlyStringProperty linkedEmailProperty() {
         return linkedEmail.getReadOnlyProperty();
-    }
-
-    @FXML
-    private void onRefreshGoogleConnection() {
-        if (!busy.get() && active) {
-            loadConnection();
-        }
     }
 
     private void loadConnection() {
@@ -230,7 +222,6 @@ public final class GoogleLinkController {
         busy.set(value);
         BusyButton.setBusy(linkGoogleButton, value && linking, "Esperando a Google…");
         linkGoogleButton.setDisable(value || linked || !sessions.isAuthenticated());
-        refreshGoogleConnectionButton.setDisable(value || !sessions.isAuthenticated());
         googlePasswordField.setEditable(!value);
         googlePasswordVisibleField.setEditable(!value);
         showGooglePasswordToggle.setDisable(value);
@@ -241,7 +232,7 @@ public final class GoogleLinkController {
                             ? "Google vinculado"
                             : reauthenticationRequired
                                     ? "Confirmar y vincular Google"
-                                    : "Vincular Google");
+                                    : "Google no vinculado");
         }
     }
 
