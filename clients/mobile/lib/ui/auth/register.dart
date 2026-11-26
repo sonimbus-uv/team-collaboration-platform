@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/auth/registerViewModel.dart';
+import '../../data/auth/auth-repository.dart';
+import 'verify-account.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({super.key, required this.repository});
+  final AuthRepository repository;
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -12,7 +16,7 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
+  late final _model = RegisterViewModel(widget.repository);
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -20,15 +24,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
-  // Estados de error basados en el FXML
-  bool _hasGeneralError = false;
-  String _generalErrorMessage = '';
-  bool _showResendLink = false;
-  bool _hasConfirmPasswordError = false;
-
   @override
   void dispose() {
-    _nameController.dispose();
+    _model.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -43,26 +41,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _obscureConfirmPassword = !_obscureConfirmPassword);
   }
 
-  void _handleRegister() {
-    if (_passwordController.text != _confirmPasswordController.text) {
-      setState(() => _hasConfirmPasswordError = true);
-      return;
-    } else {
-      setState(() => _hasConfirmPasswordError = false);
-    }
-
-    // TODO: Conectar con Auth Service (RF-AUTH-01)
-    if (_nameController.text.isEmpty ||
-        _emailController.text.isEmpty ||
-        _passwordController.text.isEmpty) {
-      setState(() {
-        _hasGeneralError = true;
-        _generalErrorMessage = 'Completa todos los campos correctamente.';
-        _showResendLink = false;
-      });
-    } else {
-      setState(() => _hasGeneralError = false);
-    }
+  Future<void> _handleRegister() async {
+    final attempt = await _model.register(
+      _emailController.text,
+      _passwordController.text,
+      _confirmPasswordController.text,
+    );
+    if (!mounted || attempt == null) return;
+    final repository = widget.repository;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            VerifyAccountScreen(repository: repository, attempt: attempt),
+      ),
+    );
   }
 
   @override
@@ -72,335 +65,319 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final appColors = theme.extension<AppThemeColors>()!;
     final isDark = theme.brightness == Brightness.dark;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: _buildThemeToggle(context, colorScheme, isDark),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32.0,
-                      vertical: 40.0,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: appColors.divider),
-                      boxShadow: isDark
-                          ? null
-                          : [
-                              BoxShadow(
-                                color: colorScheme.onSurface.withValues(
-                                  alpha: 0.06,
+    return ListenableBuilder(
+      listenable: _model,
+      builder: (context, _) => AbsorbPointer(
+        absorbing: _model.busy,
+        child: Scaffold(
+          appBar: _model.busy
+              ? const PreferredSize(
+                  preferredSize: Size.fromHeight(3),
+                  child: LinearProgressIndicator(),
+                )
+              : null,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24.0),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: _buildThemeToggle(context, colorScheme, isDark),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 32.0,
+                          vertical: 40.0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: appColors.divider),
+                          boxShadow: isDark
+                              ? null
+                              : [
+                                  BoxShadow(
+                                    color: colorScheme.onSurface.withValues(
+                                      alpha: 0.06,
+                                    ),
+                                    blurRadius: 15,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ],
+                        ),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Logo
+                              Align(
+                                alignment: Alignment.center,
+                                child: Container(
+                                  width: 64,
+                                  height: 64,
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '[Logo]',
+                                    style: TextStyle(
+                                      color: colorScheme.onPrimary,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
                                 ),
-                                blurRadius: 15,
-                                offset: const Offset(0, 5),
                               ),
-                            ],
-                    ),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Logo
-                          Align(
-                            alignment: Alignment.center,
-                            child: Container(
-                              width: 64,
-                              height: 64,
-                              decoration: BoxDecoration(
-                                color: colorScheme.primary,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '[Logo]',
+                              const SizedBox(height: 24),
+
+                              Text(
+                                'Crear cuenta',
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  color: colorScheme.onPrimary,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w800,
+                                  color: colorScheme.onSurface,
                                 ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Todos los campos son obligatorios',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 32),
 
-                          Text(
-                            'Crear cuenta',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Todos los campos son obligatorios',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 32),
+                              if (_model.error != null)
+                                _buildGeneralErrorBanner(
+                                  colorScheme,
+                                  appColors,
+                                ),
 
-                          if (_hasGeneralError)
-                            _buildGeneralErrorBanner(colorScheme, appColors),
+                              Text(
+                                'Correo electrónico',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                enabled: !_model.busy,
+                                controller: _emailController,
+                                keyboardType: TextInputType.emailAddress,
+                                cursorColor: colorScheme.primary,
+                                style: TextStyle(color: colorScheme.onSurface),
+                                decoration: _buildInputDecoration(
+                                  'nombre@correo.com',
+                                ),
+                              ),
+                              const SizedBox(height: 20),
 
-                          Text(
-                            'Nombre completo',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _nameController,
-                            keyboardType: TextInputType.name,
-                            cursorColor: colorScheme.primary,
-                            style: TextStyle(color: colorScheme.onSurface),
-                            decoration: _buildInputDecoration('Tu nombre'),
-                          ),
-                          const SizedBox(height: 20),
+                              Text(
+                                'Contraseña',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                enabled: !_model.busy,
+                                controller: _passwordController,
+                                obscureText: _obscurePassword,
+                                cursorColor: colorScheme.primary,
+                                style: TextStyle(color: colorScheme.onSurface),
+                                decoration: _buildInputDecoration('••••••••')
+                                    .copyWith(
+                                      suffixIcon: _buildVisibilityToggle(
+                                        _obscurePassword,
+                                        _togglePasswordVisibility,
+                                        colorScheme,
+                                        appColors,
+                                      ),
+                                    ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'De 8 a 128 caracteres, con al menos una mayúscula, una minúscula, un número y un símbolo.',
+                                style: TextStyle(
+                                  color: colorScheme.onSurfaceVariant,
+                                  fontSize: 12,
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
 
-                          Text(
-                            'Correo electrónico',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            cursorColor: colorScheme.primary,
-                            style: TextStyle(color: colorScheme.onSurface),
-                            decoration: _buildInputDecoration(
-                              'nombre@correo.com',
-                            ),
-                          ),
-                          const SizedBox(height: 20),
+                              Text(
+                                'Confirmar contraseña',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextFormField(
+                                enabled: !_model.busy,
+                                controller: _confirmPasswordController,
+                                obscureText: _obscureConfirmPassword,
+                                cursorColor: colorScheme.primary,
+                                style: TextStyle(color: colorScheme.onSurface),
+                                decoration: _buildInputDecoration('••••••••')
+                                    .copyWith(
+                                      suffixIcon: _buildVisibilityToggle(
+                                        _obscureConfirmPassword,
+                                        _toggleConfirmPasswordVisibility,
+                                        colorScheme,
+                                        appColors,
+                                      ),
+                                    ),
+                              ),
 
-                          Text(
-                            'Contraseña',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            cursorColor: colorScheme.primary,
-                            style: TextStyle(color: colorScheme.onSurface),
-                            decoration: _buildInputDecoration('••••••••')
-                                .copyWith(
-                                  suffixIcon: _buildVisibilityToggle(
-                                    _obscurePassword,
-                                    _togglePasswordVisibility,
-                                    colorScheme,
-                                    appColors,
+                              const SizedBox(height: 32),
+
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: colorScheme.primary,
+                                  foregroundColor: colorScheme.onPrimary,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 16,
+                                  ),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
                                   ),
                                 ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'De 8 a 128 caracteres, con al menos una mayúscula, una minúscula, un número y un símbolo.',
-                            style: TextStyle(
-                              color: colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-
-                          Text(
-                            'Confirmar contraseña',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextFormField(
-                            controller: _confirmPasswordController,
-                            obscureText: _obscureConfirmPassword,
-                            cursorColor: colorScheme.primary,
-                            style: TextStyle(color: colorScheme.onSurface),
-                            decoration: _buildInputDecoration('••••••••')
-                                .copyWith(
-                                  suffixIcon: _buildVisibilityToggle(
-                                    _obscureConfirmPassword,
-                                    _toggleConfirmPasswordVisibility,
-                                    colorScheme,
-                                    appColors,
+                                onPressed: _model.busy ? null : _handleRegister,
+                                child: const Text(
+                                  'Crear cuenta',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                          ),
+                              ),
+                              const SizedBox(height: 24),
 
-                          if (_hasConfirmPasswordError)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6.0),
-                              child: Row(
+                              Row(
                                 children: [
-                                  Icon(
-                                    Icons.error_outline,
-                                    color: colorScheme.error,
-                                    size: 16,
-                                  ),
-                                  const SizedBox(width: 6),
                                   Expanded(
+                                    child: Divider(color: appColors.divider),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
                                     child: Text(
-                                      'Las contraseñas no coinciden.',
+                                      'o',
                                       style: TextStyle(
-                                        color: colorScheme.error,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
+                                        color: colorScheme.onSurfaceVariant,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Divider(color: appColors.divider),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 24),
+
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  side: BorderSide(color: colorScheme.outline),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  foregroundColor: colorScheme.onSurface,
+                                ),
+                                onPressed: () {},
+                                icon: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: colorScheme.outline,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                    color: appColors.highlight,
+                                  ),
+                                  child: Text(
+                                    'G',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                                label: const Text(
+                                  'Continuar con Google',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 32),
+
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  Text(
+                                    '¿Ya tienes cuenta? ',
+                                    style: TextStyle(
+                                      color: colorScheme.onSurfaceVariant,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () {
+                                      Navigator.pop(
+                                        context,
+                                      ); // Regresa al Login
+                                    },
+                                    child: Text(
+                                      'Iniciar sesión',
+                                      style: TextStyle(
+                                        color: colorScheme.primary,
+                                        fontWeight: FontWeight.w800,
+                                        decoration: TextDecoration.underline,
+                                        decorationColor: colorScheme.primary,
+                                        fontSize: 14,
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                          const SizedBox(height: 32),
-
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: colorScheme.primary,
-                              foregroundColor: colorScheme.onPrimary,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                            ),
-                            onPressed: _handleRegister,
-                            child: const Text(
-                              'Crear cuenta',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Divider(color: appColors.divider),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                ),
-                                child: Text(
-                                  'o',
-                                  style: TextStyle(
-                                    color: colorScheme.onSurfaceVariant,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Divider(color: appColors.divider),
-                              ),
                             ],
                           ),
-                          const SizedBox(height: 24),
-
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              side: BorderSide(color: colorScheme.outline),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              foregroundColor: colorScheme.onSurface,
-                            ),
-                            onPressed: () {},
-                            icon: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: colorScheme.outline),
-                                borderRadius: BorderRadius.circular(4),
-                                color: appColors.highlight,
-                              ),
-                              child: Text(
-                                'G',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                            label: const Text(
-                              'Continuar con Google',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 32),
-
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '¿Ya tienes cuenta? ',
-                                style: TextStyle(
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              GestureDetector(
-                                onTap: () {
-                                  Navigator.pop(context); // Regresa al Login
-                                },
-                                child: Text(
-                                  'Iniciar sesión',
-                                  style: TextStyle(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w800,
-                                    decoration: TextDecoration.underline,
-                                    decorationColor: colorScheme.primary,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -458,30 +435,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _generalErrorMessage,
+                  _model.error!,
                   style: TextStyle(
                     color: colorScheme.error,
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                if (_showResendLink)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4.0),
-                    child: GestureDetector(
-                      onTap: () {},
-                      child: Text(
-                        '¿No recibiste el correo de verificación?',
-                        style: TextStyle(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.underline,
-                          decorationColor: colorScheme.primary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'auth-api-client.dart';
+import 'registration-attempt.dart';
 
 /// Share one instance across the app so refresh-token rotation is serialized.
 class AuthRepository {
@@ -33,6 +34,13 @@ class AuthRepository {
     final session = await _api.login(email: email, password: password);
     return _save(session, started);
   });
+
+  Future<RegistrationAttempt> register(String email, String password) =>
+      _api.register(email, password);
+  Future<RegistrationAttempt> resendVerification(RegistrationAttempt attempt) =>
+      _api.resendVerification(attempt);
+  Future<void> verifyEmail(String id, String code) =>
+      _api.verifyEmail(id, code);
 
   Future<void> logout() => _serialize(() async {
     final token = _session?.refreshToken ?? await _storage.read(key: _key);

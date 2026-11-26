@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'registration-attempt.dart';
+
 enum LoginFailure { invalidCredentials, connection, invalidResponse, server }
 
 class LoginException implements Exception {
@@ -89,6 +91,51 @@ class AuthApiClient {
     } on FormatException {
       throw const LoginException(LoginFailure.invalidResponse);
     }
+  }
+
+  Future<RegistrationAttempt> register(String email, String password) async =>
+      _attempt(
+        await _post('register', {'email': email, 'password': password}, 201),
+        email,
+      );
+
+  Future<RegistrationAttempt> resendVerification(
+    RegistrationAttempt attempt,
+  ) async => _attempt(
+    await _post('resend-verification', {
+      'registration_attempt_id': attempt.id,
+    }, 202),
+    attempt.email,
+  );
+
+  Object? _json(http.Response response) {
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw const LoginException(LoginFailure.invalidResponse);
+    }
+  }
+
+  RegistrationAttempt _attempt(http.Response response, String email) {
+    if (_json(response) case {
+      'registration_attempt_id': String id,
+      'expires_at': String expiry,
+      'verification_email_sent': bool sent,
+    }) {
+      final expiresAt = DateTime.tryParse(expiry);
+      if (id.isNotEmpty && expiresAt != null)
+        return RegistrationAttempt(id, email, expiresAt, sent);
+    }
+    throw const LoginException(LoginFailure.invalidResponse);
+  }
+
+  Future<void> verifyEmail(String id, String code) async {
+    final response = await _post('verify-email', {
+      'registration_attempt_id': id,
+      'code': code,
+    }, 200);
+    if (_json(response) case {'email_verified': true}) return;
+    throw const LoginException(LoginFailure.invalidResponse);
   }
 
   Future<void> logout(String token) async {

@@ -7,7 +7,6 @@ import 'data/auth/auth-repository.dart';
 import 'ui/auth/login.dart';
 import 'ui/auth/recover-password.dart';
 import 'ui/auth/register.dart';
-import 'ui/auth/verify-account.dart';
 import 'ui/groups/group-settings.dart';
 import 'ui/notifications/notifications.dart';
 import 'ui/profile/profile.dart';
@@ -70,8 +69,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
             initialRoute: '/login',
             routes: {
               '/login': (context) => LoginScreen(repository: _auth),
-              '/register': (context) => const RegisterScreen(),
-              '/verify-account': (context) => const VerifyAccountScreen(),
+              '/register': (context) => RegisterScreen(repository: _auth),
               '/recover-password': (context) => const RecoverPasswordScreen(),
               '/voice-channel': (context) => const VoiceChannelView(),
               '/text-channel': (context) => const TextChannelView(),
