@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/profile/profileViewModel.dart';
 import '../../data/auth/auth-repository.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
@@ -13,6 +14,8 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  late final _model = ProfileViewModel(widget.repository);
+
   // Controladores de texto
   final _nameController = TextEditingController(text: 'Luis Vázquez');
   final _currentPasswordController = TextEditingController();
@@ -27,6 +30,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _model.dispose();
     _nameController.dispose();
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
@@ -38,15 +42,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final appColors = Theme.of(context).extension<AppThemeColors>()!;
 
-    bool pending = false;
-    String? error;
+    _model.clearLogoutError();
     showDialog(
       barrierDismissible: false,
       context: context,
       builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (context, updateDialog) => PopScope(
-            canPop: !pending,
+        return ListenableBuilder(
+          listenable: _model,
+          builder: (context, child) => PopScope(
+            canPop: !_model.isLoggingOut,
             child: AlertDialog(
               backgroundColor: colorScheme.surface,
               shape: RoundedRectangleBorder(
@@ -62,7 +66,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               content: Text(
-                error ?? 'Tendrás que volver a iniciar sesión para ver tus grupos y mensajes en este equipo.',
+                _model.logoutError ?? 'Tendrás que volver a iniciar sesión para ver tus grupos y mensajes en este equipo.',
                 style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
               actionsPadding: const EdgeInsets.symmetric(
@@ -71,7 +75,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: pending
+                  onPressed: _model.isLoggingOut
                       ? null
                       : () => Navigator.of(dialogContext).pop(),
                   style: TextButton.styleFrom(
@@ -83,25 +87,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 ElevatedButton(
-                  onPressed: pending
+                  onPressed: _model.isLoggingOut
                       ? null
                       : () async {
-                          if (pending) return;
-                          updateDialog(() {
-                            pending = true;
-                            error = null;
-                          });
-                          try {
-                            await widget.repository.logout();
-                          } on Exception {
-                            if (dialogContext.mounted)
-                              updateDialog(() {
-                                pending = false;
-                                error = 'No se pudo cerrar la sesión. Inténtalo de nuevo.';
-                              });
-                            return;
-                          }
-                          if (dialogContext.mounted) {
+                          final success = await _model.logout();
+                          if (success && dialogContext.mounted) {
                             Navigator.of(dialogContext).pushNamedAndRemoveUntil(
                               '/login',
                               (route) => false,
@@ -117,7 +107,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     elevation: 0,
                   ),
                   child: Text(
-                    pending ? 'Cerrando sesión…' : 'Cerrar sesión',
+                    _model.isLoggingOut ? 'Cerrando sesión…' : 'Cerrar sesión',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
