@@ -40,6 +40,10 @@ defmodule CoreWeb.Router do
     post "/channels/:channel_id/messages/:id/reactions", MessageController, :react
     post "/channels/:channel_id/voice-token", VoiceController, :create
 
+    get "/me/notifications", NotificationController, :index
+    post "/me/notifications/read-all", NotificationController, :read_all
+    post "/me/notifications/:id/read", NotificationController, :read
+
     get "/me/profile", ProfileController, :show
     put "/me/profile", ProfileController, :update
 
