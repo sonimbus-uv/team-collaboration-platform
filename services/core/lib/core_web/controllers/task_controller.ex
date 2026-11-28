@@ -37,4 +37,16 @@ defmodule CoreWeb.TaskController do
       send_resp(conn, :no_content, "")
     end
   end
+
+  def assign(conn, %{"id" => id} = params) do
+    with {:ok, task} <- Tasks.assign_task(id, conn.assigns.current_user_id, params) do
+      json(conn, %{data: TaskJSON.task(task)})
+    end
+  end
+
+  def status(conn, %{"id" => id} = params) do
+    with {:ok, task} <- Tasks.change_status(id, conn.assigns.current_user_id, params) do
+      json(conn, %{data: TaskJSON.task(task)})
+    end
+  end
 end

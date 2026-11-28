@@ -1,6 +1,7 @@
 defmodule Core.Tasks do
   import Ecto.Query
 
+  alias Core.Authorization
   alias Core.Community.{Group, Member}
   alias Core.Projects
   alias Core.Projects.{Project, Task}
@@ -49,6 +50,67 @@ defmodule Core.Tasks do
       apply_versioned(task, group, version, changeset.changes)
     end
   end
+
+  def assign_task(task_id, user_id, attrs) do
+    with {:ok, task, project, group, role} <- fetch_for_member(task_id, user_id),
+         :ok <- require_writable(project, group),
+         :ok <- Authorization.authorize(group.id, role, :manage_projects),
+         {:ok, version} <- cast_version(attrs),
+         {:ok, assignee_id} <- cast_assignee(group.id, attrs) do
+      changes = if task.assignee_id == assignee_id, do: %{}, else: %{assignee_id: assignee_id}
+      apply_versioned(task, group, version, changes)
+    end
+  end
+
+  def change_status(task_id, user_id, attrs) do
+    with {:ok, task, project, group, role} <- fetch_for_member(task_id, user_id),
+         :ok <- require_writable(project, group),
+         :ok <- require_assignee_or_admin(task, user_id, role),
+         {:ok, version} <- cast_version(attrs),
+         {:ok, status} <- cast_status(attrs) do
+      changes =
+        if task.status == status,
+          do: %{},
+          else: %{status: status, status_changed_at: DateTime.utc_now()}
+
+      apply_versioned(task, group, version, changes)
+    end
+  end
+
+  defp cast_assignee(_group_id, %{"assignee_id" => nil}), do: {:ok, nil}
+
+  defp cast_assignee(group_id, %{"assignee_id" => id}) when is_binary(id) do
+    with {:ok, id} <- cast_uuid(id),
+         true <-
+           Repo.exists?(from m in Member, where: m.group_id == ^group_id and m.user_id == ^id) do
+      {:ok, id}
+    else
+      _ -> {:error, field_error(:assignee_id, "must be a member of the group")}
+    end
+  end
+
+  defp cast_assignee(_group_id, _attrs),
+    do: {:error, field_error(:assignee_id, "is required (use null to remove it)")}
+
+  defp cast_uuid(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> {:ok, id}
+      :error -> :error
+    end
+  end
+
+  defp cast_status(%{"status" => status}) when is_binary(status) do
+    case Enum.find(Task.statuses(), &(Atom.to_string(&1) == status)) do
+      nil -> {:error, field_error(:status, "is invalid")}
+      status -> {:ok, status}
+    end
+  end
+
+  defp cast_status(_attrs), do: {:error, field_error(:status, "is invalid")}
+
+  defp require_assignee_or_admin(%Task{assignee_id: user_id}, user_id, _role), do: :ok
+  defp require_assignee_or_admin(_task, _user_id, :admin), do: :ok
+  defp require_assignee_or_admin(_task, _user_id, _role), do: {:error, :forbidden}
 
   def delete_task(task_id, user_id) do
     with {:ok, task, project, group, role} <- fetch_for_member(task_id, user_id),

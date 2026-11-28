@@ -41,6 +41,8 @@ defmodule CoreWeb.Router do
     get "/tasks/:id", TaskController, :show
     patch "/tasks/:id", TaskController, :update
     delete "/tasks/:id", TaskController, :delete
+    put "/tasks/:id/assignee", TaskController, :assign
+    put "/tasks/:id/status", TaskController, :status
 
     get "/channels/:channel_id/messages", MessageController, :index
     post "/channels/:channel_id/voice-token", VoiceController, :create
