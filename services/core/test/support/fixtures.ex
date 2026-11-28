@@ -24,4 +24,16 @@ defmodule Core.Fixtures do
   def member_fixture(group, user_id, role) do
     Core.Repo.insert!(%Community.Member{group_id: group.id, user_id: user_id, role: role})
   end
+
+  def project_fixture(group, admin_id, attrs \\ %{}) do
+    attrs = Enum.into(attrs, %{"name" => "Sitio web"})
+    {:ok, project} = Core.Projects.create_project(group.id, admin_id, attrs)
+    project
+  end
+
+  def task_fixture(project, user_id, attrs \\ %{}) do
+    attrs = Enum.into(attrs, %{"title" => "Diseñar portada"})
+    {:ok, task} = Core.Tasks.create_task(project.id, user_id, attrs)
+    task
+  end
 end
