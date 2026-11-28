@@ -537,6 +537,122 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/projects/{project_id}/tasks:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listTasks
+      summary: Tareas del proyecto (CU-26)
+      description: >-
+        Solo para miembros del grupo. Por fecha de creación, de la más antigua
+        a la más reciente. Incluye proyectos archivados (solo lectura).
+      responses:
+        "200":
+          description: Tareas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Task" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createTask
+      summary: Crear tarea (CU-26); cualquier miembro
+      description: >-
+        La tarea nace en estado `pending` con `version` 1 y sin responsable
+        (CU-27 la asigna). No se admite en proyectos ni grupos archivados.
+        Core avisa a los miembros con [`task.created`](../events/task.created.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTask" }
+      responses:
+        "201":
+          description: Tarea creada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Proyecto archivado (`/problems/project-archived`) o grupo
+            archivado (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/tasks/{task_id}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      operationId: getTask
+      summary: Tarea de un grupo del usuario (CU-26)
+      responses:
+        "200":
+          description: Tarea
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateTask
+      summary: Modificar tarea con control de versión (CU-26 FA-01); cualquier miembro
+      description: >-
+        Lleva la `version` que el cliente consultó. Si coincide con la guardada,
+        aplica los cambios e incrementa la versión en una sola sentencia. Si no
+        coincide (CU-26 EX-02), responde 409 `/problems/version-conflict` con la
+        tarea vigente en `current` y no cambia nada; el cliente muestra el
+        estado actual y la persona decide. Responsable y estado no se cambian
+        aquí (CU-27, CU-28). Core avisa con [`task.updated`](../events/task.updated.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateTask" }
+      responses:
+        "200":
+          description: Tarea actualizada, con la versión incrementada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Versión desactualizada (`/problems/version-conflict`, con `current`),
+            proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/TaskConflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteTask
+      summary: Eliminar tarea (CU-26 FA-02); creador o administrador
+      description: >-
+        Solo quien la creó o un administrador del grupo (CU-26 EX-03). No
+        requiere versión. No se admite en proyectos ni grupos archivados. Core
+        avisa con [`task.deleted`](../events/task.deleted.md).
+      responses:
+        "204": { description: Tarea eliminada }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /api/v1/channels/{channel_id}/messages:
     parameters:
       - name: channel_id
@@ -725,6 +841,11 @@ components:
       schema: { type: string, format: uuid }
     ProjectId:
       name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TaskId:
+      name: task_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -929,6 +1050,54 @@ components:
       required: [data]
       properties:
         data: { $ref: "#/components/schemas/Project" }
+    TaskStatus:
+      type: string
+      enum: [pending, in_progress, done]
+    CreateTask:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        due_date: { type: string, format: date, description: Fecha límite opcional }
+    UpdateTask:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: Versión que el cliente consultó }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        due_date: { type: [string, "null"], format: date }
+    Task:
+      type: object
+      required: [id, project_id, title, status, version, created_by, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        assignee_id: { type: [string, "null"], format: uuid }
+        due_date: { type: [string, "null"], format: date }
+        created_by: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status_changed_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TaskEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Task" }
+    TaskConflict:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            current:
+              description: Tarea vigente; solo en `/problems/version-conflict`
+              $ref: "#/components/schemas/Task"
     Message:
       type: object
       required: [id, channel_id, author_id, author, client_message_id, created_at, deleted]

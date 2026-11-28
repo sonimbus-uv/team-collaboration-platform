@@ -21,6 +21,9 @@ Formato de nombre: `<recurso>.<evento>` (por ejemplo, `message.created`). Cada e
 | [`voice:<channel_id>` v1](voice.presence.md) | Core | Candidato; participantes, micrófono y cámara con Phoenix Presence |
 | [`member.role.changed` v1](member.role.changed.md) | Core | Candidato; por `user:<user_id>` |
 | [`moderation.applied` v1](moderation.applied.md) | Core | Candidato; por `user:<user_id>` |
+| [`task.created` v1](task.created.md) | Core | Candidato; por `user:<user_id>` |
+| [`task.updated` v1](task.updated.md) | Core | Candidato; por `user:<user_id>` |
+| [`task.deleted` v1](task.deleted.md) | Core | Candidato; por `user:<user_id>` |
 
 ## Eventos entre servicios (RabbitMQ, D-04)
 
