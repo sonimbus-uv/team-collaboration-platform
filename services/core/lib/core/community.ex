@@ -180,23 +180,22 @@ defmodule Core.Community do
     end
   end
 
+  defp lock_admins_and_member(group_id, user_id) do
+    rows =
+      Repo.all(
+        from m in Member,
+          where: m.group_id == ^group_id and (m.role == :admin or m.user_id == ^user_id),
+          order_by: m.user_id,
+          lock: "FOR UPDATE"
+      )
+
+    {for(%Member{role: :admin, user_id: id} <- rows, do: id),
+     Enum.find(rows, &(&1.user_id == user_id))}
+  end
+
   defp remove_own_membership(group_id, user_id) do
     Repo.transact(fn ->
-      admin_ids =
-        Repo.all(
-          from m in Member,
-            where: m.group_id == ^group_id and m.role == :admin,
-            order_by: m.user_id,
-            select: m.user_id,
-            lock: "FOR UPDATE"
-        )
-
-      member =
-        Repo.one(
-          from m in Member,
-            where: m.group_id == ^group_id and m.user_id == ^user_id,
-            lock: "FOR UPDATE"
-        )
+      {admin_ids, member} = lock_admins_and_member(group_id, user_id)
 
       cond do
         is_nil(member) ->
@@ -238,21 +237,7 @@ defmodule Core.Community do
 
   defp apply_role_change(group_id, actor_id, target_id, new_role) do
     Repo.transact(fn ->
-      admin_ids =
-        Repo.all(
-          from m in Member,
-            where: m.group_id == ^group_id and m.role == :admin,
-            order_by: m.user_id,
-            select: m.user_id,
-            lock: "FOR UPDATE"
-        )
-
-      target =
-        Repo.one(
-          from m in Member,
-            where: m.group_id == ^group_id and m.user_id == ^target_id,
-            lock: "FOR UPDATE"
-        )
+      {admin_ids, target} = lock_admins_and_member(group_id, target_id)
 
       cond do
         actor_id not in admin_ids ->
