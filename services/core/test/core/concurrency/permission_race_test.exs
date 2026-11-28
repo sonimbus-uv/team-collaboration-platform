@@ -15,10 +15,19 @@ defmodule Core.Concurrency.PermissionRaceTest do
     Stream.repeatedly(fn ->
       revoked_before = :atomics.get(revoked, 1) == 1
       result = Community.create_invitation(ctx.group.id, ctx.moderator, %{})
+      if match?({:ok, _}, result), do: :atomics.add(revoked, 2, 1)
       {revoked_before, result}
     end)
     |> Stream.take_while(fn {revoked_before, _result} -> not revoked_before end)
     |> Enum.to_list()
+  end
+
+  defp wait_until_operating(revoked, attempts \\ 1_000) do
+    cond do
+      :atomics.get(revoked, 2) >= 1 -> :ok
+      attempts == 0 -> flunk("el usuario nunca llegó a operar")
+      true -> Process.sleep(5) && wait_until_operating(revoked, attempts - 1)
+    end
   end
 
   defp operate_after(ctx, revoked, extra) do
@@ -31,13 +40,13 @@ defmodule Core.Concurrency.PermissionRaceTest do
   end
 
   test "after a demotion returns, the demoted user is never authorized again", ctx do
-    revoked = :atomics.new(1, [])
+    revoked = :atomics.new(2, [])
 
     [{attempts, after_attempts}, :ok] =
       race([
         fn -> operate_after(ctx, revoked, 30) end,
         fn ->
-          Process.sleep(20)
+          wait_until_operating(revoked)
 
           assert {:ok, _member} =
                    Community.change_role(ctx.group.id, ctx.admin, ctx.moderator, "member")
@@ -52,13 +61,13 @@ defmodule Core.Concurrency.PermissionRaceTest do
   end
 
   test "after a permission is switched off, nobody with that role keeps it", ctx do
-    revoked = :atomics.new(1, [])
+    revoked = :atomics.new(2, [])
 
     [{attempts, after_attempts}, :ok] =
       race([
         fn -> operate_after(ctx, revoked, 30) end,
         fn ->
-          Process.sleep(20)
+          wait_until_operating(revoked)
 
           assert {:ok, _} =
                    Community.update_role_permissions(ctx.group.id, ctx.admin, "moderator", %{

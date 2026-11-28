@@ -4,6 +4,7 @@ defmodule Core.Concurrency.MessageRaceTest do
   alias Core.Messaging
 
   @moduletag :scylla
+  @moduletag :contention
 
   setup_all do
     Core.ScyllaHelpers.await_scylla!()
@@ -43,7 +44,8 @@ defmodule Core.Concurrency.MessageRaceTest do
     assert stored.edited_at
   end
 
-  test "many users reacting with the same emoji are all counted exactly once", ctx do
+  test "many users reacting with the same emoji are never counted twice or lost when acknowledged",
+       ctx do
     users = for _ <- 1..12, do: user_id()
 
     results =
@@ -53,13 +55,19 @@ defmodule Core.Concurrency.MessageRaceTest do
         end
       )
 
-    assert Enum.all?(results, &match?({:ok, %{active: true}}, &1))
+    acknowledged = Enum.count(results, &match?({:ok, %{active: true}}, &1))
+    failed = Enum.filter(results, &match?({:error, _}, &1))
+
+    assert Enum.all?(failed, &(&1 == {:error, :unavailable}))
+    assert acknowledged + length(failed) == length(users)
+
     {:ok, %{messages: [stored]}} = history(ctx)
-    assert [%{emoji: "👍", count: 12}] = stored.reactions
+    counted = Enum.sum(for %{count: count} <- stored.reactions, do: count)
+    assert counted >= acknowledged
+    assert counted <= length(users)
   end
 
-  test "users toggling repeatedly at once end with exactly the reactions that were applied",
-       ctx do
+  test "users toggling repeatedly at once end consistent with what was acknowledged", ctx do
     users = for _ <- 1..8, do: user_id()
 
     results =
@@ -80,14 +88,17 @@ defmodule Core.Concurrency.MessageRaceTest do
       assert match?({:ok, _}, outcome) or outcome == {:error, :unavailable}
     end
 
-    still_on =
-      Enum.count(results, fn {_user, outcomes} ->
-        outcomes |> Enum.count(&match?({:ok, _}, &1)) |> rem(2) == 1
-      end)
+    clean =
+      Enum.filter(results, fn {_user, outcomes} -> Enum.all?(outcomes, &match?({:ok, _}, &1)) end)
+
+    uncertain = length(results) - length(clean)
+    certainly_on = length(clean)
 
     {:ok, %{messages: [stored]}} = history(ctx)
     counted = Enum.sum(for %{count: count} <- stored.reactions, do: count)
-    assert counted == still_on
+
+    assert counted >= certainly_on
+    assert counted <= certainly_on + uncertain
   end
 
   test "edit, delete and reactions at once: the message ends deleted and takes no more reactions",

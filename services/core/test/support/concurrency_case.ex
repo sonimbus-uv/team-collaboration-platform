@@ -32,7 +32,7 @@ defmodule Core.ConcurrencyCase do
 
     on_exit(fn ->
       Sandbox.mode(Repo, :auto)
-      for {group_id} <- :ets.tab2list(@table), do: cleanup(group_id)
+      for {group_id} <- :ets.tab2list(@table), do: cleanup_group(group_id)
       :ets.delete_all_objects(@table)
       Sandbox.mode(Repo, :manual)
     end)
@@ -59,7 +59,7 @@ defmodule Core.ConcurrencyCase do
     Task.await_many(tasks, 60_000)
   end
 
-  defp cleanup(group_id) do
+  def cleanup_group(group_id) do
     id = Ecto.UUID.dump!(group_id)
 
     for sql <- [
