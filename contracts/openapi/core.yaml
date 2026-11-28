@@ -653,6 +653,77 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/tasks/{task_id}/assignee:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    put:
+      operationId: assignTask
+      summary: Asignar o quitar el responsable de una tarea (CU-27); permiso manage_projects
+      description: >-
+        Requiere el permiso `manage_projects`, que por defecto solo tiene
+        `admin`. `assignee_id` debe ser miembro del grupo (CU-27 EX-01); `null`
+        quita el responsable (CU-27 FA-01). Lleva la `version` consultada y se
+        comporta como `updateTask`: éxito incrementa la versión y desactualizada
+        responde 409 `/problems/version-conflict` con `current`. Core avisa con
+        [`task.updated`](../events/task.updated.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignTask" }
+      responses:
+        "200":
+          description: Tarea con el nuevo responsable y la versión incrementada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Versión desactualizada (`/problems/version-conflict`, con `current`),
+            proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/TaskConflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/tasks/{task_id}/status:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    put:
+      operationId: changeTaskStatus
+      summary: Cambiar el estado de una tarea (CU-28); responsable o administrador
+      description: >-
+        Solo el responsable de la tarea o un administrador del grupo (CU-28
+        EX-01). Cualquier estado es válido, también reabrir una tarea `done`
+        (CU-28 FA-01). Si el estado cambia, se guarda `status_changed_at`; si es
+        el mismo, no cambia nada. Lleva la `version` consultada y se comporta
+        como `updateTask`. Core avisa con [`task.updated`](../events/task.updated.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeTaskStatus" }
+      responses:
+        "200":
+          description: Tarea con el nuevo estado y la versión incrementada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Versión desactualizada (`/problems/version-conflict`, con `current`),
+            proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/TaskConflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /api/v1/channels/{channel_id}/messages:
     parameters:
       - name: channel_id
@@ -1085,6 +1156,20 @@ components:
         status_changed_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    AssignTask:
+      type: object
+      required: [version, assignee_id]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        assignee_id: { type: [string, "null"], format: uuid, description: Miembro del grupo; nulo quita al responsable }
+    ChangeTaskStatus:
+      type: object
+      required: [version, status]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        status: { $ref: "#/components/schemas/TaskStatus" }
     TaskEnvelope:
       type: object
       required: [data]
