@@ -22,6 +22,7 @@ defmodule CoreWeb.Router do
       resources "/channels", ChannelController, only: [:index, :create]
       resources "/members", MemberController, only: [:index]
       resources "/invitations", InvitationController, only: [:create]
+      resources "/projects", ProjectController, only: [:index, :create]
     end
 
     patch "/groups/:group_id/members/:user_id", MemberController, :update
@@ -31,6 +32,10 @@ defmodule CoreWeb.Router do
     delete "/groups/:group_id/bans/:user_id", ModerationController, :delete
     get "/groups/:group_id/roles", RoleController, :index
     put "/groups/:group_id/roles/:role/permissions", RoleController, :update
+
+    get "/projects/:id", ProjectController, :show
+    patch "/projects/:id", ProjectController, :update
+    post "/projects/:id/archive", ProjectController, :archive
 
     get "/channels/:channel_id/messages", MessageController, :index
     post "/channels/:channel_id/voice-token", VoiceController, :create
