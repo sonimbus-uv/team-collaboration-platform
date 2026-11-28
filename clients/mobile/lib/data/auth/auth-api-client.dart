@@ -8,10 +8,11 @@ import 'registration-attempt.dart';
 enum LoginFailure { invalidCredentials, connection, invalidResponse, server }
 
 class LoginException implements Exception {
-  const LoginException(this.reason, {this.statusCode});
+  const LoginException(this.reason, {this.statusCode, this.problem});
 
   final LoginFailure reason;
   final int? statusCode;
+  final String? problem;
 }
 
 class AuthSession {
@@ -138,6 +139,26 @@ class AuthApiClient {
     throw const LoginException(LoginFailure.invalidResponse);
   }
 
+  Future<String> requestRecovery(String email) async {
+    final response = await _post('forgot-password', {'email': email}, 202);
+    if (_json(response) case {'recovery_attempt_id': String id}
+        when id.isNotEmpty)
+      return id;
+    throw const LoginException(LoginFailure.invalidResponse);
+  }
+
+  Future<void> resetPassword(
+    String attemptId,
+    String code,
+    String password,
+  ) async {
+    await _post('reset-password', {
+      'recovery_attempt_id': attemptId,
+      'code': code,
+      'new_password': password,
+    }, 204);
+  }
+
   Future<void> logout(String token) async {
     await _post('logout', {'refresh_token': token}, 204);
   }
@@ -162,11 +183,21 @@ class AuthApiClient {
       throw const LoginException(LoginFailure.connection);
     }
     if (response.statusCode != expectedStatus) {
+      String? problem;
+      try {
+        if (jsonDecode(utf8.decode(response.bodyBytes)) case {
+          'type': String type,
+        })
+          problem = type;
+      } on FormatException {
+        // The gateway may return a response without a JSON problem document.
+      }
       throw LoginException(
         response.statusCode == 401
             ? LoginFailure.invalidCredentials
             : LoginFailure.server,
         statusCode: response.statusCode,
+        problem: problem,
       );
     }
     return response;

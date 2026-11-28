@@ -1,3 +1,4 @@
+import 'password-validation.dart';
 import '../../data/auth/auth-repository.dart';
 import '../../data/auth/registration-attempt.dart';
 import 'registrationActionViewModel.dart';
@@ -17,12 +18,7 @@ class RegisterViewModel extends RegistrationActionViewModel {
       error = 'Introduce un correo electrónico válido.';
     } else if (password != confirmation) {
       error = 'Las contraseñas no coinciden.';
-    } else if (password.runes.length < 8 ||
-        password.runes.length > 128 ||
-        !RegExp(r'\p{Lu}', unicode: true).hasMatch(password) ||
-        !RegExp(r'\p{Ll}', unicode: true).hasMatch(password) ||
-        !RegExp(r'[0-9]').hasMatch(password) ||
-        !RegExp(r'[^\p{L}\p{N}]', unicode: true).hasMatch(password)) {
+    } else if (!isValidAuthPassword(password)) {
       error = 'La contraseña debe cumplir los requisitos indicados.';
     } else {
       return run(

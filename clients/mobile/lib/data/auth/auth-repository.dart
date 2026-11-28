@@ -42,6 +42,10 @@ class AuthRepository {
   Future<void> verifyEmail(String id, String code) =>
       _api.verifyEmail(id, code);
 
+  Future<String> requestRecovery(String email) => _api.requestRecovery(email);
+  Future<void> resetPassword(String attemptId, String code, String password) =>
+      _api.resetPassword(attemptId, code, password);
+
   Future<void> logout() => _serialize(() async {
     final token = _session?.refreshToken ?? await _storage.read(key: _key);
     if (token != null) await _api.logout(token);

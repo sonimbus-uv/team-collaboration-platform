@@ -70,7 +70,8 @@ class _SonimbusAppState extends State<SonimbusApp> {
             routes: {
               '/login': (context) => LoginScreen(repository: _auth),
               '/register': (context) => RegisterScreen(repository: _auth),
-              '/recover-password': (context) => const RecoverPasswordScreen(),
+              '/recover-password': (context) =>
+                  RecoverPasswordScreen(repository: _auth),
               '/voice-channel': (context) => const VoiceChannelView(),
               '/text-channel': (context) => const TextChannelView(),
               '/main-menu': (context) => const MainShellScreen(),
