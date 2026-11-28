@@ -30,4 +30,10 @@ defmodule Core.Fixtures do
     {:ok, project} = Core.Projects.create_project(group.id, admin_id, attrs)
     project
   end
+
+  def task_fixture(project, user_id, attrs \\ %{}) do
+    attrs = Enum.into(attrs, %{"title" => "Diseñar portada"})
+    {:ok, task} = Core.Tasks.create_task(project.id, user_id, attrs)
+    task
+  end
 end

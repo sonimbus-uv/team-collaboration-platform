@@ -54,13 +54,24 @@ defmodule Core.Projects do
     end
   end
 
-  def archive_project(project_id, user_id, _attrs) do
+  def archive_project(project_id, user_id, attrs) do
     with {:ok, project, group, role} <- fetch_for_member(project_id, user_id),
          :ok <- Authorization.authorize(group.id, role, :manage_projects),
          :ok <- require_writable_group(group),
-         :ok <- require_active(project) do
+         :ok <- require_active(project),
+         :ok <- confirm_open_tasks(project, attrs) do
       project |> Ecto.Changeset.change(archived_at: DateTime.utc_now()) |> Repo.update()
     end
+  end
+
+  defp confirm_open_tasks(project, attrs) do
+    open =
+      Repo.aggregate(
+        from(t in Core.Projects.Task, where: t.project_id == ^project.id and t.status != :done),
+        :count
+      )
+
+    if open == 0 or attrs["confirm"] == true, do: :ok, else: {:error, {:open_tasks, open}}
   end
 
   def fetch_for_member(project_id, user_id) do
