@@ -854,6 +854,83 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/me/notifications:
+    get:
+      operationId: listMyNotifications
+      summary: Bandeja de notificaciones del usuario, de la más reciente a la más antigua (CU-31)
+      description: >-
+        Paginación por cursor. Incluye las notificaciones creadas mientras el
+        usuario estaba desconectado (CU-31 FA-01). `unread_count` es el total de
+        no leídas, no solo el de la página.
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: Cursor; `next_cursor` de la página anterior
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: unread
+          in: query
+          required: false
+          description: Con `true`, solo las no leídas
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Página de la bandeja
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/me/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Marcar todas las notificaciones como leídas (CU-31 FA-02)
+      description: Una sola sentencia sobre las notificaciones no leídas del usuario.
+      responses:
+        "200":
+          description: Cantidad de notificaciones que pasaron a leídas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [updated]
+                    properties:
+                      updated: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me/notifications/{notification_id}/read:
+    parameters:
+      - $ref: "#/components/parameters/NotificationId"
+    post:
+      operationId: markNotificationRead
+      summary: Marcar una notificación como leída (CU-31 paso 7)
+      description: >-
+        `read_at` solo pasa de nulo a una fecha: repetir la operación no la
+        cambia y nunca vuelve a nulo. `available` indica si el elemento
+        relacionado sigue accesible para el usuario; si no (CU-31 EX-01), la
+        notificación igualmente queda leída y el cliente informa que el
+        elemento no está disponible. Solo el destinatario puede marcarla; otro
+        usuario recibe 404.
+      responses:
+        "200":
+          description: Notificación leída
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, available]
+                properties:
+                  data: { $ref: "#/components/schemas/Notification" }
+                  available: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/me/profile:
     get:
       operationId: getMyProfile
@@ -920,6 +997,11 @@ components:
       schema: { type: string, format: uuid }
     GroupId:
       name: group_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    NotificationId:
+      name: notification_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -1211,6 +1293,34 @@ components:
       required: [content]
       properties:
         content: { type: string, maxLength: 4000 }
+    NotificationType:
+      type: string
+      enum: [message.reply, task.assigned, role.changed, moderation.applied, voice.activity]
+    Notification:
+      type: object
+      required: [id, type, payload, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/NotificationType" }
+        group_id: { type: [string, "null"], format: uuid }
+        payload:
+          type: object
+          description: Solo referencias (ids) al elemento relacionado, sin copias de su contenido
+          additionalProperties: true
+        read_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    NotificationPage:
+      type: object
+      required: [data, next_cursor, unread_count]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        next_cursor:
+          type: [string, "null"]
+          format: uuid
+          description: Nulo cuando no quedan notificaciones
+        unread_count: { type: integer, minimum: 0 }
     ProfileEnvelope:
       type: object
       required: [data]
