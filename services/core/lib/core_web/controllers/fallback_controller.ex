@@ -35,6 +35,38 @@ defmodule CoreWeb.FallbackController do
     )
   end
 
+  def call(conn, {:error, :project_archived}) do
+    Problem.send_problem(conn, 409, "project-archived", "Project archived",
+      detail: "The project is archived and is read-only."
+    )
+  end
+
+  def call(conn, {:error, {:open_tasks, count}}) do
+    Problem.send_problem(conn, 409, "open-tasks", "Open tasks",
+      detail: "The project has open tasks. Repeat with confirm to archive it anyway.",
+      errors: %{open_tasks: [Integer.to_string(count)]}
+    )
+  end
+
+  def call(conn, {:error, {:version_conflict, current}}) do
+    Problem.send_problem(conn, 409, "version-conflict", "Version conflict",
+      detail: "The task changed since you read it.",
+      current: CoreWeb.TaskJSON.task(current)
+    )
+  end
+
+  def call(conn, {:error, :last_admin}) do
+    Problem.send_problem(conn, 409, "last-admin", "Last administrator",
+      detail: "The group must keep at least one administrator."
+    )
+  end
+
+  def call(conn, {:error, :message_deleted}) do
+    Problem.send_problem(conn, 409, "message-deleted", "Message deleted",
+      detail: "The message was deleted and cannot receive reactions."
+    )
+  end
+
   def call(conn, {:error, :invalid_invitation}) do
     Problem.send_problem(conn, 422, "invitation-invalid", "Invalid invitation",
       detail: "The invitation does not exist, has expired, was revoked or has no uses left."
