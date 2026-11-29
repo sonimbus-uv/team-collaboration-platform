@@ -1,3 +1,4 @@
+import '../../utilities/codeValidation.dart';
 import '../../data/auth/auth-repository.dart';
 import '../../data/auth/registration-attempt.dart';
 import 'registrationActionViewModel.dart';
@@ -16,7 +17,7 @@ class VerifyAccountViewModel extends RegistrationActionViewModel {
     if (busy) return false;
     info = null;
     final code = input.trim();
-    if (!RegExp(r'^[0-9]{8}$').hasMatch(code)) {
+    if (!isValidAuthCode(code)) {
       error = 'Introduce el código de 8 dígitos.';
       notifyListeners();
       return false;

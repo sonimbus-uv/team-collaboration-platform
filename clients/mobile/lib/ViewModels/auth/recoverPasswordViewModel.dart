@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../utilities/codeValidation.dart';
 import '../../data/auth/auth-api-client.dart';
 import '../../data/auth/auth-repository.dart';
 import '../../utilities/emailValidation.dart';
@@ -35,7 +36,7 @@ class RecoverPasswordViewModel extends ChangeNotifier {
     final attempt = _attempt;
     if (busy || attempt == null) return false;
     code = code.trim();
-    if (!RegExp(r'^[0-9]{8}$').hasMatch(code))
+    if (!isValidAuthCode(code))
       return _invalid('Introduce el código de 8 dígitos.');
     if (password != confirmation)
       return _invalid('Las contraseñas no coinciden.');
