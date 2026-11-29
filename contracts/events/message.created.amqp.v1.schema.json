@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "message.created v1 (RabbitMQ proposal)",
+  "type": "object",
+  "required": [
+    "type",
+    "version",
+    "event_id",
+    "payload"
+  ],
+  "properties": {
+    "type": {
+      "const": "message.created"
+    },
+    "version": {
+      "const": 1
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "message_id",
+        "group_id",
+        "occurred_at"
+      ],
+      "properties": {
+        "message_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "group_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "(?:Z|\\+00:00)$",
+          "description": "Fecha de creación del mensaje en UTC."
+        }
+      }
+    }
+  }
+}
