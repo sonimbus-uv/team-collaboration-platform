@@ -36,4 +36,25 @@ defmodule Core.Fixtures do
     {:ok, task} = Core.Tasks.create_task(project.id, user_id, attrs)
     task
   end
+
+  def notification_fixture(recipient_id, attrs \\ %{}) do
+    attrs =
+      Enum.into(attrs, %{type: :"role.changed", group_id: nil, payload: %{}, created_at: nil})
+
+    {:ok, [notification]} =
+      Core.Notifications.notify([recipient_id], attrs.type, attrs.group_id, attrs.payload)
+
+    if attrs.created_at do
+      import Ecto.Query
+
+      Core.Repo.update_all(
+        from(n in Core.Notifications.Notification, where: n.id == ^notification.id),
+        set: [created_at: attrs.created_at]
+      )
+
+      Core.Repo.reload!(notification)
+    else
+      notification
+    end
+  end
 end
