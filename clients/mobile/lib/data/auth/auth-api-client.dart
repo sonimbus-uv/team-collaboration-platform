@@ -159,6 +159,19 @@ class AuthApiClient {
     }, 204);
   }
 
+  Future<void> changePassword(
+    String accessToken,
+    String current,
+    String replacement,
+  ) async {
+    await _post(
+      'change-password',
+      {'current_password': current, 'new_password': replacement},
+      204,
+      accessToken: accessToken,
+    );
+  }
+
   Future<void> logout(String token) async {
     await _post('logout', {'refresh_token': token}, 204);
   }
@@ -166,14 +179,18 @@ class AuthApiClient {
   Future<http.Response> _post(
     String action,
     Map<String, String> payload,
-    int expectedStatus,
-  ) async {
+    int expectedStatus, {
+    String? accessToken,
+  }) async {
     final http.Response response;
     try {
       response = await _client
           .post(
             _baseUrl.resolve('/api/v1/auth/$action'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+            },
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 15));

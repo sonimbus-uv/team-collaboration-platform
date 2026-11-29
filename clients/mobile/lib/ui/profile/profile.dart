@@ -125,38 +125,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final colorScheme = theme.colorScheme;
     final appColors = theme.extension<AppThemeColors>()!;
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: appColors.divider),
-        ),
-        title: Text(
-          'Mi perfil',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
+    return ListenableBuilder(
+      listenable: _model,
+      builder: (context, _) => PopScope(
+        canPop: !_model.changingPassword,
+        child: AbsorbPointer(
+          absorbing: _model.changingPassword,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: colorScheme.surface,
+              foregroundColor: colorScheme.onSurface,
+              elevation: 0,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(height: 1, color: appColors.divider),
+              ),
+              title: Text(
+                'Mi perfil',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildAppearanceCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildProfileDataCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildChangePasswordCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildSessionCard(colorScheme, appColors),
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildAppearanceCard(colorScheme, appColors),
-            const SizedBox(height: 20),
-            _buildProfileDataCard(colorScheme, appColors),
-            const SizedBox(height: 20),
-            _buildChangePasswordCard(colorScheme, appColors),
-            const SizedBox(height: 20),
-            _buildSessionCard(colorScheme, appColors),
-            const SizedBox(height: 32),
-          ],
         ),
       ),
     );
@@ -359,7 +368,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Mínimo 8 caracteres, con al menos una letra y un número.',
+            'De 8 a 128 caracteres, con mayúscula, minúscula, número y símbolo.',
             style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
           ),
           const SizedBox(height: 16),
@@ -373,12 +382,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 32),
 
+          if (_model.passwordError != null)
+            Text(
+              _model.passwordError!,
+              style: TextStyle(color: colorScheme.error),
+            ),
           OutlinedButton(
-            onPressed: () {
-              // TODO: Lógica CU-07 Cambiar contraseña
-            },
+            onPressed: _model.changingPassword
+                ? null
+                : () async {
+                    final result = await _model.changePassword(
+                      _currentPasswordController.text,
+                      _newPasswordController.text,
+                      _confirmPasswordController.text,
+                    );
+                    if (!mounted || result == PasswordChangeResult.failed)
+                      return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          result == PasswordChangeResult.changed
+                              ? 'Contraseña actualizada. Inicia sesión con tu nueva contraseña.'
+                              : 'Tu sesión venció. Vuelve a iniciar sesión.',
+                        ),
+                      ),
+                    );
+                    Navigator.of(context)
+                        .pushNamedAndRemoveUntil('/login', (_) => false);
+                  },
             style: _secondaryButtonStyle(colorScheme),
-            child: const Text('Actualizar contraseña'),
+            child: Text(
+              _model.changingPassword
+                  ? 'Actualizando…'
+                  : 'Actualizar contraseña',
+            ),
           ),
         ],
       ),
@@ -505,6 +542,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ) {
     return TextFormField(
       controller: controller,
+      enabled: !_model.changingPassword,
       obscureText: isObscured,
       cursorColor: colorScheme.primary,
       style: TextStyle(color: colorScheme.onSurface),

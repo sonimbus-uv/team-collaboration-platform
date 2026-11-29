@@ -49,13 +49,36 @@ class AuthRepository {
   Future<void> logout() => _serialize(() async {
     final token = _session?.refreshToken ?? await _storage.read(key: _key);
     if (token != null) await _api.logout(token);
-    await _storage.delete(key: _key);
-    _session = null;
-    _accessExpiresAt = null;
+    await _clearSession();
   });
 
+  Future<void> _clearSession() async {
+    _session = null;
+    _accessExpiresAt = null;
+    await _storage.delete(key: _key);
+  }
+
+  Future<void> changePassword(String current, String replacement) =>
+      _serialize(() async {
+        final session = await _restoreSession();
+        if (session == null)
+          throw const LoginException(
+            LoginFailure.invalidCredentials,
+            statusCode: 401,
+          );
+        try {
+          await _api.changePassword(session.accessToken, current, replacement);
+        } on LoginException catch (error) {
+          if (error.statusCode == 401) await _clearSession();
+          rethrow;
+        }
+        await _clearSession();
+      });
+
   /// Called on startup and before making authenticated requests.
-  Future<AuthSession?> restoreSession() => _serialize(() async {
+  Future<AuthSession?> restoreSession() => _serialize(_restoreSession);
+
+  Future<AuthSession?> _restoreSession() async {
     final current = _session;
     final now = _now();
     if (current != null &&
@@ -82,7 +105,7 @@ class AuthRepository {
       }
       rethrow;
     }
-  });
+  }
 
   Future<AuthSession> _save(AuthSession session, DateTime started) async {
     await _storage.write(key: _key, value: session.refreshToken);
