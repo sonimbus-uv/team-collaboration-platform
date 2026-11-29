@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/auth/auth-api-client.dart';
 import '../../data/auth/auth-repository.dart';
-import 'password-validation.dart';
+import '../../utilities/emailValidation.dart';
+import '../../utilities/passwordValidation.dart';
 
 class RecoverPasswordViewModel extends ChangeNotifier {
   RecoverPasswordViewModel(this._repository);
@@ -18,7 +19,7 @@ class RecoverPasswordViewModel extends ChangeNotifier {
   Future<bool> requestCode(String input) async {
     if (busy) return false;
     final email = input.trim();
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+    if (!isValidEmailFormat(email)) {
       return _invalid('Introduce un correo electrónico válido.');
     }
     return _run(() async {

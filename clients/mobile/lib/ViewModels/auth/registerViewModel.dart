@@ -1,6 +1,7 @@
-import 'password-validation.dart';
 import '../../data/auth/auth-repository.dart';
 import '../../data/auth/registration-attempt.dart';
+import '../../utilities/emailValidation.dart';
+import '../../utilities/passwordValidation.dart';
 import 'registrationActionViewModel.dart';
 
 class RegisterViewModel extends RegistrationActionViewModel {
@@ -14,7 +15,7 @@ class RegisterViewModel extends RegistrationActionViewModel {
   ) async {
     if (busy) return null;
     final address = email.trim();
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
+    if (!isValidEmailFormat(address)) {
       error = 'Introduce un correo electrónico válido.';
     } else if (password != confirmation) {
       error = 'Las contraseñas no coinciden.';
