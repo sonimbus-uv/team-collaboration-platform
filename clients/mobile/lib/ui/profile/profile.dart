@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'contact-email.dart';
+
 import '../../ViewModels/profile/profileViewModel.dart';
 import '../../data/auth/auth-repository.dart';
 import '../theme/app-theme-extension.dart';
@@ -161,6 +163,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _buildProfileDataCard(colorScheme, appColors),
                   const SizedBox(height: 20),
                   _buildChangePasswordCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.email_outlined),
+                    label: const Text('Correo de contacto'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            ContactEmailScreen(repository: widget.repository),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   _buildConnectionsCard(colorScheme, appColors),
                   const SizedBox(height: 20),

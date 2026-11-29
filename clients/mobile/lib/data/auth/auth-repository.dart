@@ -56,6 +56,14 @@ class AuthRepository {
         return action(session.accessToken);
       });
 
+  Future<ContactEmail> contactEmail() => _withSession(_api.contactEmail);
+  Future<String?> requestContactCode(String email) =>
+      _withSession((token) => _api.requestContactCode(token, email));
+  Future<String> resendContactCode(String id) =>
+      _withSession((token) => _api.resendContactCode(token, id));
+  Future<void> verifyContact(String id, String code) =>
+      _withSession((token) => _api.verifyContact(token, id, code));
+
   Future<({String? email})?> googleConnection() =>
       _withSession(_api.googleConnection);
 

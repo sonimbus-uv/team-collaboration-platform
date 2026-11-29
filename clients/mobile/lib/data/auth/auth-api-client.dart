@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 
 import 'registration-attempt.dart';
 
+typedef ContactEmail = ({String? email, bool verified, String? pending});
+
 enum LoginFailure { invalidCredentials, connection, invalidResponse, server }
 
 class LoginException implements Exception {
@@ -169,6 +171,62 @@ class AuthApiClient {
     );
   }
 
+  Future<ContactEmail> contactEmail(String token) async {
+    final response = await _checked(
+      _client.get(
+        _baseUrl.resolve('/api/v1/auth/contact-email'),
+        headers: {'Authorization': 'Bearer $token'},
+      ),
+      200,
+    );
+    if (_json(response)
+        case {
+          'contact_email': String? email,
+          'contact_email_verified': bool verified,
+          'pending_contact_email': String? pending,
+        }
+        when !verified || email != null) {
+      return (email: email, verified: verified, pending: pending);
+    }
+    throw const LoginException(LoginFailure.invalidResponse);
+  }
+
+  String _contactAttempt(http.Response response) {
+    if (_json(response) case {'verification_attempt_id': String id}
+        when id.isNotEmpty)
+      return id;
+    throw const LoginException(LoginFailure.invalidResponse);
+  }
+
+  Future<String?> requestContactCode(String token, String email) async {
+    final response = await _post(
+      'contact-email/verification-attempts',
+      {'email': email},
+      202,
+      accessToken: token,
+      alternateStatus: 204,
+    );
+    return response.statusCode == 204 ? null : _contactAttempt(response);
+  }
+
+  Future<String> resendContactCode(String token, String id) async =>
+      _contactAttempt(
+        await _post(
+          'contact-email/verification-resends',
+          {'verification_attempt_id': id},
+          202,
+          accessToken: token,
+        ),
+      );
+  Future<void> verifyContact(String token, String id, String code) async {
+    await _post(
+      'contact-email/verify',
+      {'verification_attempt_id': id, 'code': code},
+      204,
+      accessToken: token,
+    );
+  }
+
   Future<({String? email})?> googleConnection(String token) async {
     final response = await _checked(
       _client.get(
@@ -294,6 +352,7 @@ class AuthApiClient {
     int expectedStatus, {
     String? accessToken,
     String? attemptSecret,
+    int? alternateStatus,
   }) async {
     return _checked(
       _client.post(
@@ -306,13 +365,15 @@ class AuthApiClient {
         body: jsonEncode(payload),
       ),
       expectedStatus,
+      alternateStatus: alternateStatus,
     );
   }
 
   Future<http.Response> _checked(
     Future<http.Response> request,
-    int expectedStatus,
-  ) async {
+    int expectedStatus, {
+    int? alternateStatus,
+  }) async {
     final http.Response response;
     try {
       response = await request.timeout(const Duration(seconds: 15));
@@ -321,7 +382,8 @@ class AuthApiClient {
     } on TimeoutException {
       throw const LoginException(LoginFailure.connection);
     }
-    if (response.statusCode != expectedStatus) {
+    if (response.statusCode != expectedStatus &&
+        response.statusCode != alternateStatus) {
       String? problem;
       try {
         if (jsonDecode(utf8.decode(response.bodyBytes)) case {
