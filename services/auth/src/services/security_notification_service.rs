@@ -74,8 +74,11 @@ impl SecurityNotificationService {
         }
     }
 
-    async fn process_batch(&self) {
+    async fn process_batch(&self, shutdown: &tokio::sync::watch::Receiver<bool>) {
         for _ in 0..MAX_NOTIFICATIONS_PER_POLL {
+            if *shutdown.borrow() {
+                break;
+            }
             match self.deliver_one().await {
                 Ok(NotificationOutcome::Idle) => break,
                 Ok(NotificationOutcome::Exhausted) => {
@@ -90,14 +93,16 @@ impl SecurityNotificationService {
         }
     }
 
-    pub fn spawn(self) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(POLL_INTERVAL);
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                self.process_batch().await;
+    pub async fn run(self, mut shutdown: tokio::sync::watch::Receiver<bool>) -> anyhow::Result<()> {
+        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                _ = shutdown.wait_for(|stopping| *stopping) => return Ok(()),
+                _ = interval.tick() => {}
             }
-        })
+            self.process_batch(&shutdown).await;
+        }
     }
 }
