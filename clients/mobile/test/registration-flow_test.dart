@@ -81,7 +81,8 @@ void main() {
         find.text('El código es incorrecto o ha caducado.'),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextField), '01234567');
+      await tester.enterText(find.byType(TextField), '');
+      await tester.enterText(find.byType(TextField), '0a12 34567-89');
       await tap('Verificar cuenta');
       expect(
         find.widgetWithText(ElevatedButton, 'Iniciar sesión'),

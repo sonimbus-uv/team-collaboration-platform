@@ -84,7 +84,8 @@ void main() {
     await tester.enterText(fields.at(2), 'NewPass123!');
     await tap('Restablecer contraseña');
     expect(find.text('El código es incorrecto o ha caducado.'), findsOneWidget);
-    await tester.enterText(fields.at(0), '01234567');
+    await tester.enterText(fields.at(0), '');
+    await tester.enterText(fields.at(0), '0a12 34567-89');
     await tap('Restablecer contraseña');
     expect(resets, 2);
     expect(

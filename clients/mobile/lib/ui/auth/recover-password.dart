@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../ViewModels/auth/recoverPasswordViewModel.dart';
 import '../../data/auth/auth-repository.dart';
+import 'auth-code-field.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
@@ -361,10 +362,9 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          TextFormField(
+          AuthCodeField(
             enabled: !_model.busy,
             controller: _codeController,
-            keyboardType: TextInputType.number,
             cursorColor: colorScheme.primary,
             style: TextStyle(color: colorScheme.onSurface),
             decoration: _buildInputDecoration('00000000', letterSpacing: 2),

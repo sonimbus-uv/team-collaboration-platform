@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../ViewModels/auth/verifyAccountViewModel.dart';
 import '../../data/auth/auth-repository.dart';
 import '../../data/auth/registration-attempt.dart';
+import 'auth-code-field.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
@@ -222,11 +223,9 @@ class _VerifyAccountScreenState extends State<VerifyAccountScreen> {
                                 ),
                               ),
 
-                            TextField(
+                            AuthCodeField(
                               controller: _code,
                               enabled: !_model.busy,
-                              keyboardType: TextInputType.number,
-                              maxLength: 8,
                               decoration: const InputDecoration(
                                 labelText: 'Código de verificación',
                               ),
