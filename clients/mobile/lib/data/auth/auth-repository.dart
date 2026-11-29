@@ -44,6 +44,26 @@ class AuthRepository {
     return _save(session, _now());
   });
 
+  Future<T> _withSession<T>(Future<T> Function(String token) action) =>
+      _serialize(() async {
+        final session = await _restoreSession();
+        if (session == null)
+          throw const LoginException(
+            LoginFailure.invalidCredentials,
+            statusCode: 401,
+            problem: '/problems/invalid-access-token',
+          );
+        return action(session.accessToken);
+      });
+
+  Future<({String? email})?> googleConnection() =>
+      _withSession(_api.googleConnection);
+
+  Future<void> linkGoogle({String? password}) => _withSession((token) async {
+    if (password != null) await _api.reauthenticate(token, password);
+    await _google.link(token);
+  });
+
   Future<RegistrationAttempt> register(String email, String password) =>
       _api.register(email, password);
   Future<RegistrationAttempt> resendVerification(RegistrationAttempt attempt) =>

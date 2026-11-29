@@ -25,6 +25,27 @@ class GoogleSignInFlow {
   final GoogleBrowser _browser;
 
   Future<AuthSession> signIn() async {
+    final proof = await _authorize();
+    return _api.exchangeGoogleSignIn(
+      proof.id,
+      proof.secret,
+      proof.code,
+      proof.verifier,
+    );
+  }
+
+  Future<void> link(String token) async {
+    final proof = await _authorize(linkAccessToken: token);
+    await _api.exchangeGoogleLink(
+      proof.id,
+      proof.secret,
+      proof.code,
+      proof.verifier,
+    );
+  }
+
+  Future<({String id, String secret, String code, String verifier})>
+  _authorize({String? linkAccessToken}) async {
     final random = Random.secure();
     final verifier = base64Url
         .encode(List.generate(32, (_) => random.nextInt(256)))
@@ -32,7 +53,10 @@ class GoogleSignInFlow {
     final challenge = base64Url
         .encode(sha256.convert(ascii.encode(verifier)).bytes)
         .replaceAll('=', '');
-    final attempt = await _api.startGoogleSignIn(challenge);
+    final attempt = await _api.startGoogleSignIn(
+      challenge,
+      linkAccessToken: linkAccessToken,
+    );
     final String result;
     try {
       result = await _browser(attempt.url);
@@ -72,11 +96,11 @@ class GoogleSignInFlow {
       throw const GoogleSignInException(
         'Falta el código de acceso. Inicia otro intento.',
       );
-    return _api.exchangeGoogleSignIn(
-      attempt.id,
-      attempt.secret,
-      code,
-      verifier,
+    return (
+      id: attempt.id,
+      secret: attempt.secret,
+      code: code,
+      verifier: verifier,
     );
   }
 }

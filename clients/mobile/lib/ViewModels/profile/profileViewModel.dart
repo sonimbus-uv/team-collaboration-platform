@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../data/auth/auth-repository.dart';
+import '../../data/auth/google-sign-in.dart';
 
 import '../../data/auth/auth-api-client.dart';
 import '../../utilities/passwordValidation.dart';
@@ -14,6 +15,70 @@ class ProfileViewModel extends ChangeNotifier {
   bool _disposed = false;
   bool isLoggingOut = false;
   String? logoutError;
+
+  bool connectionsBusy = false;
+  bool connectionsLoaded = false;
+  bool needsPassword = false;
+  ({String? email})? connection;
+  String? connectionMessage;
+
+  Future<void> loadConnections() => _connectionAction(() async {
+    connection = await _repository.googleConnection();
+    connectionsLoaded = true;
+    needsPassword = false;
+  });
+
+  Future<void> linkGoogle({String? password}) => _connectionAction(() async {
+    if (!connectionsLoaded || connection != null) return;
+    if (needsPassword && (password == null || password.isEmpty)) {
+      connectionMessage = 'Introduce tu contraseña de Sonimbus.';
+      return;
+    }
+    await _repository.linkGoogle(password: needsPassword ? password : null);
+    connection = (email: null);
+    needsPassword = false;
+    connectionMessage = 'Cuenta de Google vinculada.';
+    connection = await _repository.googleConnection();
+  });
+
+  Future<void> _connectionAction(Future<void> Function() action) async {
+    if (connectionsBusy || changingPassword || isLoggingOut) return;
+    connectionsBusy = true;
+    connectionMessage = null;
+    notifyListeners();
+    try {
+      await action();
+    } on GoogleSignInException catch (e) {
+      connectionMessage = e.message;
+    } on LoginException catch (e) {
+      if (e.problem == '/problems/reauthentication-required')
+        needsPassword = true;
+      connectionMessage = switch (e.problem) {
+        '/problems/reauthentication-required' =>
+          'Confirma tu contraseña de Sonimbus para continuar.',
+        '/problems/invalid-credentials' ||
+        '/problems/invalid-current-password' =>
+          'La contraseña de Sonimbus es incorrecta.',
+        '/problems/identity-already-linked' =>
+          'Esa cuenta de Google ya está vinculada a otra cuenta de Sonimbus.',
+        '/problems/provider-already-linked' =>
+          'Esta cuenta ya tiene Google vinculado. Consulta tus conexiones.',
+        '/problems/account-link-conflict' =>
+          'La vinculación entra en conflicto con otra cuenta.',
+        '/problems/invalid-access-token' =>
+          'Tu sesión ha vencido. Vuelve a iniciar sesión.',
+        _ when e.statusCode == 429 =>
+          'Demasiados intentos. Inténtalo más tarde.',
+        _ => 'No se pudo completar la solicitud. Consulta tus conexiones e inténtalo de nuevo.',
+      };
+    } on Exception {
+      connectionMessage =
+          'No se pudo completar la solicitud. Inténtalo de nuevo.';
+    } finally {
+      connectionsBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
 
   bool changingPassword = false;
   String? passwordError;

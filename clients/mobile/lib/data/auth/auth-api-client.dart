@@ -80,13 +80,19 @@ class AuthApiClient {
   });
 
   Future<({String id, String secret, Uri url})> startGoogleSignIn(
-    String challenge,
-  ) async {
-    final response = await _post('google/attempts', {
-      'client_type': 'mobile',
-      'redirect_target': 'mobile',
-      'code_challenge': challenge,
-    }, 201);
+    String challenge, {
+    String? linkAccessToken,
+  }) async {
+    final response = await _post(
+      linkAccessToken == null ? 'google/attempts' : 'google/link-attempts',
+      {
+        if (linkAccessToken == null) 'client_type': 'mobile',
+        'redirect_target': 'mobile',
+        'code_challenge': challenge,
+      },
+      201,
+      accessToken: linkAccessToken,
+    );
     if (_json(response) case {
       'attempt_id': String id,
       'attempt_secret': String secret,
@@ -134,6 +140,55 @@ class AuthApiClient {
     } on FormatException {
       throw const LoginException(LoginFailure.invalidResponse);
     }
+  }
+
+  Future<void> exchangeGoogleLink(
+    String id,
+    String secret,
+    String completion,
+    String verifier,
+  ) async {
+    await _post(
+      'google/exchange',
+      {
+        'attempt_id': id,
+        'completion_code': completion,
+        'code_verifier': verifier,
+      },
+      204,
+      attemptSecret: secret,
+    );
+  }
+
+  Future<void> reauthenticate(String token, String password) async {
+    await _post(
+      'reauthenticate',
+      {'password': password},
+      204,
+      accessToken: token,
+    );
+  }
+
+  Future<({String? email})?> googleConnection(String token) async {
+    final response = await _checked(
+      _client.get(
+        _baseUrl.resolve('/api/v1/auth/connections'),
+        headers: {'Authorization': 'Bearer $token'},
+      ),
+      200,
+    );
+    if (_json(response) case {'connections': List entries}) {
+      for (final entry in entries) {
+        if (entry case {'provider': 'google', 'provider_email': String? email})
+          return (email: email);
+        if (entry is! Map ||
+            entry['provider'] is! String ||
+            entry['provider'] == 'google')
+          throw const LoginException(LoginFailure.invalidResponse);
+      }
+      return null;
+    }
+    throw const LoginException(LoginFailure.invalidResponse);
   }
 
   Future<AuthSession> refresh(String token) =>
@@ -240,19 +295,27 @@ class AuthApiClient {
     String? accessToken,
     String? attemptSecret,
   }) async {
+    return _checked(
+      _client.post(
+        _baseUrl.resolve('/api/v1/auth/$action'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (attemptSecret != null) 'X-Auth-Attempt-Secret': attemptSecret,
+          if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode(payload),
+      ),
+      expectedStatus,
+    );
+  }
+
+  Future<http.Response> _checked(
+    Future<http.Response> request,
+    int expectedStatus,
+  ) async {
     final http.Response response;
     try {
-      response = await _client
-          .post(
-            _baseUrl.resolve('/api/v1/auth/$action'),
-            headers: {
-              'Content-Type': 'application/json',
-              if (attemptSecret != null) 'X-Auth-Attempt-Secret': attemptSecret,
-              if (accessToken != null) 'Authorization': 'Bearer $accessToken',
-            },
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 15));
+      response = await request.timeout(const Duration(seconds: 15));
     } on http.ClientException {
       throw const LoginException(LoginFailure.connection);
     } on TimeoutException {

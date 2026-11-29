@@ -17,6 +17,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final _model = ProfileViewModel(widget.repository);
 
   // Controladores de texto
+  final _linkPassword = TextEditingController();
   final _nameController = TextEditingController(text: 'Luis Vázquez');
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
@@ -30,6 +31,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _linkPassword.dispose();
     _model.dispose();
     _nameController.dispose();
     _currentPasswordController.dispose();
@@ -128,9 +130,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return ListenableBuilder(
       listenable: _model,
       builder: (context, _) => PopScope(
-        canPop: !_model.changingPassword,
+        canPop: !_model.changingPassword && !_model.connectionsBusy,
         child: AbsorbPointer(
-          absorbing: _model.changingPassword,
+          absorbing: _model.changingPassword || _model.connectionsBusy,
           child: Scaffold(
             appBar: AppBar(
               backgroundColor: colorScheme.surface,
@@ -159,6 +161,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _buildProfileDataCard(colorScheme, appColors),
                   const SizedBox(height: 20),
                   _buildChangePasswordCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildConnectionsCard(colorScheme, appColors),
                   const SizedBox(height: 20),
                   _buildSessionCard(colorScheme, appColors),
                   const SizedBox(height: 32),
@@ -423,6 +427,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // ================= TARJETA 3: SESIÓN =================
+  Widget _buildConnectionsCard(ColorScheme colors, AppThemeColors appColors) {
+    final connection = _model.connection;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: _cardDecoration(colors, appColors),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Conexiones',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: colors.onSurface,
+            ),
+          ),
+          if (_model.connectionsLoaded)
+            Text(
+              connection == null
+                  ? 'Google sin vincular'
+                  : 'Google vinculado${connection.email == null ? '' : ' · ${connection.email}'}',
+            ),
+          TextButton(
+            onPressed: _model.connectionsBusy ? null : _model.loadConnections,
+            child: const Text('Consultar conexiones'),
+          ),
+          if (_model.needsPassword)
+            TextField(
+              controller: _linkPassword,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'Contraseña de Sonimbus',
+              ),
+            ),
+          if (_model.connectionsLoaded && connection == null)
+            OutlinedButton(
+              onPressed: _model.connectionsBusy
+                  ? null
+                  : () {
+                      final password = _linkPassword.text;
+                      _linkPassword.clear();
+                      _model.linkGoogle(password: password);
+                    },
+              child: Text(
+                _model.needsPassword
+                    ? 'Confirmar y vincular Google'
+                    : 'Vincular Google',
+              ),
+            ),
+          if (_model.connectionsBusy) const LinearProgressIndicator(),
+          if (_model.connectionMessage != null) Text(_model.connectionMessage!),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSessionCard(ColorScheme colorScheme, AppThemeColors appColors) {
     return Container(
       padding: const EdgeInsets.all(20),
