@@ -134,6 +134,14 @@ La PoC de voz y video ([sonimbus-uv/poc-voice-javafx](https://github.com/sonimbu
 
 Sustituye la exclusión de «videollamadas» de `docs/requirements/README.md` para el video de cámara.
 
+### Report Service usa Elixir sobre Erlang/OTP
+
+Phoenix sirve la API, Ecto persiste los agregados en el esquema PostgreSQL
+`reports` y Broadway queda previsto para el consumidor RabbitMQ. El reporte
+de mensajes del CU-29 acepta de 1 a 31 días calendario inclusivos.
+La zona inicial es `America/Mexico_City` y es configurable por servicio.
+Ver [Report Service](../../services/reports/README.md).
+
 ## Decisiones pendientes
 
 Se resuelven mediante issue o PoC y se agregan a la tabla anterior al cerrarse.
@@ -141,8 +149,7 @@ Se resuelven mediante issue o PoC y se agregan a la tabla anterior al cerrarse.
 | Tema | Opciones o valores por definir | Responsable |
 |---|---|---|
 | Transferencia de archivos | gRPC con streaming frente a REST con subida por partes y `Range`. PoC: 50 MB por bloques, de JavaFX a Elixir pasando por Nginx | @Maple-M136279841 |
-| Lenguaje de Report Service | Propuesta: Elixir | @roluva |
 | Sesiones: pendientes de D-16 | Llavero no disponible; parámetros operativos propuestos; compromiso de claves; integración Files y PoC Rust–Elixir. Vigencias, rotación y persistencia ya definidas en ADR-007 | @tuzc0 y responsables consumidores |
 | Google OAuth en escritorio | Propuesta: redirección a *loopback* con PKCE; credenciales en Google Cloud Console | @tuzc0 |
 | Catálogo de eventos de RabbitMQ | Nombre, productor, consumidores y contenido de cada evento | Cada productor |
-| Valores concretos | Longitud máxima de mensaje; tamaño y tipos de archivo; caducidad de códigos; política de contraseñas; intentos fallidos antes de bloquear; tamaño de página del historial; rango máximo de reportes; valores por defecto de invitaciones | Dueño de cada servicio |
+| Valores concretos | Longitud máxima de mensaje; tamaño y tipos de archivo; caducidad de códigos; política de contraseñas; intentos fallidos antes de bloquear; tamaño de página del historial; valores por defecto de invitaciones | Dueño de cada servicio |
