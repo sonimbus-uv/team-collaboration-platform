@@ -1,0 +1,384 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sonimbus Reports",
+    "version": "0.1.0",
+    "description": "CU-29. La consulta está implementada y permanece cerrada hasta habilitar la autorización de Auth y Core. Ver ../reports/message-activity.md."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "reportsHealth",
+        "responses": {
+          "200": {
+            "description": "El proceso HTTP responde; no verifica dependencias.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/reports/messages": {
+      "get": {
+        "operationId": "getDailyMessageCounts",
+        "security": [
+          {
+            "UserBearer": []
+          }
+        ],
+        "description": "Conteos observados de mensajes creados por día local. Ambas fechas son inclusivas. Se admiten de 1 a 31 días calendario.",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": true,
+            "description": "Fecha inicial inclusive.",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": true,
+            "description": "Fecha final inclusive, igual o posterior a la inicial.",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reporte, incluso si todo el periodo carece de cobertura.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "UUID inválido o fechas ausentes, inválidas, invertidas o separadas por más de 31 días inclusivos.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "/problems/invalid-group",
+                        "/problems/invalid-period"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 400
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer ausente, JWT inválido o sesión inactiva.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "const": "Bearer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "/problems/invalid-session"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 401
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Core denegó la consulta para este grupo.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "/problems/report-forbidden"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No se puede verificar la sesión o el permiso, o consultar los agregados.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "/problems/report-unavailable"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 503
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "UserBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "MessageReport": {
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "time_zone",
+          "collection_started_at",
+          "days",
+          "total"
+        ],
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "time_zone": {
+            "type": "string",
+            "examples": [
+              "America/Mexico_City"
+            ]
+          },
+          "collection_started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inicio UTC registrado explícitamente. Null si aún no hay cobertura configurada."
+          },
+          "days": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 31,
+            "items": {
+              "$ref": "#/components/schemas/Day"
+            }
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Suma de conteos observados de los días con cobertura. Null si todos los días carecen de cobertura."
+          }
+        }
+      },
+      "Day": {
+        "type": "object",
+        "required": [
+          "date",
+          "coverage",
+          "count"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "none",
+              "partial",
+              "full"
+            ],
+            "description": "Cobertura del intervalo calendario. Full abarca todo el día transcurrido desde el inicio garantizado, con eventos tardíos todavía posibles. El día actual con cobertura es parcial."
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Conteo observado. Null si coverage es none, cero si hay cobertura pero no se han registrado mensajes."
+          }
+        },
+        "if": {
+          "properties": {
+            "coverage": {
+              "const": "none"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "count": {
+              "type": "null"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}
