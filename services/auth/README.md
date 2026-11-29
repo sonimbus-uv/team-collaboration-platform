@@ -12,6 +12,7 @@ coordina la protección distribuida. El servicio utiliza Rust, Axum, Tokio y SQL
 | [Configuración](docs/configuration.md) | Variables, secretos y condiciones de arranque para desarrollo y operación |
 | [Desarrollo local](docs/development.md) | Preparación de la VM, ejecución y acceso desde Postman |
 | [Operación](docs/operations.md) | Claves, credenciales internas, protección de red y diagnóstico |
+| [Diseño del contenedor](docs/container-design.md) | Propuesta de ejecución de Auth en Docker Compose dentro de la VM |
 | [Pruebas](docs/testing.md) | Entorno aislado, comandos y cobertura |
 | [Contratos de Auth](../../contracts/auth/public-api.md#alcance-y-pendientes) | Acuerdos públicos para clientes y servicios consumidores |
 | [Decisiones](../../docs/decisions/README.md) | Justificación de decisiones arquitectónicas |
@@ -21,12 +22,13 @@ coordina la protección distribuida. El servicio utiliza Rust, Axum, Tokio y SQL
 
 El backend incluye registro por intento y código, login, rotación de refresh,
 logout, JWT/JWKS, cambio y recuperación de contraseña, y consulta privada de
-sesiones por HTTPS. La intención de revocación se persiste en outbox; la
-publicación RabbitMQ y la integración de consumidores siguen pendientes.
+sesiones por HTTPS. El overlay proporciona entradas HTTPS separadas en Nginx.
+La intención de revocación se persiste en outbox; la publicación RabbitMQ y la
+integración de consumidores siguen pendientes.
 
 Login, contraseñas y API interna tienen banderas independientes. Login y
 contraseñas permanecen deshabilitados por defecto; el script de desarrollo
-aprovisiona una API interna limitada a loopback. La existencia de código no
+aprovisiona credenciales para la entrada privada del overlay. La existencia de código no
 acredita despliegue ni habilitación para producción. La revisión de cuentas
 heredadas y de enumeración sigue siendo una condición operativa.
 

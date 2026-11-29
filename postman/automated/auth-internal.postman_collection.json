@@ -2,7 +2,7 @@
   "info": {
     "name": "Auth - API privada local",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Una iteracion. Requiere API interna HTTPS habilitada, certificado confiable, credenciales core/files con sessions:check, login y Mailpit. Crea usuario, valida sesion por API privada y cierra sesion. No modifica infraestructura ni credenciales."
+    "description": "Una iteracion. Requiere acceso a la red de consumidores y CA de Nginx interno, credenciales core/files con sessions:check, login y Mailpit. Crea usuario, valida sesion por API privada y cierra sesion. No modifica infraestructura ni credenciales."
   },
   "auth": {
     "type": "noauth"
@@ -10,11 +10,11 @@
   "variable": [
     {
       "key": "base_url",
-      "value": "http://localhost:18080"
+      "value": "https://127.0.0.1:8443"
     },
     {
       "key": "mailpit_url",
-      "value": "http://localhost:18025"
+      "value": "http://mailpit:8025"
     },
     {
       "key": "password",
@@ -22,7 +22,7 @@
     },
     {
       "key": "internal_url",
-      "value": "https://localhost:18443"
+      "value": "https://auth-gateway:8444"
     },
     {
       "key": "core_service_token",
