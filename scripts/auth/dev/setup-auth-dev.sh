@@ -9,11 +9,6 @@ if [[ $# -ne 0 ]]; then
   exit 1
 fi
 
-if [[ -e "$PROJECT_DIR/services/auth/.env" ]]; then
-  echo "Existing Auth configuration preserved. Run scripts/auth/dev/start-auth-dev.sh."
-  exit 0
-fi
-
 for tool in python3 openssl docker; do
   command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done

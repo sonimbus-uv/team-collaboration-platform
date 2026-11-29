@@ -37,6 +37,7 @@ class ProvisioningTests(unittest.TestCase):
                         },
                         "ports": [{"target": 5432, "published": "15432"}],
                     },
+                    "postgres-init": {"environment": {"AUTH_DB_PASSWORD": "p@ss:/word"}},
                     "redis": {
                         "environment": {"REDIS_PASSWORD": "r@ss"},
                         "ports": [{"target": 6379, "published": "16379"}],
@@ -53,18 +54,21 @@ class ProvisioningTests(unittest.TestCase):
                     )
                 return real_run(command, **kwargs)
 
-            with patch.object(setup.Path, "home", return_value=home), patch.object(
+            runtime_env = home / ".local/share/sonimbus-auth.env"
+            with patch.dict(setup.os.environ, {"AUTH_RUNTIME_ENV": str(runtime_env)}), patch.object(
+                setup.Path, "home", return_value=home
+            ), patch.object(
                 setup.sys, "argv", ["setup", str(project)]
             ), patch.object(setup.subprocess, "run", side_effect=run):
                 setup.main()
-                original = (auth / ".env").read_bytes()
+                original = runtime_env.read_bytes()
                 setup.main()
-                self.assertEqual(original, (auth / ".env").read_bytes())
+                self.assertEqual(original, runtime_env.read_bytes())
 
-            (folder,) = (home / ".local/share").iterdir()
+            (folder,) = (home / ".local/share").glob("sonimbus-auth-dev-*")
             credentials = json.loads((folder / "internal-credentials.json").read_text())
             tokens = []
-            for name in ("core", "files"):
+            for name in ("core", "files", "reports"):
                 token = (folder / f"{name}.token").read_text().strip()
                 tokens.append(token)
                 self.assertEqual(len(token), 47)
@@ -72,27 +76,16 @@ class ProvisioningTests(unittest.TestCase):
                     credentials[name]["active_sha256"],
                     hashlib.sha256(token.encode()).hexdigest(),
                 )
-            self.assertNotEqual(*tokens)
-            env = (auth / ".env").read_text()
-            self.assertIn("p%40ss%3A%2Fword@127.0.0.1:15432", env)
+            self.assertEqual(len(set(tokens)), 3)
+            env = runtime_env.read_text()
+            self.assertIn("postgres://auth_service:p%40ss%3A%2Fword@postgres:5432", env)
             self.assertIn('AUTH_LOGIN_ENABLED="false"', env)
-            self.assertIn('MAILPIT_SMTP_PORT="11025"', env)
-            real_run(
-                [
-                    "openssl",
-                    "verify",
-                    "-CAfile",
-                    str(folder / "dev-ca.crt"),
-                    "-verify_hostname",
-                    "localhost",
-                    str(folder / "internal-tls.crt"),
-                ],
-                check=True,
-                capture_output=True,
-            )
-            exported = project / "secrets" / folder.name
+            self.assertIn('MAILPIT_SMTP_PORT="1025"', env)
+            self.assertIn('AUTH_INTERNAL_ADDR="127.0.0.1:3443"', env)
             self.assertEqual(
-                {p.name for p in exported.iterdir()}, {"dev-ca.crt", "internal-tls.crt"}
+                {p.name for p in folder.iterdir()},
+                {"jwt-private.pem", "jwt-public-jwks.json",
+                 "internal-credentials.json", "core.token", "files.token", "reports.token"},
             )
             if setup.os.name == "posix":
                 self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
