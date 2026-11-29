@@ -378,7 +378,14 @@ class _LoginScreenState extends State<LoginScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         foregroundColor: colorScheme.onSurface,
       ),
-      onPressed: () {},
+      onPressed: _model.isLoading
+          ? null
+          : () async {
+              final success = await _model.loginWithGoogle();
+              if (mounted && success)
+                Navigator.of(context)
+                    .pushNamedAndRemoveUntil('/main-menu', (_) => false);
+            },
       icon: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(

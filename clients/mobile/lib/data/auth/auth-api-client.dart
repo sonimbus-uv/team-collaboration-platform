@@ -79,6 +79,63 @@ class AuthApiClient {
     'client_type': 'mobile',
   });
 
+  Future<({String id, String secret, Uri url})> startGoogleSignIn(
+    String challenge,
+  ) async {
+    final response = await _post('google/attempts', {
+      'client_type': 'mobile',
+      'redirect_target': 'mobile',
+      'code_challenge': challenge,
+    }, 201);
+    if (_json(response) case {
+      'attempt_id': String id,
+      'attempt_secret': String secret,
+      'authorization_url': String location,
+    }) {
+      final url = Uri.tryParse(location);
+      const configured = String.fromEnvironment('AUTH_GOOGLE_ORIGIN');
+      final origin = configured.isNotEmpty
+          ? Uri.parse(configured)
+          : (_baseUrl.scheme == 'https'
+                ? _baseUrl
+                : Uri.parse('https://localhost:8443'));
+      if (id.isNotEmpty &&
+          secret.isNotEmpty &&
+          url != null &&
+          url.scheme == 'https' &&
+          url.userInfo.isEmpty &&
+          !url.hasFragment &&
+          url.origin == origin.origin &&
+          url.path == '/api/v1/auth/google/authorize') {
+        return (id: id, secret: secret, url: url);
+      }
+    }
+    throw const LoginException(LoginFailure.invalidResponse);
+  }
+
+  Future<AuthSession> exchangeGoogleSignIn(
+    String id,
+    String secret,
+    String completion,
+    String verifier,
+  ) async {
+    final response = await _post(
+      'google/exchange',
+      {
+        'attempt_id': id,
+        'completion_code': completion,
+        'code_verifier': verifier,
+      },
+      200,
+      attemptSecret: secret,
+    );
+    try {
+      return AuthSession.fromJson(_json(response));
+    } on FormatException {
+      throw const LoginException(LoginFailure.invalidResponse);
+    }
+  }
+
   Future<AuthSession> refresh(String token) =>
       _request('refresh', {'refresh_token': token});
 
@@ -181,6 +238,7 @@ class AuthApiClient {
     Map<String, String> payload,
     int expectedStatus, {
     String? accessToken,
+    String? attemptSecret,
   }) async {
     final http.Response response;
     try {
@@ -189,6 +247,7 @@ class AuthApiClient {
             _baseUrl.resolve('/api/v1/auth/$action'),
             headers: {
               'Content-Type': 'application/json',
+              if (attemptSecret != null) 'X-Auth-Attempt-Secret': attemptSecret,
               if (accessToken != null) 'Authorization': 'Bearer $accessToken',
             },
             body: jsonEncode(payload),

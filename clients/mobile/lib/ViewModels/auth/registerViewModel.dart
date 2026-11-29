@@ -1,4 +1,5 @@
 import '../../data/auth/auth-repository.dart';
+import '../../data/auth/google-sign-in.dart';
 import '../../data/auth/registration-attempt.dart';
 import '../../utilities/emailValidation.dart';
 import '../../utilities/passwordValidation.dart';
@@ -7,6 +8,18 @@ import 'registrationActionViewModel.dart';
 class RegisterViewModel extends RegistrationActionViewModel {
   RegisterViewModel(this._repo);
   final AuthRepository _repo;
+
+  Future<bool> loginWithGoogle() async =>
+      await run(() async {
+        try {
+          await _repo.loginWithGoogle();
+          return true;
+        } on Exception catch (e) {
+          error = googleSignInError(e);
+          return false;
+        }
+      }, '') ??
+      false;
 
   Future<RegistrationAttempt?> register(
     String email,

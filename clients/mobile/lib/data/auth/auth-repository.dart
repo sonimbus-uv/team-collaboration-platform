@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'auth-api-client.dart';
+import 'google-sign-in.dart';
 import 'registration-attempt.dart';
 
 /// Share one instance across the app so refresh-token rotation is serialized.
@@ -9,11 +10,14 @@ class AuthRepository {
     this._api, {
     FlutterSecureStorage storage = const FlutterSecureStorage(),
     DateTime Function()? clock,
-  }) : _storage = storage,
+    GoogleBrowser googleBrowser = openGoogleBrowser,
+  }) : _google = GoogleSignInFlow(_api, googleBrowser),
+       _storage = storage,
        _now = clock ?? DateTime.now;
 
   static const _key = 'sonimbus.auth.refresh.v1';
   final AuthApiClient _api;
+  final GoogleSignInFlow _google;
   final FlutterSecureStorage _storage;
   final DateTime Function() _now;
   Future<void> _pending = Future.value();
@@ -33,6 +37,11 @@ class AuthRepository {
     final started = _now();
     final session = await _api.login(email: email, password: password);
     return _save(session, started);
+  });
+
+  Future<AuthSession> loginWithGoogle() => _serialize(() async {
+    final session = await _google.signIn();
+    return _save(session, _now());
   });
 
   Future<RegistrationAttempt> register(String email, String password) =>

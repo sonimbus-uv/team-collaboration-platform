@@ -310,7 +310,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   ),
                                   foregroundColor: colorScheme.onSurface,
                                 ),
-                                onPressed: () {},
+                                onPressed: _model.busy
+                                    ? null
+                                    : () async {
+                                        final success = await _model
+                                            .loginWithGoogle();
+                                        if (mounted && success)
+                                          Navigator.of(context)
+                                              .pushNamedAndRemoveUntil(
+                                                '/main-menu',
+                                                (_) => false,
+                                              );
+                                      },
                                 icon: Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
