@@ -13,7 +13,7 @@ Todos los scripts usan `IF NOT EXISTS`: se pueden aplicar más de una vez.
 
 ## Aplicar
 
-Dentro de la VM, con el contenedor de ScyllaDB en marcha (el nombre del servicio depende de T-01):
+En Compose, el servicio `scylla-init` (perfiles `messaging` y `core`) aplica todos los scripts en cada inicio. A mano, dentro de la VM, con el contenedor de ScyllaDB en marcha (el nombre del servicio depende de T-01):
 
 ```bash
 vagrant ssh -c 'cd /vagrant/infrastructure && for f in ../database/scylla/0*.cql; do docker compose exec -T <servicio-scylla> cqlsh < "$f"; done'
