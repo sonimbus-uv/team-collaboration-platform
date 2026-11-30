@@ -130,6 +130,7 @@ services:
     image: scylladb/scylla:${SCYLLA_VERSION:-2026.3.4}
     profiles:
       - messaging
+      - core
     restart: unless-stopped
     command:
       - --smp
@@ -156,6 +157,26 @@ services:
       retries: 20
       start_period: 60s
     mem_limit: ${SCYLLA_MEM_LIMIT:-1200m}
+    networks:
+      - backend
+
+  scylla-init:
+    image: scylladb/scylla:${SCYLLA_VERSION:-2026.3.4}
+    profiles:
+      - messaging
+      - core
+    restart: "no"
+    depends_on:
+      scylladb:
+        condition: service_healthy
+    volumes:
+      - ../database/scylla:/cql:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        for f in /cql/0*.cql; do
+        echo "Aplicando $$f" && cqlsh scylladb 9042 -f "$$f" || exit 1;
+        done
     networks:
       - backend
 
@@ -236,8 +257,8 @@ services:
     depends_on:
       postgres-init:
         condition: service_completed_successfully
-      scylladb:
-        condition: service_healthy
+      scylla-init:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: ecto://core_service:${CORE_DB_PASSWORD:?Define CORE_DB_PASSWORD en infrastructure/.env}@postgres:5432/${POSTGRES_DB:-team_collaboration}
       SECRET_KEY_BASE: ${CORE_SECRET_KEY_BASE:?Define CORE_SECRET_KEY_BASE en infrastructure/.env}
