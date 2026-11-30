@@ -1,0 +1,153 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'authApiClient.dart';
+import 'googleSignIn.dart';
+import 'registrationAttempt.dart';
+
+/// Share one instance across the app so refresh-token rotation is serialized.
+class AuthRepository {
+  AuthRepository(
+    this._api, {
+    FlutterSecureStorage storage = const FlutterSecureStorage(),
+    DateTime Function()? clock,
+    GoogleBrowser googleBrowser = openGoogleBrowser,
+  }) : _google = GoogleSignInFlow(_api, googleBrowser),
+       _storage = storage,
+       _now = clock ?? DateTime.now;
+
+  static const _key = 'sonimbus.auth.refresh.v1';
+  final AuthApiClient _api;
+  final GoogleSignInFlow _google;
+  final FlutterSecureStorage _storage;
+  final DateTime Function() _now;
+  Future<void> _pending = Future.value();
+  AuthSession? _session;
+  DateTime? _accessExpiresAt;
+
+  Future<T> _serialize<T>(Future<T> Function() operation) {
+    final result = _pending.then((_) => operation());
+    _pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  Future<AuthSession> login({
+    required String email,
+    required String password,
+  }) => _serialize(() async {
+    final started = _now();
+    final session = await _api.login(email: email, password: password);
+    return _save(session, started);
+  });
+
+  Future<AuthSession> loginWithGoogle() => _serialize(() async {
+    final session = await _google.signIn();
+    return _save(session, _now());
+  });
+
+  Future<T> _withSession<T>(Future<T> Function(String token) action) =>
+      _serialize(() async {
+        final session = await _restoreSession();
+        if (session == null)
+          throw const LoginException(
+            LoginFailure.invalidCredentials,
+            statusCode: 401,
+            problem: '/problems/invalid-access-token',
+          );
+        return action(session.accessToken);
+      });
+
+  Future<ContactEmail> contactEmail() => _withSession(_api.contactEmail);
+  Future<String?> requestContactCode(String email) =>
+      _withSession((token) => _api.requestContactCode(token, email));
+  Future<String> resendContactCode(String id) =>
+      _withSession((token) => _api.resendContactCode(token, id));
+  Future<void> verifyContact(String id, String code) =>
+      _withSession((token) => _api.verifyContact(token, id, code));
+
+  Future<({String? email})?> googleConnection() =>
+      _withSession(_api.googleConnection);
+
+  Future<void> linkGoogle({String? password}) => _withSession((token) async {
+    if (password != null) await _api.reauthenticate(token, password);
+    await _google.link(token);
+  });
+
+  Future<RegistrationAttempt> register(String email, String password) =>
+      _api.register(email, password);
+  Future<RegistrationAttempt> resendVerification(RegistrationAttempt attempt) =>
+      _api.resendVerification(attempt);
+  Future<void> verifyEmail(String id, String code) =>
+      _api.verifyEmail(id, code);
+
+  Future<String> requestRecovery(String email) => _api.requestRecovery(email);
+  Future<void> resetPassword(String attemptId, String code, String password) =>
+      _api.resetPassword(attemptId, code, password);
+
+  Future<void> logout() => _serialize(() async {
+    final token = _session?.refreshToken ?? await _storage.read(key: _key);
+    if (token != null) await _api.logout(token);
+    await _clearSession();
+  });
+
+  Future<void> _clearSession() async {
+    _session = null;
+    _accessExpiresAt = null;
+    await _storage.delete(key: _key);
+  }
+
+  Future<void> changePassword(String current, String replacement) =>
+      _serialize(() async {
+        final session = await _restoreSession();
+        if (session == null)
+          throw const LoginException(
+            LoginFailure.invalidCredentials,
+            statusCode: 401,
+          );
+        try {
+          await _api.changePassword(session.accessToken, current, replacement);
+        } on LoginException catch (error) {
+          if (error.statusCode == 401) await _clearSession();
+          rethrow;
+        }
+        await _clearSession();
+      });
+
+  /// Called on startup and before making authenticated requests.
+  Future<AuthSession?> restoreSession() => _serialize(_restoreSession);
+
+  Future<AuthSession?> _restoreSession() async {
+    final current = _session;
+    final now = _now();
+    if (current != null &&
+        now.isBefore(current.sessionExpiresAt) &&
+        now.isBefore(_accessExpiresAt!)) {
+      return current;
+    }
+    _session = null;
+    if (current != null && !now.isBefore(current.sessionExpiresAt)) {
+      await _storage.delete(key: _key);
+      return null;
+    }
+    final token = await _storage.read(key: _key);
+    if (token == null) return null;
+    // Consume before sending: after a crash or timeout rotation may have committed.
+    await _storage.delete(key: _key);
+    try {
+      final session = await _api.refresh(token);
+      return await _save(session, now);
+    } on LoginException catch (error) {
+      if (error.statusCode == 401) return null;
+      if (error.statusCode == 429 || error.statusCode == 503) {
+        await _storage.write(key: _key, value: token);
+      }
+      rethrow;
+    }
+  }
+
+  Future<AuthSession> _save(AuthSession session, DateTime started) async {
+    await _storage.write(key: _key, value: session.refreshToken);
+    _accessExpiresAt = started.add(session.accessExpiresIn);
+    _session = session;
+    return session;
+  }
+}

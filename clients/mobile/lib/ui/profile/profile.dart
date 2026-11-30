@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
 
+import 'contact-email.dart';
+
+import '../../ViewModels/profile/profileViewModel.dart';
+import '../../data/auth/authRepository.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, required this.repository});
+  final AuthRepository repository;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  late final _model = ProfileViewModel(widget.repository);
+
   // Controladores de texto
+  final _linkPassword = TextEditingController();
   final _nameController = TextEditingController(text: 'Luis Vázquez');
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
@@ -25,6 +33,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _linkPassword.dispose();
+    _model.dispose();
     _nameController.dispose();
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
@@ -36,62 +46,78 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final appColors = Theme.of(context).extension<AppThemeColors>()!;
 
+    _model.clearLogoutError();
     showDialog(
+      barrierDismissible: false,
       context: context,
       builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          backgroundColor: colorScheme.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: appColors.divider),
-          ),
-          title: Text(
-            '¿Cerrar sesión?',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          content: Text(
-            'Tendrás que volver a iniciar sesión para ver tus grupos y mensajes en este equipo.',
-            style: TextStyle(color: colorScheme.onSurfaceVariant),
-          ),
-          actionsPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              style: TextButton.styleFrom(
-                foregroundColor: colorScheme.onSurfaceVariant,
+        return ListenableBuilder(
+          listenable: _model,
+          builder: (context, child) => PopScope(
+            canPop: !_model.isLoggingOut,
+            child: AlertDialog(
+              backgroundColor: colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: appColors.divider),
               ),
-              child: const Text(
-                'Cancelar',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                // TODO: Ejecutar lógica de CU-06 Cerrar sesión
-                Navigator.of(dialogContext)
-                    .pushNamedAndRemoveUntil('/login', (route) => false);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
+              title: Text(
+                '¿Cerrar sesión?',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: colorScheme.onSurface,
                 ),
-                elevation: 0,
               ),
-              child: const Text(
-                'Cerrar sesión',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              content: Text(
+                _model.logoutError ?? 'Tendrás que volver a iniciar sesión para ver tus grupos y mensajes en este equipo.',
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
+              actionsPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _model.isLoggingOut
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colorScheme.onSurfaceVariant,
+                  ),
+                  child: const Text(
+                    'Cancelar',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: _model.isLoggingOut
+                      ? null
+                      : () async {
+                          final success = await _model.logout();
+                          if (success && dialogContext.mounted) {
+                            Navigator.of(dialogContext).pushNamedAndRemoveUntil(
+                              '/login',
+                              (route) => false,
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colorScheme.primary,
+                    foregroundColor: colorScheme.onPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    elevation: 0,
+                  ),
+                  child: Text(
+                    _model.isLoggingOut ? 'Cerrando sesión…' : 'Cerrar sesión',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -103,38 +129,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final colorScheme = theme.colorScheme;
     final appColors = theme.extension<AppThemeColors>()!;
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: appColors.divider),
-        ),
-        title: Text(
-          'Mi perfil',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
+    return ListenableBuilder(
+      listenable: _model,
+      builder: (context, _) => PopScope(
+        canPop: !_model.changingPassword && !_model.connectionsBusy,
+        child: AbsorbPointer(
+          absorbing: _model.changingPassword || _model.connectionsBusy,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: colorScheme.surface,
+              foregroundColor: colorScheme.onSurface,
+              elevation: 0,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(height: 1, color: appColors.divider),
+              ),
+              title: Text(
+                'Mi perfil',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildAppearanceCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildProfileDataCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildChangePasswordCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.email_outlined),
+                    label: const Text('Correo de contacto'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            ContactEmailScreen(repository: widget.repository),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _buildConnectionsCard(colorScheme, appColors),
+                  const SizedBox(height: 20),
+                  _buildSessionCard(colorScheme, appColors),
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildAppearanceCard(colorScheme, appColors),
-            const SizedBox(height: 20),
-            _buildProfileDataCard(colorScheme, appColors),
-            const SizedBox(height: 20),
-            _buildChangePasswordCard(colorScheme, appColors),
-            const SizedBox(height: 20),
-            _buildSessionCard(colorScheme, appColors),
-            const SizedBox(height: 32),
-          ],
         ),
       ),
     );
@@ -163,37 +212,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            secondary: Icon(
-              isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-              color: colorScheme.primary,
-            ),
-            title: Text(
-              'Modo oscuro',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                color: colorScheme.primary,
               ),
-            ),
-            subtitle: Text(
-              isDark ? 'Activado' : 'Desactivado (modo claro)',
-              style: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-                fontSize: 12,
+              title: Text(
+                'Modo oscuro',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface,
+                ),
               ),
+              subtitle: Text(
+                isDark ? 'Activado' : 'Desactivado (modo claro)',
+                style: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
+              ),
+              value: isDark,
+              activeThumbColor: colorScheme.onPrimary,
+              activeTrackColor: colorScheme.primary,
+              inactiveThumbColor: colorScheme.outline,
+              inactiveTrackColor: appColors.highlight,
+              onChanged: (enabled) {
+                themeController.setThemeMode(
+                  enabled ? ThemeMode.dark : ThemeMode.light,
+                );
+              },
             ),
-            value: isDark,
-            activeThumbColor: colorScheme.onPrimary,
-            activeTrackColor: colorScheme.primary,
-            inactiveThumbColor: colorScheme.outline,
-            inactiveTrackColor: appColors.highlight,
-            onChanged: (enabled) {
-              themeController.setThemeMode(
-                enabled ? ThemeMode.dark : ThemeMode.light,
-              );
-            },
           ),
         ],
       ),
@@ -334,7 +386,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Mínimo 8 caracteres, con al menos una letra y un número.',
+            'De 8 a 128 caracteres, con mayúscula, minúscula, número y símbolo.',
             style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
           ),
           const SizedBox(height: 16),
@@ -348,12 +400,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 32),
 
+          if (_model.passwordError != null)
+            Text(
+              _model.passwordError!,
+              style: TextStyle(color: colorScheme.error),
+            ),
           OutlinedButton(
-            onPressed: () {
-              // TODO: Lógica CU-07 Cambiar contraseña
-            },
+            onPressed: _model.changingPassword
+                ? null
+                : () async {
+                    final result = await _model.changePassword(
+                      _currentPasswordController.text,
+                      _newPasswordController.text,
+                      _confirmPasswordController.text,
+                    );
+                    if (!mounted || result == PasswordChangeResult.failed)
+                      return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          result == PasswordChangeResult.changed
+                              ? 'Contraseña actualizada. Inicia sesión con tu nueva contraseña.'
+                              : 'Tu sesión venció. Vuelve a iniciar sesión.',
+                        ),
+                      ),
+                    );
+                    Navigator.of(context)
+                        .pushNamedAndRemoveUntil('/login', (_) => false);
+                  },
             style: _secondaryButtonStyle(colorScheme),
-            child: const Text('Actualizar contraseña'),
+            child: Text(
+              _model.changingPassword
+                  ? 'Actualizando…'
+                  : 'Actualizar contraseña',
+            ),
           ),
         ],
       ),
@@ -361,6 +441,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // ================= TARJETA 3: SESIÓN =================
+  Widget _buildConnectionsCard(ColorScheme colors, AppThemeColors appColors) {
+    final connection = _model.connection;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: _cardDecoration(colors, appColors),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Conexiones',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: colors.onSurface,
+            ),
+          ),
+          if (_model.connectionsLoaded)
+            Text(
+              connection == null
+                  ? 'Google sin vincular'
+                  : 'Google vinculado${connection.email == null ? '' : ' · ${connection.email}'}',
+            ),
+          TextButton(
+            onPressed: _model.connectionsBusy ? null : _model.loadConnections,
+            child: const Text('Consultar conexiones'),
+          ),
+          if (_model.needsPassword)
+            TextField(
+              controller: _linkPassword,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'Contraseña de Sonimbus',
+              ),
+            ),
+          if (_model.connectionsLoaded && connection == null)
+            OutlinedButton(
+              onPressed: _model.connectionsBusy
+                  ? null
+                  : () {
+                      final password = _linkPassword.text;
+                      _linkPassword.clear();
+                      _model.linkGoogle(password: password);
+                    },
+              child: Text(
+                _model.needsPassword
+                    ? 'Confirmar y vincular Google'
+                    : 'Vincular Google',
+              ),
+            ),
+          if (_model.connectionsBusy) const LinearProgressIndicator(),
+          if (_model.connectionMessage != null) Text(_model.connectionMessage!),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSessionCard(ColorScheme colorScheme, AppThemeColors appColors) {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -480,6 +618,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ) {
     return TextFormField(
       controller: controller,
+      enabled: !_model.changingPassword,
       obscureText: isObscured,
       cursorColor: colorScheme.primary,
       style: TextStyle(color: colorScheme.onSurface),

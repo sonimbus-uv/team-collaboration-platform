@@ -1,28 +1,35 @@
 import 'package:flutter/material.dart';
 
-import '../../controllers/auth/loginController.dart';
+import '../../data/auth/authRepository.dart';
+import '../../ViewModels/auth/loginViewModel.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, required this.repository});
+  final AuthRepository repository;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  late final LoginController _controller;
+  late final LoginViewModel _model;
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _obscurePassword = true;
 
   @override
   void initState() {
     super.initState();
-    _controller = LoginController();
+    _model = LoginViewModel(widget.repository);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _email.dispose();
+    _password.dispose();
+    _model.dispose();
     super.dispose();
   }
 
@@ -34,7 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final isDark = theme.brightness == Brightness.dark;
 
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: _model,
       builder: (context, child) {
         return Scaffold(
           body: SafeArea(
@@ -74,7 +81,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ],
                         ),
                         child: Form(
-                          key: _controller.formKey,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
@@ -101,7 +107,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 32),
 
-                              if (_controller.hasError)
+                              if (_model.errorMessage != null)
                                 _buildErrorBanner(colorScheme, appColors),
 
                               Text(
@@ -114,10 +120,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 8),
                               TextFormField(
-                                controller: _controller.emailController,
+                                controller: _email,
                                 keyboardType: TextInputType.emailAddress,
                                 cursorColor: colorScheme.primary,
-                                enabled: !_controller.isLoading,
+                                enabled: !_model.isLoading,
                                 style: TextStyle(color: colorScheme.onSurface),
                                 decoration: _inputDecoration(
                                   'nombre@correo.com',
@@ -125,9 +131,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 20),
 
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     'Contraseña',
@@ -138,10 +143,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   ),
                                   GestureDetector(
-                                    onTap: () => Navigator.pushNamed(
-                                      context,
-                                      '/recover-password',
-                                    ),
+                                    onTap: _model.isLoading
+                                        ? null
+                                        : () => Navigator.pushNamed(
+                                            context,
+                                            '/recover-password',
+                                          ),
                                     child: Text(
                                       '¿Olvidaste tu contraseña?',
                                       style: TextStyle(
@@ -157,10 +164,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 8),
                               TextFormField(
-                                controller: _controller.passwordController,
-                                obscureText: _controller.obscurePassword,
+                                controller: _password,
+                                obscureText: _obscurePassword,
                                 cursorColor: colorScheme.primary,
-                                enabled: !_controller.isLoading,
+                                enabled: !_model.isLoading,
                                 style: TextStyle(color: colorScheme.onSurface),
                                 decoration: _inputDecoration('••••••••')
                                     .copyWith(
@@ -184,11 +191,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                 ),
-                                onPressed: _controller.isLoading
+                                onPressed: _model.isLoading
                                     ? null
                                     : () async {
-                                        final success = await _controller
-                                            .handleLogin();
+                                        final success = await _model.login(
+                                          _email.text,
+                                          _password.text,
+                                        );
                                         if (success && context.mounted) {
                                           Navigator.pushReplacementNamed(
                                             context,
@@ -196,7 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           );
                                         }
                                       },
-                                child: _controller.isLoading
+                                child: _model.isLoading
                                     ? SizedBox(
                                         height: 20,
                                         width: 20,
@@ -302,7 +311,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              _controller.errorMessage,
+              _model.errorMessage!,
               style: TextStyle(
                 color: colorScheme.error,
                 fontSize: 14,
@@ -332,13 +341,13 @@ class _LoginScreenState extends State<LoginScreen> {
         border: Border(left: BorderSide(color: appColors.divider)),
       ),
       child: TextButton(
-        onPressed: _controller.togglePasswordVisibility,
+        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
         style: TextButton.styleFrom(
           foregroundColor: colorScheme.onSurface,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
         ),
         child: Text(
-          _controller.obscurePassword ? 'Mostrar' : 'Ocultar',
+          _obscurePassword ? 'Mostrar' : 'Ocultar',
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
         ),
       ),
@@ -369,7 +378,14 @@ class _LoginScreenState extends State<LoginScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         foregroundColor: colorScheme.onSurface,
       ),
-      onPressed: () {},
+      onPressed: _model.isLoading
+          ? null
+          : () async {
+              final success = await _model.loginWithGoogle();
+              if (mounted && success)
+                Navigator.of(context)
+                    .pushNamedAndRemoveUntil('/main-menu', (_) => false);
+            },
       icon: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
@@ -394,15 +410,17 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildRegisterLink(ColorScheme colorScheme) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
       children: [
         Text(
           '¿No tienes cuenta? ',
           style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 14),
         ),
         GestureDetector(
-          onTap: () => Navigator.pushNamed(context, '/register'),
+          onTap: _model.isLoading
+              ? null
+              : () => Navigator.pushNamed(context, '/register'),
           child: Text(
             'Crear cuenta',
             style: TextStyle(
