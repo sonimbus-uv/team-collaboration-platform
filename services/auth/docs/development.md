@@ -1,109 +1,121 @@
-# Desarrollo local de Auth
+# Desarrollo de Auth en la VM
 
-Los scripts se ejecutan como usuario regular dentro de la VM Vagrant Linux ya
-aprovisionada, con acceso a Docker y sudo para systemd. No instalan herramientas,
-rotan secretos existentes ni sustituyen la configuración local. No son un
-procedimiento de despliegue de producción.
-
-## Preparación
-
-Desde PowerShell, en la raíz del repositorio:
-
-```powershell
-vagrant up
-vagrant ssh
-```
-
-Dentro de la VM:
+Desde el repositorio ya aprovisionado en la VM, seleccionar un directorio
+privado de material TLS y un archivo de entorno de Auth fuera de `/vagrant`.
 
 ```bash
 cd /vagrant
+export AUTH_RUNTIME_ENV="$HOME/.local/share/sonimbus-auth.env"
+export AUTH_PKI_DIR=/etc/sonimbus/auth-dev-pki
+python3 scripts/auth/dev/setup-gateway-tls.py
+sudo bash scripts/auth/dev/prepare-auth-pki.sh "$AUTH_PKI_DIR"
 bash scripts/auth/dev/setup-auth-dev.sh
 ```
 
-El aprovisionamiento debe aportar `infrastructure/.env`, Rust, Docker Compose,
-OpenSSL, Python 3 y `auth-firewall.service`. La preparación resuelve las
-credenciales y puertos efectivos de Compose sin ejecutar los `.env` como shell.
-Si `services/auth/.env` existe, finaliza sin modificarlo ni repararlo.
+El último comando prepara un entorno nuevo, e indica el directorio de claves
+JWT y credenciales. Si existe `services/auth/.env` de la ejecución anterior,
+copiar sus valores al archivo protegido indicado por `AUTH_RUNTIME_ENV`.
+Conservar HMAC, clave Ed25519, JWKS, `kid`, emisor y configuración de funciones.
+Cambiar `DATABASE_URL` a `postgres://auth_service:<contraseña-codificada>@postgres:5432/<base>`,
+`REDIS_URL` al puerto interno de `redis:6379` y SMTP a `mailpit:1025`.
+Antes de migrar un volumen existente, verificar que `auth_service` puede
+administrar el esquema `auth` y su historial SQLx. Si los objetos pertenecen
+al administrador anterior, coordinar la corrección con respaldo.
 
-Para un entorno nuevo genera:
-
-- `.env` local ignorado por Git, login y contraseñas deshabilitados, y API interna
-  habilitada únicamente en loopback.
-- Material Ed25519, hashes de credenciales y tokens `core.token` y `files.token`
-  en un directorio privado `~/.local/share/sonimbus-auth-dev-*`.
-- CA de desarrollo de un año y certificado localhost de 30 días. La renovación
-  requiere una acción operativa; repetir la preparación no rota el material.
-- Copias de certificados públicos en `secrets/sonimbus-auth-dev-*` para Postman.
-
-Los permisos Linux son `0700` para el directorio y `0600` para sus archivos. Las
-ACL del directorio compartido en Windows también deben proteger `.env`. La CA
-privada y los tokens no se exportan a Postman ni se incorporan al repositorio.
-Un fallo conserva la configuración existente y deja el material generado en el
-directorio indicado para su inspección.
-
-## Arranque
-
-Dentro de la VM:
+Preparar copias de los tres archivos para el UID numérico 10001. Sustituir
+`ORIGEN` por el directorio indicado en la preparación. Los bearer de cada
+servicio permanecen en un almacén propio y no se montan en Auth.
 
 ```bash
-cd /vagrant
-bash scripts/auth/dev/start-auth-dev.sh --enable-login
+export AUTH_MATERIAL_DIR=/etc/sonimbus/auth-material
+sudo install -d -m 0755 "$AUTH_MATERIAL_DIR"
+sudo install -o 10001 -g 10001 -m 0400 "$ORIGEN/jwt-private.pem" "$AUTH_MATERIAL_DIR/"
+sudo install -o 10001 -g 10001 -m 0400 "$ORIGEN/internal-credentials.json" "$AUTH_MATERIAL_DIR/"
+sudo install -m 0444 "$ORIGEN/jwt-public-jwks.json" "$AUTH_MATERIAL_DIR/"
+export AUTH_IMAGE='ghcr.io/<owner>/<repo>/auth@sha256:<digest>'
+bash scripts/auth/dev/start-auth-dev.sh
 ```
 
-Sin `--enable-login`, el script mantiene login deshabilitado. La activación de
-contraseñas es independiente y se configura según
-[configuración](configuration.md#habilitación-de-funciones).
+La preparación de desarrollo habilita la API interna explícitamente. Login
+sigue apagado por defecto y se habilita con `AUTH_LOGIN_ENABLED=true` solo
+en un entorno desechable. Las demás funciones conservan sus banderas. El
+script descarga y ejecuta la imagen elegida y mantiene el esquema y los
+volúmenes. Los puertos de Auth no se publican.
 
-El script inicia el firewall instalado y PostgreSQL, Redis, Mailpit y Nginx;
-espera su disponibilidad hasta 120 segundos y ejecuta Cargo en primer plano.
-También prepara TLS del gateway y aplica `infrastructure/compose.auth-tls.yaml`.
-Auth aplica las migraciones a la base configurada. Los artefactos se guardan en
-`~/.cargo-target/auth-service`, salvo un `CARGO_TARGET_DIR` ya establecido.
+Desde Windows, el script `scripts/auth/dev/connect-auth-dev.ps1` mantiene el
+túnel de Nginx público (`https://localhost:8443`) y Mailpit (`http://localhost:18025`).
+Para diagnóstico interno, ejecutar un cliente temporal en la red de
+consumidores, montando únicamente la CA pública y un archivo protegido de
+configuración de curl con el bearer del servicio. El archivo debe contener
+`header = "Authorization: Bearer …"` y tener permisos de lectura exclusivos.
+Enviar un par de UUID de prueba por stdin.
 
-`Ctrl+C` detiene Auth; contenedores y firewall permanecen activos. Un segundo
-proceso no puede ocupar los mismos puertos. Los scripts no aplican la plantilla
-de firewall privado ni alteran la política de red.
-
-## Acceso desde Windows
-
-Un segundo terminal PowerShell mantiene los túneles de desarrollo, vinculados
-únicamente a loopback de Windows:
-
-```powershell
-.\scripts\auth\dev\connect-auth-dev.ps1
+```bash
+printf '%s' '{"sid":"12345678-1234-1234-1234-123456789abc","account_id":"12345678-1234-1234-1234-123456789abc"}' |
+  docker run --rm -i --user 0 --network team-collaboration-platform_auth_consumers \
+    -v "$AUTH_PKI_DIR/public/ca.crt:/ca.crt:ro" \
+    -v "$AUTH_PROBE_CONFIG:/probe.conf:ro" curlimages/curl:8.12.1 \
+    --cacert /ca.crt --config /probe.conf -H 'Content-Type: application/json' \
+    --data-binary @- https://auth-gateway:8444/internal/v1/sessions/check
 ```
 
-| Dirección con puertos estándar | Servicio |
-|---|---|
-| `https://localhost:8443/health` | Gateway público con TLS |
-| `http://localhost:18080/health` | Gateway y Auth |
-| `http://localhost:18025` | Mailpit |
-| `https://localhost:18443` | API privada |
+El túnel directo a Auth y las URLs a `localhost:18443` se retiran. Los clientes
+internos requieren URL, CA y bearer propios. Core obtiene JWKS mediante el
+endpoint HTTPS dedicado sin credencial de sesión. Véanse
+[Operación](operations.md) y [Diseño del contenedor](container-design.md).
 
-Si Compose publica otros puertos, el destino del túnel debe ajustarse. Postman
-importa `dev-ca.crt` como CA y conserva la verificación TLS habilitada. Los tokens
-se leen localmente del directorio privado y se guardan únicamente en valores
-locales de Postman, sin exportación ni registro.
+## Ejecutar la colección interna de Postman
 
-Las colecciones pública y privada se ejecutan por separado, una iteración cada
-una. La privada requiere ambos tokens y confianza en la CA. La colección
-[auth-passwords](../../../postman/automated/auth-passwords.postman_collection.json)
-requiere login y contraseñas habilitados, `base_url` y `mailpit_url`; crea un
-usuario de prueba. Su ejecución es independiente de las pruebas Rust.
+Ejecutar una sola iteración en un entorno de desarrollo desechable con
+`AUTH_LOGIN_ENABLED=true`, `AUTH_INTERNAL_ENABLED=true` y Mailpit. Preparar
+`NEWMAN_ENV` con la ruta absoluta a un entorno JSON de Postman que contenga
+`core_service_token` y `files_service_token` con permiso `sessions:check`.
+Guardar el archivo fuera del repositorio y con permisos `0600`.
 
-## Diagnóstico del entorno
+Desde `/vagrant` en la VM, usar Newman en un contenedor temporal conectado a
+`auth_consumers` para las consultas privadas y a `backend` para Mailpit. Un
+relay TCP escucha en loopback del contenedor temporal y lleva el TLS público
+intacto a Nginx en el puerto `443`. La URL pública verifica el SAN `127.0.0.1`
+del certificado de desarrollo. La URL privada verifica `auth-gateway` en
+`8444`. El contenedor no publica puertos.
 
-- El usuario necesita los permisos Docker previstos; ejecutar Auth como root no
-  sustituye la configuración del entorno.
-- Los volúmenes PostgreSQL conservan sus contraseñas originales; modificar
-  `infrastructure/.env` no cambia las credenciales dentro de una base existente.
-- La ausencia de `auth-firewall.service` requiere revisar el aprovisionamiento.
-- Los errores de claves o certificados requieren revisar los archivos y su vigencia.
-- La disponibilidad de contenedores no sustituye `/health/db` y `/health/redis`.
+```bash
+docker pull postman/newman:alpine
+(
+  umask 077
+  ca_bundle=$(mktemp)
+  trap 'rm -f -- "$ca_bundle"' EXIT
+  cat "${GATEWAY_TLS_DIR:-$HOME/.local/share/sonimbus-gateway-dev}/ca.crt" > "$ca_bundle"
+  sudo cat "$AUTH_PKI_DIR/public/ca.crt" >> "$ca_bundle"
 
-Los comandos reproducibles de validación se mantienen en [pruebas](testing.md).
+  project=${COMPOSE_PROJECT_NAME:-team-collaboration-platform}
+  docker run --rm -i --user "$(id -u):$(id -g)" \
+    --network "${project}_auth_consumers" --network "${project}_backend" \
+    -v "$PWD/postman/automated/auth-internal.postman_collection.json:/collection.json:ro" \
+    -v "${NEWMAN_ENV:?Indica la ruta al entorno JSON}:/environment.json:ro" \
+    -v "$ca_bundle:/ca-bundle.pem:ro" \
+    --entrypoint node postman/newman:alpine - <<'JS'
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const relay = net.createServer(client => {
+  const upstream = net.connect(443, 'auth-gateway');
+  client.on('error', () => upstream.destroy());
+  upstream.on('error', () => client.destroy());
+  client.pipe(upstream).pipe(client);
+});
+relay.listen(8443, '127.0.0.1', () => {
+  const run = spawn('newman', ['run', '/collection.json', '-e', '/environment.json',
+    '--ssl-extra-ca-certs', '/ca-bundle.pem', '--delay-request', '150',
+    '--bail', 'failure'], { stdio: 'inherit' });
+  run.on('exit', code => process.exit(code ?? 1));
+  run.on('error', () => process.exit(1));
+});
+JS
+)
+```
 
+El bundle contiene únicamente las CA públicas. Newman conserva la
+verificación de cadena y nombre. [Configuración TLS de Newman](https://github.com/postmanlabs/newman#trusted-ca)
 
 ## HTTPS del gateway y callback Google
 
@@ -115,14 +127,16 @@ lectura. La exportación `secrets/gateway-dev/ca.crt` contiene únicamente la CA
 pública y permanece ignorada por Git.
 
 La CA dura un año; el certificado de servidor dura 30 días e incluye `localhost`
-y `127.0.0.1`. Cada arranque conserva certificados válidos y renueva el de
-servidor cuando quedan menos de 24 horas o no supera la validación. Una CA con
+y `127.0.0.1`. Al ejecutar explícitamente el preparador, conserva certificados
+válidos y renueva el del servidor cuando quedan menos de 24 horas o no supera
+la validación. Una CA con
 menos de 30 días restantes exige renovación operativa explícita; el script no
 sustituye silenciosamente la raíz de confianza. Tras renovar el certificado,
 Nginx debe reiniciarse para cargarlo.
 
-Para preparar o activar solo el gateway, sin iniciar Auth ni aplicar migraciones,
-se ejecuta dentro de la VM:
+Tras renovar la hoja pública, recrear Nginx con los tres archivos Compose
+para que vuelva a montar el certificado actualizado y conserve las entradas
+privadas:
 
 ```bash
 cd /vagrant
@@ -130,10 +144,10 @@ python3 scripts/auth/dev/setup-gateway-tls.py
 export GATEWAY_TLS_DIR="$HOME/.local/share/sonimbus-gateway-dev"
 docker compose --env-file infrastructure/.env \
   -f infrastructure/compose.yaml -f infrastructure/compose.auth-tls.yaml \
-  up -d --no-deps --force-recreate nginx
+  -f infrastructure/compose.auth.yaml up -d --no-deps --force-recreate nginx
 docker compose --env-file infrastructure/.env \
   -f infrastructure/compose.yaml -f infrastructure/compose.auth-tls.yaml \
-  exec -T nginx nginx -t
+  -f infrastructure/compose.auth.yaml exec -T nginx nginx -t
 ```
 
 Para confiar en esta CA en el almacén del usuario actual de Windows:
@@ -157,13 +171,11 @@ https://localhost:8443/api/v1/auth/google/callback
 
 `AUTH_GOOGLE_CALLBACK_URL` utiliza el mismo valor. El cliente inicia el recorrido
 del navegador en este origen HTTPS para que la cookie segura de correlación
-regrese al callback. La API interna `https://localhost:18443` no es un callback
-público. El puerto TLS de Compose se publica solo en loopback de la VM y el túnel
+regrese al callback. El puerto TLS de Compose se publica solo en loopback de la VM y el túnel
 lo lleva a loopback de Windows; no se agrega exposición en la red local.
 
-El Compose base conserva HTTP para las herramientas existentes. El acceso OAuth
-se realiza por HTTPS desde el inicio; este ajuste es de desarrollo y no configura
-un dominio ni certificados de producción.
+El acceso OAuth usa HTTPS desde el inicio. Un despliegue utiliza su propio
+dominio, certificado público y URI de retorno registrada.
 
 
 ## Prueba manual de Google con una cuenta real

@@ -58,8 +58,10 @@ del cliente se describe en la [guía de Auth de escritorio](../../clients/deskto
 - Access en memoria; refresh en llavero del SO. Cerrar la app conserva sesión;
   abrirla restaura por refresh. Logout revoca. Llavero no disponible: pendiente,
   sin alternativa en claro ni fallback acordado.
-- Core y Files consultan Auth por HTTPS + JSON sobre red privada directamente,
-  verificando certificado. No leen tablas de Auth. Credenciales HTTP opacas
+- El diseño original preveía HTTPS directo hacia Auth. El diseño actualizado
+  usa HTTPS verificado hasta Nginx interno y un segundo tramo HTTPS hacia Auth
+  en un bridge Docker restringido en la misma VM.
+  Los consumidores no leen tablas de Auth. Credenciales HTTP opacas
   distintas por servicio y permisos mínimos; sin mTLS ni OAuth Client Credentials.
   Permanecen en backend, fuera de repositorio, URLs y logs.
 - Microcaché positiva por `(sid, account_id)` de hasta 10 segundos, sin renovar

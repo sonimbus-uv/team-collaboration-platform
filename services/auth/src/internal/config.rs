@@ -19,6 +19,7 @@ pub struct InternalConfig {
     pub credentials_path: PathBuf,
     pub certificate_path: PathBuf,
     pub key_path: PathBuf,
+    pub handshake_timeout: Duration,
     pub body_limit: usize,
     pub pair_capacity: u32,
     pub pairs_per_second: u32,
@@ -30,7 +31,6 @@ pub struct InternalConfig {
     pub redis_connect_timeout: Duration,
     pub redis_operation_timeout: Duration,
     pub lease_ttl: Duration,
-    pub handshake_timeout: Duration,
     pub header_timeout: Duration,
 }
 
@@ -81,13 +81,15 @@ impl InternalConfig {
             })
             .collect::<anyhow::Result<_>>()?;
         let config = Self {
-            addr: required_setting("AUTH_INTERNAL_ADDR")?
+            addr: read_env("AUTH_INTERNAL_ADDR")?
+                .unwrap_or_else(|| "127.0.0.1:3443".into())
                 .parse()
                 .map_err(|_| anyhow::anyhow!("Invalid internal listen address"))?,
             allowed_peers,
             credentials_path: required_setting("AUTH_INTERNAL_CREDENTIALS_PATH")?.into(),
             certificate_path: required_setting("AUTH_INTERNAL_CERT_PATH")?.into(),
             key_path: required_setting("AUTH_INTERNAL_KEY_PATH")?.into(),
+            handshake_timeout: duration_setting("AUTH_INTERNAL_HANDSHAKE_TIMEOUT_MS", 300)?,
             body_limit: numeric_setting("AUTH_INTERNAL_BODY_LIMIT_BYTES", 65_536)?.try_into()?,
             pair_capacity: numeric_setting("AUTH_INTERNAL_PAIR_CAPACITY", 100)?.try_into()?,
             pairs_per_second: numeric_setting("AUTH_INTERNAL_PAIRS_PER_SECOND", 100)?.try_into()?,
@@ -104,7 +106,6 @@ impl InternalConfig {
                 100,
             )?,
             lease_ttl: duration_setting("AUTH_INTERNAL_LEASE_TTL_MS", 2_000)?,
-            handshake_timeout: duration_setting("AUTH_INTERNAL_HANDSHAKE_TIMEOUT_MS", 300)?,
             header_timeout: duration_setting("AUTH_INTERNAL_HEADER_TIMEOUT_MS", 1_000)?,
         };
 
@@ -114,6 +115,10 @@ impl InternalConfig {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        ensure!(
+            !self.addr.ip().is_unspecified(),
+            "Internal listen address must be specific"
+        );
         ensure!(self.addr.port() != 0, "Internal port must be nonzero");
         ensure!(
             !self.allowed_peers.is_empty()
@@ -150,9 +155,9 @@ impl InternalConfig {
     }
 }
 
-/// Same bounded, no-follow and Unix owner-only policy used for Auth signing keys.
+/// Read credentials with bounded, no-follow and Unix owner-only checks.
 /// Diagnostics intentionally contain no filenames, parser fragments or contents.
-pub(super) fn read_file(path: &Path, is_private: bool) -> anyhow::Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn read_file(path: &Path, private: bool) -> anyhow::Result<Zeroizing<Vec<u8>>> {
     ensure!(
         !std::fs::symlink_metadata(path)
             .map_err(|_| anyhow::anyhow!("Cannot inspect internal file"))?
@@ -174,8 +179,10 @@ pub(super) fn read_file(path: &Path, is_private: bool) -> anyhow::Result<Zeroizi
         .metadata()
         .map_err(|_| anyhow::anyhow!("Cannot inspect internal file"))?;
     ensure!(file_metadata.is_file(), "Internal file must be regular");
+    #[cfg(not(unix))]
+    let _ = private;
     #[cfg(unix)]
-    if is_private {
+    if private {
         use std::os::unix::fs::MetadataExt;
         // SAFETY: geteuid has no memory or argument preconditions.
         ensure!(
@@ -183,8 +190,6 @@ pub(super) fn read_file(path: &Path, is_private: bool) -> anyhow::Result<Zeroizi
             "Internal protected file must be owner-only and owned by Auth"
         );
     }
-    #[cfg(not(unix))]
-    let _ = is_private;
     let mut file_contents = Zeroizing::new(Vec::new());
     file.take(65_537)
         .read_to_end(&mut file_contents)
@@ -204,7 +209,6 @@ mod tests {
     fn values() -> HashMap<&'static str, String> {
         [
             ("AUTH_INTERNAL_ENABLED", "true"),
-            ("AUTH_INTERNAL_ADDR", "127.0.0.1:3443"),
             ("AUTH_INTERNAL_ALLOWED_CIDRS", "127.0.0.1/32,::1/128"),
             ("AUTH_INTERNAL_CREDENTIALS_PATH", "test.json"),
             ("AUTH_INTERNAL_CERT_PATH", "test.pem"),
@@ -223,8 +227,12 @@ mod tests {
     fn disabled_by_default_and_enabled_configuration_is_explicit() {
         assert!(parse(&HashMap::new()).unwrap().is_none());
         assert!(parse(&values()).unwrap().is_some());
+        assert_eq!(
+            parse(&values()).unwrap().unwrap().addr,
+            "127.0.0.1:3443".parse::<SocketAddr>().unwrap()
+        );
         let mut settings = values();
-        settings.remove("AUTH_INTERNAL_KEY_PATH");
+        settings.remove("AUTH_INTERNAL_CERT_PATH");
         assert!(parse(&settings).is_err());
     }
 
@@ -233,6 +241,8 @@ mod tests {
         for (key, value) in [
             ("AUTH_INTERNAL_ENABLED", "yes"),
             ("AUTH_INTERNAL_ADDR", "127.0.0.1:0"),
+            ("AUTH_INTERNAL_ADDR", "0.0.0.0:3443"),
+            ("AUTH_INTERNAL_ADDR", "[::]:3443"),
             ("AUTH_INTERNAL_ALLOWED_CIDRS", "0.0.0.0/0"),
             ("AUTH_INTERNAL_ALLOWED_CIDRS", ""),
             ("AUTH_INTERNAL_BODY_LIMIT_BYTES", "65537"),

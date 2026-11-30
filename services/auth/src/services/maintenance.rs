@@ -13,15 +13,20 @@ pub struct CleanupServices {
     pub contact_email: Option<ContactEmailService>,
 }
 
-pub fn spawn_cleanup(services: CleanupServices) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            interval.tick().await;
-            services.cleanup_once().await;
+pub async fn run_cleanup(
+    services: CleanupServices,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()> {
+    let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            biased;
+            _ = shutdown.wait_for(|stopping| *stopping) => return Ok(()),
+            _ = interval.tick() => {}
         }
-    })
+        services.cleanup_once().await;
+    }
 }
 
 impl CleanupServices {
