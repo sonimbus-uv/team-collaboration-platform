@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import 'package:http/http.dart' as http;
+
+import 'data/auth/authApiClient.dart';
+import 'data/auth/authRepository.dart';
 import 'ui/auth/login.dart';
 import 'ui/auth/recover-password.dart';
 import 'ui/auth/register.dart';
-import 'ui/auth/verify-account.dart';
 import 'ui/groups/group-settings.dart';
 import 'ui/notifications/notifications.dart';
 import 'ui/profile/profile.dart';
@@ -19,17 +22,33 @@ void main() {
 }
 
 class SonimbusApp extends StatefulWidget {
-  const SonimbusApp({super.key});
+  const SonimbusApp({super.key, this.authRepository});
+  final AuthRepository? authRepository;
 
   @override
   State<SonimbusApp> createState() => _SonimbusAppState();
 }
 
 class _SonimbusAppState extends State<SonimbusApp> {
+  final _client = http.Client();
+  late final _auth =
+      widget.authRepository ??
+      AuthRepository(
+        AuthApiClient(
+          baseUrl: Uri.parse(
+            const String.fromEnvironment(
+              'AUTH_BASE_URL',
+              defaultValue: 'https://localhost:8443',
+            ),
+          ),
+          client: _client,
+        ),
+      );
   final ThemeController _themeController = ThemeController();
 
   @override
   void dispose() {
+    _client.close();
     _themeController.dispose();
     super.dispose();
   }
@@ -49,15 +68,15 @@ class _SonimbusAppState extends State<SonimbusApp> {
             themeMode: currentMode,
             initialRoute: '/login',
             routes: {
-              '/login': (context) => const LoginScreen(),
-              '/register': (context) => const RegisterScreen(),
-              '/verify-account': (context) => const VerifyAccountScreen(),
-              '/recover-password': (context) => const RecoverPasswordScreen(),
+              '/login': (context) => LoginScreen(repository: _auth),
+              '/register': (context) => RegisterScreen(repository: _auth),
+              '/recover-password': (context) =>
+                  RecoverPasswordScreen(repository: _auth),
               '/voice-channel': (context) => const VoiceChannelView(),
               '/text-channel': (context) => const TextChannelView(),
               '/main-menu': (context) => const MainShellScreen(),
               '/notifications': (context) => const NotificationsScreen(),
-              '/profile': (context) => const ProfileScreen(),
+              '/profile': (context) => ProfileScreen(repository: _auth),
               '/group-settings': (context) => const GroupSettingsScreen(),
             },
           );
