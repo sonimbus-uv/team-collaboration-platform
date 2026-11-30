@@ -1,6 +1,6 @@
-import '../../data/auth/auth-repository.dart';
-import '../../data/auth/google-sign-in.dart';
-import '../../data/auth/registration-attempt.dart';
+import '../../data/auth/authRepository.dart';
+import '../../data/auth/googleSignIn.dart';
+import '../../data/auth/registrationAttempt.dart';
 import '../../utilities/emailValidation.dart';
 import '../../utilities/passwordValidation.dart';
 import 'registrationActionViewModel.dart';

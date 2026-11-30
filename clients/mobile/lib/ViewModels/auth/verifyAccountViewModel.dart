@@ -1,6 +1,6 @@
 import '../../utilities/codeValidation.dart';
-import '../../data/auth/auth-repository.dart';
-import '../../data/auth/registration-attempt.dart';
+import '../../data/auth/authRepository.dart';
+import '../../data/auth/registrationAttempt.dart';
 import 'registrationActionViewModel.dart';
 
 class VerifyAccountViewModel extends RegistrationActionViewModel {

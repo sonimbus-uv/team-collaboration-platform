@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-import '../../data/auth/auth-api-client.dart';
-import '../../data/auth/auth-repository.dart';
+import '../../data/auth/authApiClient.dart';
+import '../../data/auth/authRepository.dart';
 import '../../utilities/emailValidation.dart';
 import '../../utilities/codeValidation.dart';
 

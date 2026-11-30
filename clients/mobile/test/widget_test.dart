@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/data/auth/auth-api-client.dart';
-import 'package:mobile/data/auth/auth-repository.dart';
+import 'package:mobile/data/auth/authApiClient.dart';
+import 'package:mobile/data/auth/authRepository.dart';
 import 'package:mobile/main.dart';
 
 class _Repository extends Fake implements AuthRepository {

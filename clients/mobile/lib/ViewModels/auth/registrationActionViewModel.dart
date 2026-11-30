@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../data/auth/auth-api-client.dart';
+import '../../data/auth/authApiClient.dart';
 
 abstract class RegistrationActionViewModel extends ChangeNotifier {
   bool busy = false;

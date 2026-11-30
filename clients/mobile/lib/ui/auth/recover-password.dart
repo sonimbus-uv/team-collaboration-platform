@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../ViewModels/auth/recoverPasswordViewModel.dart';
-import '../../data/auth/auth-repository.dart';
+import '../../data/auth/authRepository.dart';
 import 'auth-code-field.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';

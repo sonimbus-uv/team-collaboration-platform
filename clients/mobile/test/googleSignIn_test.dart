@@ -5,8 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mobile/data/auth/auth-api-client.dart';
-import 'package:mobile/data/auth/auth-repository.dart';
+import 'package:mobile/data/auth/authApiClient.dart';
+import 'package:mobile/data/auth/authRepository.dart';
 import 'package:mobile/ViewModels/auth/loginViewModel.dart';
 import 'package:mobile/ViewModels/auth/registerViewModel.dart';
 

@@ -1,8 +1,8 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import 'auth-api-client.dart';
-import 'google-sign-in.dart';
-import 'registration-attempt.dart';
+import 'authApiClient.dart';
+import 'googleSignIn.dart';
+import 'registrationAttempt.dart';
 
 /// Share one instance across the app so refresh-token rotation is serialized.
 class AuthRepository {

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'contact-email.dart';
 
 import '../../ViewModels/profile/profileViewModel.dart';
-import '../../data/auth/auth-repository.dart';
+import '../../data/auth/authRepository.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 

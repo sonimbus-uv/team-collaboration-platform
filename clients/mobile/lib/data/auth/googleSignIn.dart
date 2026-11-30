@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
-import 'auth-api-client.dart';
+import 'authApiClient.dart';
 
 typedef GoogleBrowser = Future<String> Function(Uri url);
 

@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-import '../../data/auth/auth-api-client.dart';
-import '../../data/auth/auth-repository.dart';
-import '../../data/auth/google-sign-in.dart';
+import '../../data/auth/authApiClient.dart';
+import '../../data/auth/authRepository.dart';
+import '../../data/auth/googleSignIn.dart';
 
 class LoginViewModel extends ChangeNotifier {
   LoginViewModel(this._repository);

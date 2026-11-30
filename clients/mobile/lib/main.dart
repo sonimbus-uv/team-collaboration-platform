@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:http/http.dart' as http;
 
-import 'data/auth/auth-api-client.dart';
-import 'data/auth/auth-repository.dart';
+import 'data/auth/authApiClient.dart';
+import 'data/auth/authRepository.dart';
 import 'ui/auth/login.dart';
 import 'ui/auth/recover-password.dart';
 import 'ui/auth/register.dart';

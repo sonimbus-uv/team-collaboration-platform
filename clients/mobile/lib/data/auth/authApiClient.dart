@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'registration-attempt.dart';
+import 'registrationAttempt.dart';
 
 typedef ContactEmail = ({String? email, bool verified, String? pending});
 
