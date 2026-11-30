@@ -86,6 +86,59 @@ todos los consumidores.
 
 ## Publicación y recuperación
 
+### Historial SQLx en el volumen de desarrollo existente
+
+Durante la activación del commit `95315e5`, el historial original de 13
+migraciones estaba en `public._sqlx_migrations` y los objetos de `auth`
+pertenecían al rol anterior. Se concedieron permisos al servicio dentro del
+esquema `auth` y se copió el historial a `auth._sqlx_migrations`, que resuelve
+`auth_service` mediante su `search_path`. El historial original y los
+propietarios de los objetos existentes se conservaron.
+
+Los archivos `0002_session_revocation_outbox.sql`,
+`0003_session_lifetime_and_locking.sql`, `0004_session_elapsed_duration.sql` y
+`0005_registration_attempts.sql` se habían aplicado desde una copia CRLF.
+Se comprobó que los SHA-384 de los archivos CRLF coincidían con el historial
+original y que, tras cambiar solo CRLF por LF, sus bytes coincidían con los
+blobs Git del commit aprobado. Solo se ajustaron esos cuatro checksums en la
+copia `auth._sqlx_migrations`. No se editaron ni reaplicaron migraciones
+históricas. `.gitattributes` ya exige `*.sql text eol=lf`.
+
+El respaldo anterior al cambio se leyó completo con `pg_restore` y se guardó
+fuera del repositorio. Sigue pendiente probar la restauración en una instancia
+aislada. La equivalencia se verificó para este volumen y este commit. El
+despliegue sigue rechazando discrepancias de checksum.
+
+### Validación funcional en la VM
+
+Se probó la imagen del commit `95315e5` con el login habilitado en el entorno
+privado de desarrollo y los demás indicadores conservados. Newman verificó
+`auth-local` (16 solicitudes y 32 aserciones) y `auth-passwords` (22 y 39).
+La variante temporal de `auth-internal` con Files pasó 23 solicitudes y 59
+aserciones, incluida la consulta autoritativa tras logout. Queda pendiente
+la corrida de la colección original con credenciales activas de Core y Files.
+
+Una copia temporal de la configuración de credenciales contenía una identidad
+Reports nueva sin `sessions:check`. Auth devolvió `403 service-forbidden` por
+Nginx. Al restaurar el montaje original, la misma credencial obtuvo `401`.
+El documento original de credenciales se conservó byte por byte.
+
+Los módulos de Core ya compilados se ejecutaron en un contenedor temporal de
+Elixir, desde `auth_consumers`, sin construir ni iniciar Phoenix. Descargaron
+JWKS de `https://auth-gateway:8445/.well-known/jwks.json` tras verificar la CA y
+el nombre, y validaron la firma y los claims de un JWT emitido por Auth. Se
+revocó esa sesión de prueba al terminar. La ruta protegida de un Core completo
+sigue pendiente. Su responsable debe usar una imagen de Core ya construida,
+activar los perfiles `messaging` y `core`, configurar `CORE_JWT_ISSUER` con el
+emisor de Auth y usar el JWKS HTTPS y el montaje `CORE_JWKS_CA_FILE` del
+overlay. Core necesita sus credenciales de PostgreSQL, ScyllaDB disponible y
+su propio `SECRET_KEY_BASE`.
+
+Estos resultados corresponden a la imagen aprobada. Los registros de
+validación y los ajustes privados de la VM no requieren reconstruirla.
+
+### Publicación de la imagen
+
 En GitHub, definir `AUTH_PUBLISH_OWNER` con el propietario autorizado.
 Limitar quién puede hacer push a ramas del repositorio y conceder escritura
 del paquete GHCR al workflow oficial. El workflow valida ramas y PR. Solo
