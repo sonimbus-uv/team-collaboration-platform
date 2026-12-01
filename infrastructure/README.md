@@ -46,7 +46,7 @@ Pendiente ([`docs/PLAN.md`](../docs/PLAN.md#tareas-abiertas)): RabbitMQ (T-03), 
 ### Core en Compose
 
 ```bash
-docker compose --profile messaging --profile core up -d --build
+docker compose --profile core up -d --build
 ```
 
 Variables de `.env` (ver `.env.example`): `CORE_SECRET_KEY_BASE`, `CORE_JWT_ISSUER` (igual a `AUTH_JWT_ISSUER` de Auth) y `CORE_JWKS_URL`. Auth corre fuera de Compose (SIM-08), por eso el JWKS se pide a `host.docker.internal:3001`. `CORE_DB_PASSWORD` viaja dentro de `DATABASE_URL`: debe ser segura para una URL (solo letras, dígitos, `-`, `_`, `.`). El *keyspace* y las tablas de ScyllaDB los aplica `scylla-init` con los CQL de [`database/scylla/`](../database/scylla/README.md) antes de iniciar Core.

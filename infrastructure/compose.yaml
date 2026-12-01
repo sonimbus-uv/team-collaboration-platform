@@ -170,7 +170,12 @@ services:
       scylladb:
         condition: service_healthy
     volumes:
-      - ../database/scylla:/cql:ro
+      - type: bind
+        source: ../database/scylla
+        target: /cql
+        read_only: true
+        bind:
+          create_host_path: false
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
