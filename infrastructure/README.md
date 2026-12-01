@@ -49,7 +49,9 @@ Pendiente ([`docs/PLAN.md`](../docs/PLAN.md#tareas-abiertas)): RabbitMQ (T-03), 
 docker compose --profile core up -d --build
 ```
 
-Variables de `.env` (ver `.env.example`): `CORE_SECRET_KEY_BASE`, `CORE_JWT_ISSUER` (igual a `AUTH_JWT_ISSUER` de Auth) y `CORE_JWKS_URL`. Auth corre fuera de Compose (SIM-08), por eso el JWKS se pide a `host.docker.internal:3001`. `CORE_DB_PASSWORD` viaja dentro de `DATABASE_URL`: debe ser segura para una URL (solo letras, dígitos, `-`, `_`, `.`). El *keyspace* y las tablas de ScyllaDB los aplica `scylla-init` con los CQL de [`database/scylla/`](../database/scylla/README.md) antes de iniciar Core.
+Variables de `.env` (ver `.env.example`): `CORE_SECRET_KEY_BASE`, `CORE_JWT_ISSUER` (igual a `AUTH_JWT_ISSUER` de Auth) y `CORE_JWKS_URL`. El overlay de Auth conecta Core al endpoint JWKS de Nginx por HTTPS e instala su CA pública. `CORE_DB_PASSWORD` viaja dentro de `DATABASE_URL`: debe ser segura para una URL (solo letras, dígitos, `-`, `_`, `.`). El *keyspace* y las tablas de ScyllaDB los aplica `scylla-init` con los CQL de [`database/scylla/`](../database/scylla/README.md) antes de iniciar Core.
+
+Auth se activa con `compose.auth.yaml` y `compose.auth-tls.yaml` después de seleccionar una imagen y preparar sus montajes. El aprovisionamiento base puede completarse antes de esa selección. [Activación de Auth](../services/auth/docs/development.md)
 
 ## Fuera de alcance
 

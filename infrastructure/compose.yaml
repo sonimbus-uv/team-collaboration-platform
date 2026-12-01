@@ -101,8 +101,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     volumes:
       - type: bind
         source: ../gateway/nginx/nginx.conf
@@ -268,7 +266,7 @@ services:
       DATABASE_URL: ecto://core_service:${CORE_DB_PASSWORD:?Define CORE_DB_PASSWORD en infrastructure/.env}@postgres:5432/${POSTGRES_DB:-team_collaboration}
       SECRET_KEY_BASE: ${CORE_SECRET_KEY_BASE:?Define CORE_SECRET_KEY_BASE en infrastructure/.env}
       CORE_JWT_ISSUER: ${CORE_JWT_ISSUER:?Define CORE_JWT_ISSUER en infrastructure/.env}
-      CORE_JWKS_URL: ${CORE_JWKS_URL:-http://host.docker.internal:3001/.well-known/jwks.json}
+      CORE_JWKS_URL: ${CORE_JWKS_URL:-https://auth-gateway:8445/.well-known/jwks.json}
       CORE_SCYLLA_NODES: scylladb:9042
       CORE_WS_ALLOWED_ORIGINS: ${CORE_WS_ALLOWED_ORIGINS:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
