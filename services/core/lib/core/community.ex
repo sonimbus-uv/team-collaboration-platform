@@ -595,7 +595,8 @@ defmodule Core.Community do
             {:ok, {:already_member, group, member_role(group.id, user_id)}}
 
           :joined ->
-            with :ok <- consume_invitation(invitation.id, now) do
+            with :ok <- consume_invitation(invitation.id, now),
+                 {:ok, _event} <- enqueue_member_joined(group.id, user_id) do
               {:ok, {:joined, group, :member}}
             end
         end
@@ -608,6 +609,22 @@ defmodule Core.Community do
   end
 
   def join_group(_code, _user_id), do: {:error, :invalid_invitation}
+
+  defp enqueue_member_joined(group_id, user_id) do
+    {role, joined_at} =
+      Repo.one!(
+        from m in Member,
+          where: m.group_id == ^group_id and m.user_id == ^user_id,
+          select: {m.role, m.joined_at}
+      )
+
+    Core.Outbox.enqueue("member.joined", %{
+      group_id: group_id,
+      user_id: user_id,
+      role: role,
+      joined_at: joined_at
+    })
+  end
 
   defp fetch_usable_invitation(code, now) do
     from(i in Invitation,
