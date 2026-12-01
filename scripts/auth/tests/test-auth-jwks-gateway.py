@@ -100,14 +100,15 @@ def main():
                 (directory / subdir).mkdir()
                 for source in (root / "gateway/nginx" / subdir).glob("*.conf"):
                     text = source.read_text(encoding="utf-8")
-                    text = text.replace(
-                        "host.docker.internal:3001", f"127.0.0.1:{backend.server_port}"
-                    )
                     text = text.replace("/dev/stdout", "logs/access.log")
                     (directory / subdir / source.name).write_text(
                         text, encoding="utf-8"
                     )
             config = (root / "gateway/nginx/nginx.conf").read_text(encoding="utf-8")
+            config = config.replace(
+                'set $auth_target "";',
+                f"set $auth_target http://127.0.0.1:{backend.server_port};",
+            )
             config = config.replace("listen 80;", f"listen 127.0.0.1:{port};")
             config = config.replace("/dev/null", "logs/error.log")
             config = config.replace("/etc/nginx/", directory.as_posix() + "/")

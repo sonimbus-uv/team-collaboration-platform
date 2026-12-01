@@ -73,7 +73,7 @@ end
 if config_env() in [:dev, :prod] do
   {default_issuer, default_jwks_url} =
     if config_env() == :dev,
-      do: {"https://auth.example.invalid", "http://localhost:3001/.well-known/jwks.json"},
+      do: {"https://auth.example.invalid", "https://localhost:8443/.well-known/jwks.json"},
       else: {nil, nil}
 
   jwt_issuer =

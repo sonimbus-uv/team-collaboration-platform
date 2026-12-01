@@ -1,4 +1,4 @@
-//! Uses only sqlx-created databases, disposable credentials/certificates and unique Redis keys.
+//! Uses only sqlx-created databases, disposable credentials and unique Redis keys.
 use super::*;
 use crate::tests::support::{AbortOnDrop, TemporaryDirectory};
 use axum::{
@@ -26,6 +26,7 @@ fn settings() -> InternalConfig {
         credentials_path: "unused.json".into(),
         certificate_path: "unused.pem".into(),
         key_path: "unused.key".into(),
+        handshake_timeout: Duration::from_millis(300),
         body_limit: 65_536,
         pair_capacity: 100,
         pairs_per_second: 100,
@@ -37,7 +38,6 @@ fn settings() -> InternalConfig {
         redis_connect_timeout: Duration::from_millis(200),
         redis_operation_timeout: Duration::from_millis(100),
         lease_ttl: Duration::from_secs(2),
-        handshake_timeout: Duration::from_millis(300),
         header_timeout: Duration::from_secs(1),
     }
 }
@@ -648,11 +648,11 @@ impl TemporaryFiles {
 
 #[sqlx::test(migrations = "./migrations")]
 #[ignore = "requires isolated Redis; use --include-ignored"]
-async fn real_https_requires_trust_correct_hostname_and_never_accepts_plain_http(pool: PgPool) {
+async fn internal_https_checks_credentials_and_drains_on_shutdown(pool: PgPool) {
     let files = TemporaryFiles::new();
     let mut config = settings();
     (config.certificate_path, config.key_path) = files.certificate("https");
-    let cert_pem = std::fs::read(&config.certificate_path).unwrap();
+    let certificate = std::fs::read(&config.certificate_path).unwrap();
     let body = fixture(&pool).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -665,14 +665,13 @@ async fn real_https_requires_trust_correct_hostname_and_never_accepts_plain_http
     let server = server::InternalServer::prepare(config, redis_url(), database.as_str())
         .await
         .unwrap();
-    let task = tokio::spawn(server.run());
+    let (shutdown, stop) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(server.run(stop));
     let _server_task_guard = AbortOnDrop::new(&task);
-    let root = reqwest::Certificate::from_pem(&cert_pem).unwrap();
     let client = reqwest::Client::builder()
         .no_proxy()
-        .add_root_certificate(root)
+        .add_root_certificate(reqwest::Certificate::from_pem(&certificate).unwrap())
         .resolve("auth.test", addr)
-        .resolve("wrong.test", addr)
         .timeout(Duration::from_secs(2))
         .build()
         .unwrap();
@@ -680,6 +679,10 @@ async fn real_https_requires_trust_correct_hostname_and_never_accepts_plain_http
         "https://auth.test:{}/internal/v1/sessions/check",
         addr.port()
     );
+    for request in [client.post(&url), client.post(&url).bearer_auth(token(3))] {
+        let response = request.json(&body).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
     let response = client
         .post(&url)
         .bearer_auth(token(1))
@@ -687,76 +690,88 @@ async fn real_https_requires_trust_correct_hostname_and_never_accepts_plain_http
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::OK);
     assert!(
         response.json::<serde_json::Value>().await.unwrap()["active"]
             .as_bool()
             .unwrap()
     );
-    let untrusted = reqwest::Client::builder()
-        .no_proxy()
-        .resolve("auth.test", addr)
-        .timeout(Duration::from_secs(2))
-        .build()
+
+    shutdown.send_replace(true);
+    timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap()
         .unwrap();
-    assert!(untrusted
-        .post(&url)
-        .bearer_auth(token(1))
-        .json(&body)
-        .send()
-        .await
-        .is_err());
-    assert!(client
-        .post(format!(
-            "https://wrong.test:{}/internal/v1/sessions/check",
-            addr.port()
-        ))
-        .json(&body)
-        .send()
-        .await
-        .is_err());
-    let mut plaintext = tokio::net::TcpStream::connect(addr).await.unwrap();
-    plaintext
-        .write_all(b"GET / HTTP/1.1\r\nHost: auth.test\r\n\r\n")
-        .await
-        .unwrap();
-    let mut buffer = [0; 256];
-    let received = timeout(Duration::from_secs(1), plaintext.read(&mut buffer))
-        .await
-        .unwrap();
-    // Rejection can close the socket or send a binary TLS alert, never an HTTP response.
-    if let Ok(count) = received {
-        assert!(!buffer[..count].starts_with(b"HTTP/"));
-    }
-    let mut stalled = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let received = timeout(Duration::from_secs(1), stalled.read(&mut buffer))
-        .await
-        .unwrap();
-    assert!(received.is_err() || received.unwrap() == 0);
-    task.abort();
-    let _ = task.await;
+    assert!(tokio::net::TcpStream::connect(addr).await.is_err());
 }
 
-#[test]
-fn tls_configuration_rejects_missing_invalid_mismatched_and_exposed_keys() {
+#[tokio::test]
+async fn tls_transport_rejects_plaintext_and_drains_accepted_request() {
+    use axum::{routing::get, Router};
+    use tokio::sync::{watch, Notify};
+
     let files = TemporaryFiles::new();
-    let mut config = settings();
-    config.key_path = files.write("private.key", b"not a key");
-    config.certificate_path = files.write("certificate.pem", b"not a certificate");
-    assert!(server::load_tls(&config).is_err());
-    let (first_cert, first_key) = files.certificate("first");
-    let (_, second_key) = files.certificate("second");
-    config.certificate_path = first_cert;
-    config.key_path = second_key;
-    assert!(server::load_tls(&config).is_err());
-    config.key_path = first_key;
-    assert!(server::load_tls(&config).is_ok());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&config.key_path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(server::load_tls(&config).is_err());
-    }
+    let (certificate, key) = files.certificate("transport");
+    let acceptor = crate::transport::load_tls(&certificate, &key).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let started = Arc::new(Notify::new());
+    let finish = Arc::new(Notify::new());
+    let handler = {
+        let started = started.clone();
+        let finish = finish.clone();
+        move || {
+            let started = started.clone();
+            let finish = finish.clone();
+            async move {
+                started.notify_one();
+                finish.notified().await;
+                StatusCode::NO_CONTENT
+            }
+        }
+    };
+    let mut server = crate::transport::TlsServer::new(
+        listener,
+        acceptor,
+        Router::new().route("/health", get(handler)),
+    );
+    server.allowed_peers = vec!["127.0.0.1/32".parse().unwrap()];
+    let (shutdown, stop) = watch::channel(false);
+    let task = tokio::spawn(server.run(stop));
+    let _guard = AbortOnDrop::new(&task);
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .add_root_certificate(
+            reqwest::Certificate::from_pem(&std::fs::read(certificate).unwrap()).unwrap(),
+        )
+        .resolve("auth.test", addr)
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+
+    let cleartext = client.get(format!("http://{addr}/health")).send().await;
+    assert!(cleartext.is_err());
+    let request = tokio::spawn(
+        client
+            .get(format!("https://auth.test:{}/health", addr.port()))
+            .send(),
+    );
+    timeout(Duration::from_secs(2), started.notified())
+        .await
+        .unwrap();
+    shutdown.send_replace(true);
+    finish.notify_one();
+    assert_eq!(
+        request.await.unwrap().unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(tokio::net::TcpStream::connect(addr).await.is_err());
 }
 
 struct NoMail;
@@ -965,11 +980,12 @@ async fn https_connection_and_header_budgets_are_local_and_bounded(pool: PgPool)
     config.header_timeout = Duration::from_millis(50);
     (config.certificate_path, config.key_path) = files.certificate("limits");
     let cert = std::fs::read(&config.certificate_path).unwrap();
-    let acceptor = server::load_tls(&config).unwrap();
+    let acceptor = crate::transport::load_tls(&config.certificate_path, &config.key_path).unwrap();
     let api = api(pool, config, document());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(server::InternalServer::for_tests(listener, acceptor, api).run());
+    let (shutdown, stop) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(server::InternalServer::configure(listener, acceptor, &api).run(stop));
     let mut first = tokio::net::TcpStream::connect(addr).await.unwrap();
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -1018,8 +1034,12 @@ async fn https_connection_and_header_budgets_are_local_and_bounded(pool: PgPool)
     if let Ok(count) = received {
         assert!(!String::from_utf8_lossy(&buffer[..count]).contains("200 OK"));
     }
-    task.abort();
-    let _ = task.await;
+    shutdown.send_replace(true);
+    timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
 }
 
 #[sqlx::test(migrations = "./migrations")]

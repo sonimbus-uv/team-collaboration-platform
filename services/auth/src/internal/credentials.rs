@@ -15,6 +15,7 @@ use super::config::read_file;
 pub enum Identity {
     Core,
     Files,
+    Reports,
 }
 
 impl Identity {
@@ -22,6 +23,7 @@ impl Identity {
         match self {
             Self::Core => "core",
             Self::Files => "files",
+            Self::Reports => "reports",
         }
     }
 }
@@ -32,6 +34,7 @@ impl Identity {
 struct CredentialDocument {
     core: CredentialEntry,
     files: CredentialEntry,
+    reports: Option<CredentialEntry>,
 }
 
 #[derive(Deserialize)]
@@ -59,7 +62,7 @@ struct ServiceCredential {
 }
 
 pub struct ServiceCredentials {
-    services: [ServiceCredential; 2],
+    services: Vec<ServiceCredential>,
 }
 
 impl ServiceCredentials {
@@ -72,12 +75,19 @@ impl ServiceCredentials {
             .map_err(|_| anyhow::anyhow!("Invalid internal credential document"))?;
         let mut unique_digests = HashSet::new();
 
-        Ok(Self {
-            services: [
-                parse_service(Identity::Core, document.core, now, &mut unique_digests)?,
-                parse_service(Identity::Files, document.files, now, &mut unique_digests)?,
-            ],
-        })
+        let mut services = vec![
+            parse_service(Identity::Core, document.core, now, &mut unique_digests)?,
+            parse_service(Identity::Files, document.files, now, &mut unique_digests)?,
+        ];
+        if let Some(reports) = document.reports {
+            services.push(parse_service(
+                Identity::Reports,
+                reports,
+                now,
+                &mut unique_digests,
+            )?);
+        }
+        Ok(Self { services })
     }
 
     /// Returns an authenticated identity and its single permission, independently.

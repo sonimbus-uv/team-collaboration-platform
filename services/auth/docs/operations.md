@@ -38,7 +38,9 @@ curl -I http://localhost:8080/.well-known/jwks.json
 
 ## Credenciales de servicio
 
-Las identidades privadas son `core` y `files`. La configuración usa el
+Las identidades privadas son `core`, `files` y `reports`. Los documentos
+existentes siguen siendo válidos y `reports` queda sin acceso hasta provisionar
+su credencial. La configuración usa el
 [archivo de ejemplo](../internal-credentials.example.json), cuyos marcadores
 inválidos deben sustituirse mediante aprovisionamiento protegido.
 
@@ -68,13 +70,17 @@ La revocación anticipada retira el hash o deshabilita la identidad y requiere
 reinicio coordinado. Una réplica con una instantánea anterior conserva su política
 hasta reinicio o caducidad. El procedimiento exige un reloj UTC sincronizado.
 
-## API interna HTTPS
+## API interna
 
-El listener privado no pasa por Nginx público y usa exclusivamente la IP del
-socket para autorizar CIDR. La validación se aplica antes de TLS y en HTTP.
-El acceso remoto requiere red privada, CIDR específicos, DNS/SAN y confianza TLS
-en Core y Files. El cliente verifica cadena, nombre y vigencia; validar PEM y
-correspondencia de clave en Auth no sustituye esas verificaciones del cliente.
+Auth habilita el listener HTTPS privado de forma explícita. Comprueba el CIDR
+del socket antes del handshake y al procesar solicitudes. El origen admitido
+en Compose es Nginx. Cada servicio se autentica con su propio bearer y
+conserva sus cuotas; el presupuesto previo por IP es compartido por el proxy.
+
+El consumidor verifica CA y nombre de Nginx interno. Nginx verifica CA y
+nombre de Auth. El gateway público carece de rutas privadas. Coordinar el
+cambio de URL y confianza con cualquier consumidor de HTTPS directo.
+Véase el [diseño de redes y TLS](container-design.md).
 
 HTTP/1.1 admite una solicitud por conexión, hasta 32 cabeceras y un buffer de
 16 KiB. Existen semáforos locales separados para conexiones y solicitudes. Las
