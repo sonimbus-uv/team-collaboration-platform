@@ -59,6 +59,29 @@ defmodule Core.Profiles do
     Map.new(user_ids, &{&1, Map.get(found, &1)})
   end
 
+  def apply_remote(%{version: version} = attrs) do
+    now = DateTime.utc_now()
+
+    on_conflict =
+      from(p in UserProfile,
+        where: p.version < ^version,
+        update: [
+          set: [
+            display_name: ^attrs.display_name,
+            avatar_id: ^attrs.avatar_id,
+            account_status: ^attrs.account_status,
+            version: ^version,
+            updated_at: ^now
+          ]
+        ]
+      )
+
+    row = Map.put(attrs, :updated_at, now)
+
+    Repo.insert_all(UserProfile, [row], on_conflict: on_conflict, conflict_target: :user_id)
+    :ok
+  end
+
   @doc "Perfil local del usuario o `nil`."
   def get_profile(user_id), do: Repo.get(UserProfile, user_id)
 end
