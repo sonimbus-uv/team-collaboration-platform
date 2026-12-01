@@ -23,7 +23,8 @@ defmodule CoreWeb.Plugs.Authenticate do
   @impl true
   def call(conn, _opts) do
     with {:ok, token} <- bearer_token(conn),
-         {:ok, claims} <- AccessToken.verify(token) do
+         {:ok, claims} <- AccessToken.verify(token),
+         false <- Core.Sessions.revoked?(claims.session_id) do
       conn
       |> assign(:current_user_id, claims.user_id)
       |> assign(:current_session_id, claims.session_id)
