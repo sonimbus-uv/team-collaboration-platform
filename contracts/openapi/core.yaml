@@ -1736,7 +1736,13 @@ components:
         group_id: { type: [string, "null"], format: uuid }
         payload:
           type: object
-          description: Solo referencias (ids) al elemento relacionado, sin copias de su contenido
+          description: |
+            Solo referencias (ids) al elemento relacionado, sin copias de su contenido. Por tipo:
+            `message.reply`: `channel_id`, `message_id`, `reply_to`.
+            `task.assigned`: `project_id`, `task_id`.
+            `role.changed`: `actor_id`, `role`, `previous_role`.
+            `moderation.applied`: `action` y `moderation_action_id`, o `channel_id` y `message_id` si se eliminó un mensaje.
+            `voice.activity`: `channel_id`, `user_id`.
           additionalProperties: true
         read_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
