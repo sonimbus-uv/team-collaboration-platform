@@ -1,14 +1,14 @@
 package mx.uv.sonimbus.desktop.ui.shell;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
-import javafx.scene.shape.SVGPath;
-import javafx.scene.layout.BorderPane;
 import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -18,9 +18,9 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
-import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
-import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
+import javafx.scene.shape.SVGPath;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.Channel;
@@ -32,11 +32,13 @@ import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
 import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.Initials;
+import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.groups.GroupDialogParams;
 import mx.uv.sonimbus.desktop.ui.navigation.ContentHost;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
+import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
 
 public class MainController implements Navigable, ContentHost {
 
@@ -49,6 +51,9 @@ public class MainController implements Navigable, ContentHost {
     private final BackgroundTasks tasks;
     private ViewManager viewManager;
     private Group currentGroup;
+    private final LinkedHashMap<View, Parent> overlays = new LinkedHashMap<>();
+    private String sectionTitle = "";
+    private String sectionSubtitle = "";
 
     @FXML private ListView<Group> groupsList;
     @FXML private MenuButton addGroupMenuButton;
@@ -77,6 +82,7 @@ public class MainController implements Navigable, ContentHost {
     @FXML private Label profileInitialsLabel;
 
     @FXML private StackPane contentPane;
+    @FXML private StackPane sectionContentPane;
     @FXML private Label emptyStateLabel;
 
     public MainController(CoreApi core, BackgroundTasks tasks) {
@@ -106,7 +112,6 @@ public class MainController implements Navigable, ContentHost {
         }, this::showError);
     }
 
-
     private void configureChannelList(ListView<Channel> list, boolean textChannel) {
         list.setCellFactory(view -> new ChannelCell(textChannel));
         list.managedProperty().bind(Bindings.isNotEmpty(list.getItems()));
@@ -115,6 +120,7 @@ public class MainController implements Navigable, ContentHost {
                 () -> list.getFixedCellSize() * Math.min(list.getItems().size(), MAX_VISIBLE_CHANNELS),
                 list.getItems(), list.fixedCellSizeProperty()));
     }
+
 
     private void askDisplayName() {
         TextFormDialogController.Copy copy = new TextFormDialogController.Copy(
@@ -159,7 +165,7 @@ public class MainController implements Navigable, ContentHost {
         textChannelsList.getItems().clear();
         voiceChannelsList.getItems().clear();
         showGroupActions(group);
-        clearContent();
+        resetContent();
         loadChannels(group, selectChannelId);
     }
 
@@ -171,6 +177,9 @@ public class MainController implements Navigable, ContentHost {
             List<Channel> text = channels.stream().filter(Channel::isText).toList();
             textChannelsList.getItems().setAll(text);
             voiceChannelsList.getItems().setAll(channels.stream().filter(c -> !c.isText()).toList());
+            if (!overlays.isEmpty()) {
+                return;
+            }
             text.stream()
                     .filter(c -> selectChannelId == null ? "general".equals(c.name()) : c.id().equals(selectChannelId))
                     .findFirst()
@@ -290,12 +299,16 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onShowNotifications() {
-        viewManager.showContent(View.NOTIFICATIONS);
+        if (!returnToOpenOverlay(View.NOTIFICATIONS)) {
+            viewManager.showContent(View.NOTIFICATIONS);
+        }
     }
 
     @FXML
     private void onShowProfile() {
-        viewManager.showContent(View.PROFILE, new ProfileParams(this::showProfile));
+        if (!returnToOpenOverlay(View.PROFILE)) {
+            viewManager.showContent(View.PROFILE, new ProfileParams(this::showProfile));
+        }
     }
 
     @Override
@@ -305,7 +318,17 @@ public class MainController implements Navigable, ContentHost {
 
     @Override
     public void setContent(View view, Parent content) {
-        contentPane.getChildren().setAll(content);
+        if (view == View.PROFILE || view == View.NOTIFICATIONS) {
+            if (!returnToOpenOverlay(view)) {
+                setContentVisible(contentPane.getChildren().getLast(), false);
+                overlays.putLast(view, content);
+                contentPane.getChildren().add(content);
+                updateSectionHeader();
+            }
+            return;
+        }
+        closeOverlays();
+        sectionContentPane.getChildren().setAll(content);
         if (view != View.TEXT_CHANNEL) {
             textChannelsList.getSelectionModel().clearSelection();
         }
@@ -317,17 +340,54 @@ public class MainController implements Navigable, ContentHost {
             case GROUP_SETTINGS -> showSectionHeader("Configuración del grupo", "", null);
             case PROJECTS -> showSectionHeader("Proyectos y tareas", "", projectsButton);
             case REPORTS -> showSectionHeader("Reportes", "", reportsButton);
-            case NOTIFICATIONS -> showSectionHeader("Notificaciones", "", null);
             default -> showSectionHeader("", "", null);
         }
     }
 
     @Override
     public void clearContent() {
+        if (overlays.isEmpty()) {
+            resetContent();
+        } else {
+            View closing = overlays.lastEntry().getKey();
+            closeOverlay();
+            (closing == View.PROFILE ? profileButton : notificationsButton).requestFocus();
+        }
+    }
+
+    private boolean returnToOpenOverlay(View view) {
+        if (!overlays.containsKey(view)) {
+            return false;
+        }
+        while (overlays.lastEntry().getKey() != view) {
+            closeOverlay();
+        }
+        return true;
+    }
+
+    private void closeOverlay() {
+        contentPane.getChildren().remove(overlays.pollLastEntry().getValue());
+        setContentVisible(contentPane.getChildren().getLast(), true);
+        updateSectionHeader();
+    }
+
+    private void closeOverlays() {
+        contentPane.getChildren().removeAll(overlays.values());
+        overlays.clear();
+        setContentVisible(sectionContentPane, true);
+    }
+
+    private static void setContentVisible(Node content, boolean visible) {
+        content.setVisible(visible);
+        content.setManaged(visible);
+    }
+
+    private void resetContent() {
+        closeOverlays();
         emptyStateLabel.setText(currentGroup == null
                 ? "Selecciona un grupo para empezar"
                 : "Selecciona un canal para empezar");
-        contentPane.getChildren().setAll(emptyStateLabel);
+        sectionContentPane.getChildren().setAll(emptyStateLabel);
         showSectionHeader("", "", null);
     }
 
@@ -348,7 +408,17 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void setSectionHeader(String title, String subtitle) {
+        sectionTitle = title;
+        sectionSubtitle = subtitle;
+        updateSectionHeader();
+    }
+
+    private void updateSectionHeader() {
+        String title = overlays.isEmpty() ? sectionTitle
+                : overlays.lastEntry().getKey() == View.NOTIFICATIONS ? "Notificaciones" : "";
+        String subtitle = overlays.isEmpty() ? sectionSubtitle : "";
         sectionTitleLabel.setText(title);
+        setContentVisible(sectionTitleLabel, !title.isEmpty());
         sectionSubtitleLabel.setText(subtitle);
         boolean hasSubtitle = !subtitle.isEmpty();
         sectionTitleSeparator.setVisible(hasSubtitle);

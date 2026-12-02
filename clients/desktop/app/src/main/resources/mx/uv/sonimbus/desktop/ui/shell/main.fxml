@@ -206,8 +206,10 @@
 
             <center>
                 <StackPane fx:id="contentPane" styleClass="content-pane">
-                    <Label fx:id="emptyStateLabel" text="Selecciona un grupo para empezar"
-                           styleClass="empty-state"/>
+                    <StackPane fx:id="sectionContentPane">
+                        <Label fx:id="emptyStateLabel" text="Selecciona un grupo para empezar"
+                               styleClass="empty-state"/>
+                    </StackPane>
                 </StackPane>
             </center>
         </BorderPane>

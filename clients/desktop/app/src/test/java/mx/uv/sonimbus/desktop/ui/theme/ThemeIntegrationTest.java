@@ -1,12 +1,15 @@
 package mx.uv.sonimbus.desktop.ui.theme;
 
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.never;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import javafx.scene.input.Clipboard;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.scene.Node;
@@ -22,6 +25,7 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.WritableImage;
+import javafx.scene.input.Clipboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
@@ -30,8 +34,6 @@ import javafx.stage.PopupWindow;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
-import mx.uv.sonimbus.desktop.data.core.Invitation;
-import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.api.auth.AuthApi;
@@ -46,7 +48,11 @@ import mx.uv.sonimbus.desktop.ui.auth.common.AuthMessages;
 import mx.uv.sonimbus.desktop.ui.auth.registration.VerifyAccountParams;
 import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.Group;
+import mx.uv.sonimbus.desktop.data.core.Invitation;
+import mx.uv.sonimbus.desktop.data.core.MessagePage;
 import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxStore;
@@ -55,20 +61,20 @@ import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 
-import org.testfx.util.WaitForAsyncUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
+import org.testfx.util.WaitForAsyncUtils;
 
-import java.util.Optional;
-import java.util.List;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -85,6 +91,7 @@ class ThemeIntegrationTest {
     private Preferences preferences;
     private final AuthApi authApi = mock(AuthApi.class);
     private final CoreApi core = mock(CoreApi.class);
+    private final RealtimeClient realtime = mock(RealtimeClient.class);
 
     @Start
     void start(Stage stage) throws Exception {
@@ -97,7 +104,7 @@ class ThemeIntegrationTest {
         when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         controllers
                 .register(CoreApi.class, core)
-                .register(RealtimeClient.class, mock(RealtimeClient.class))
+                .register(RealtimeClient.class, realtime)
                 .register(OutboxService.class, new OutboxService(mock(OutboxStore.class), session))
                 .register(GoogleService.class, mock(GoogleService.class))
                 .register(
@@ -479,6 +486,67 @@ class ThemeIntegrationTest {
             Label initials = (Label) stage.getScene().lookup("#profileInitialsLabel");
             assertEquals("AL", initials.getText());
         });
+    }
+
+    @Test
+    void returningFromProfileRestoresTheOpenChannelAndDraft(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo Aurora", null, null, null, "member", null, null);
+        Channel channel = new Channel("c1", group.id(), "general", null, "text", null, null);
+        ChannelConnection connection = mock(ChannelConnection.class);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.listChannels(group.id())).thenReturn(List.of(channel));
+        when(core.listMessages(eq(channel.id()), isNull(), anyInt()))
+                .thenReturn(new MessagePage(List.of(), null));
+        when(realtime.channel(eq(channel.id()), any())).thenReturn(connection);
+
+        robot.interact(() -> views.show(View.MAIN));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            ListView<?> groups = (ListView<?>) stage.getScene().lookup("#groupsList");
+            groups.getSelectionModel().select(0);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            TextInputControl draft = (TextInputControl) scene.lookup("#messageField");
+            draft.setText("Mensaje sin enviar");
+            Button profile = (Button) scene.lookup("#profileButton");
+            profile.fire();
+            Node profileView = scene.lookup("#profileScroll");
+            assertNotNull(profileView);
+            profile.fire();
+            assertSame(profileView, scene.lookup("#profileScroll"));
+            assertFalse(scene.lookup("#sectionContentPane").isVisible());
+            assertSame(scene, draft.getScene());
+
+            Button notifications = (Button) scene.lookup("#notificationsButton");
+            notifications.fire();
+            assertFalse(profileView.getParent().isVisible());
+            assertEquals("Notificaciones", ((Label) scene.lookup("#sectionTitleLabel")).getText());
+            ((Button) scene.lookup("#notificationsBackButton")).fire();
+            assertNull(scene.lookup("#notificationsBackButton"));
+            assertTrue(profileView.getParent().isVisible());
+
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            ((ThemeSelector) scene.lookup(".theme-selector")).setValue(Theme.DARK);
+            assertEquals(Theme.DARK, themes.getTheme());
+            ((Button) scene.lookup("#profileBackButton")).fire();
+            assertNull(scene.lookup("#profileScroll"));
+            assertNull(scene.lookup(".theme-selector"));
+            assertTrue(scene.lookup("#sectionContentPane").isVisible());
+            assertSame(draft, scene.lookup("#messageField"));
+            assertEquals("Mensaje sin enviar", draft.getText());
+            assertEquals("# general", ((Label) scene.lookup("#sectionTitleLabel")).getText());
+            ListView<?> channels = (ListView<?>) scene.lookup("#textChannelsList");
+            assertSame(channel, channels.getSelectionModel().getSelectedItem());
+
+            notifications.fire();
+            ((Button) scene.lookup("#notificationsBackButton")).fire();
+            assertSame(draft, scene.lookup("#messageField"));
+            assertEquals("Mensaje sin enviar", draft.getText());
+        });
+        verify(connection, never()).close();
     }
 
     @Test
