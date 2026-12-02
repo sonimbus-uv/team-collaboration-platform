@@ -63,9 +63,9 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                     <!-- ================= General (CU-09) ================= -->
                     <Tab fx:id="generalTab" text="General">
                         <content>
-                            <ScrollPane fitToWidth="true" hbarPolicy="NEVER"
+                            <ScrollPane fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER"
                                 styleClass="plain-scroll">
-                                <VBox spacing="20" maxWidth="760">
+                                <VBox spacing="20" minHeight="-Infinity">
                                     <padding>
                                         <Insets top="24" right="28" bottom="24" left="28"/>
                                     </padding>
@@ -84,7 +84,7 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                             maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
                                     </HBox>
 
-                                    <GridPane vgap="6">
+                                    <GridPane vgap="6" maxHeight="320" VBox.vgrow="ALWAYS">
                                         <columnConstraints>
                                             <ColumnConstraints hgrow="ALWAYS"/>
                                         </columnConstraints>
@@ -97,7 +97,8 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                         <TextArea fx:id="groupDescriptionArea" prefRowCount="3"
                                             wrapText="true" accessibleText="Descripción del grupo"
                                             accessibleHelp="Máximo 200 caracteres."
-                                            GridPane.rowIndex="3"/>
+                                            minHeight="-Infinity" GridPane.rowIndex="3"
+                                            GridPane.vgrow="ALWAYS"/>
                                         <Label text="Descripción" labelFor="$groupDescriptionArea"
                                             styleClass="field-label" GridPane.rowIndex="2">
                                             <GridPane.margin>
@@ -126,7 +127,7 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                             <Insets top="16" right="18" bottom="16" left="18"/>
                                         </padding>
                                         <Label text="Zona de riesgo · solo administradores"
-                                            styleClass="panel-title"/>
+                                            styleClass="panel-title" wrapText="true"/>
                                         <HBox alignment="CENTER_LEFT" spacing="16">
                                             <VBox spacing="2" HBox.hgrow="ALWAYS">
                                                 <Label text="Archivar grupo"

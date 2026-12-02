@@ -394,6 +394,37 @@ class ThemeIntegrationTest {
     }
 
     @Test
+    void generalGroupSettingsUseAvailableWidthAndHeight(FxRobot robot) {
+        robot.interact(() -> {
+            themes.setTheme(Theme.DARK);
+            views.show(View.GROUP_SETTINGS);
+        });
+
+        for (boolean wide : new boolean[] {false, true}) {
+            robot.interact(() -> {
+                stage.setWidth(wide ? 1360 : 740);
+                stage.setHeight(wide ? 900 : 570);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Scene scene = stage.getScene();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                Region settings = (Region) scene.lookup("#settingsPane");
+                Region name = (Region) scene.lookup("#groupNameField");
+                Region description = (Region) scene.lookup("#groupDescriptionArea");
+                Region dangerZone = (Region) scene.lookup("#dangerZoneBox");
+                assertTrue(settings.getWidth() - name.getWidth() < 80);
+                assertEquals(name.getWidth(), description.getWidth(), 1);
+                assertEquals(name.getWidth(), dangerZone.getWidth(), 1);
+                assertEquals(wide, name.getWidth() > 1000);
+                assertEquals(wide, description.getHeight() > 180);
+                snapshot(scene, wide ? "group-general-wide" : "group-general-compact");
+            });
+        }
+    }
+
+    @Test
     void everyExistingViewLoadsInBothThemes(FxRobot robot) {
         robot.interact(
                 () -> {
