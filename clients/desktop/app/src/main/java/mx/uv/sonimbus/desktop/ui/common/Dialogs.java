@@ -1,8 +1,6 @@
 package mx.uv.sonimbus.desktop.ui.common;
 
-import java.util.Optional;
 import java.util.Objects;
-import javafx.scene.control.TextInputDialog;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -29,12 +27,6 @@ public final class Dialogs {
     private static final String THEME = "/mx/uv/sonimbus/desktop/css/theme.css";
 
     private Dialogs() {
-    }
-
-    public static Optional<String> askText(Node owner, String title, String header, String initial) {
-        TextInputDialog dialog = new TextInputDialog(initial);
-        prepare(dialog, owner, title, header);
-        return dialog.showAndWait().map(String::strip);
     }
 
     public static void showError(Node owner, String message) {

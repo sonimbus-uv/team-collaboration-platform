@@ -1,5 +1,7 @@
 package mx.uv.sonimbus.desktop.ui.theme;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -61,6 +63,7 @@ import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
 
+import java.util.Optional;
 import java.util.List;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
@@ -391,6 +394,89 @@ class ThemeIntegrationTest {
                 }
             });
         }
+    }
+
+    @Test
+    void joinAndChannelDialogsShareTheTextForm(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.joinGroup("AURORA7")).thenReturn(group);
+        when(core.createChannel(group.id(), "sala-equipo", "text")).thenReturn(
+                new Channel("c1", group.id(), "sala-equipo", null, "text", null, null));
+        when(core.createChannel(group.id(), "sala-equipo", "voice")).thenReturn(
+                new Channel("c2", group.id(), "sala-equipo", null, "voice", null, null));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            Platform.runLater(() -> views.showDialog(View.JOIN_GROUP, "Unirse a un grupo"));
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> submitTextForm("Unirse a un grupo", "https://sonimbus.example/invite/AURORA7/"));
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).joinGroup("AURORA7");
+
+        List<String> channelTypes = List.of("text", "voice");
+        for (String type : channelTypes) {
+            boolean text = type.equals("text");
+            robot.interact(() -> {
+                themes.setTheme(text ? Theme.LIGHT : Theme.DARK);
+                ListView<?> groups = (ListView<?>) stage.getScene().lookup("#groupsList");
+                groups.getSelectionModel().select(0);
+                String selector = text ? "#createTextChannelButton" : "#createVoiceChannelButton";
+                Button create = (Button) stage.getScene().lookup(selector);
+                Platform.runLater(create::fire);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            String title = text ? "Crear canal de texto" : "Crear canal de voz";
+            robot.interact(() -> {
+                Scene dialog = submitTextForm(title, "canal_!");
+                assertTrue(dialog.lookup("#errorBox").isVisible());
+                assertColor(text ? "#FFFFFF" : "#231B30",
+                        background((Region) dialog.getRoot().lookup(".dialog-root")));
+                snapshot(dialog, "create-channel-" + type);
+                Node submit = dialog.lookup("#submitButton");
+                assertTrue(submit.localToScene(submit.getBoundsInLocal()).getMaxY() <= dialog.getHeight());
+                submitTextForm(title, "  Sala Equipo  ");
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            verify(core, never()).createChannel(group.id(), "canal_!", type);
+            verify(core).createChannel(group.id(), "sala-equipo", type);
+        }
+    }
+
+    private Scene submitTextForm(String title, String text) {
+        Stage dialog = Window.getWindows().stream()
+                .filter(Stage.class::isInstance)
+                .map(Stage.class::cast)
+                .filter(window -> window.getOwner() == stage && window.isShowing())
+                .findFirst().orElseThrow();
+        assertEquals(title, dialog.getTitle());
+        Scene scene = dialog.getScene();
+        assertEquals(title, ((Label) scene.lookup("#titleLabel")).getText());
+        ((TextInputControl) scene.lookup("#inputField")).setText(text);
+        ((Button) scene.lookup("#submitButton")).fire();
+        return scene;
+    }
+
+    @Test
+    void firstDisplayNameUsesTheSharedFormAndSavesTheName(FxRobot robot) throws ApiException {
+        when(core.myProfile()).thenReturn(Optional.empty());
+        when(core.saveDisplayName("Ana López"))
+                .thenReturn(new Profile("test", "Ana López", null, null));
+        robot.interact(() -> views.show(View.MAIN));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = submitTextForm("Tu nombre visible", " ");
+            assertTrue(dialog.lookup("#errorBox").isVisible());
+            submitTextForm("Tu nombre visible", " Ana López ");
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core, never()).saveDisplayName("");
+        verify(core).saveDisplayName("Ana López");
+        robot.interact(() -> {
+            Label initials = (Label) stage.getScene().lookup("#profileInitialsLabel");
+            assertEquals("AL", initials.getText());
+        });
     }
 
     @Test

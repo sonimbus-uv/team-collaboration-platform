@@ -20,6 +20,7 @@ import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
+import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.Channel;
@@ -117,10 +118,18 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void askDisplayName() {
-        Dialogs.askText(groupsList, "Tu nombre visible",
-                        "¿Cómo quieres que te vean los demás en los grupos?", "")
-                .filter(name -> !name.isEmpty() && name.length() <= DISPLAY_NAME_MAX)
-                .ifPresent(name -> tasks.run(() -> core.saveDisplayName(name), this::showProfile, this::showError));
+        TextFormDialogController.Copy copy = new TextFormDialogController.Copy(
+                "Tu nombre visible", "¿Cómo quieres que te vean los demás en los grupos?",
+                "Nombre visible", "", "Guardar");
+        viewManager.showTextForm(copy, (form, input) -> {
+            String name = input.strip();
+            if (name.isEmpty() || name.codePointCount(0, name.length()) > DISPLAY_NAME_MAX) {
+                form.showError("El nombre visible debe tener entre 1 y 100 caracteres.");
+                return;
+            }
+            form.runSubmission("Guardando…", () -> core.saveDisplayName(name),
+                    this::showProfile, this::formError);
+        });
     }
 
     private void showProfile(Profile profile) {
@@ -233,22 +242,26 @@ public class MainController implements Navigable, ContentHost {
 
     private void createChannel(String type) {
         Group group = currentGroup;
-        if (group == null) {
+        if (group == null || !group.isAdmin()) {
             return;
         }
         String kind = "text".equals(type) ? "de texto" : "de voz";
-        Dialogs.askText(groupsList, "Crear canal " + kind,
-                        "Nombre del canal: minúsculas, números y guiones", "")
-                .map(name -> name.toLowerCase(Locale.ROOT).replace(' ', '-'))
-                .ifPresent(name -> {
-                    if (!CHANNEL_NAME.matcher(name).matches()) {
-                        Dialogs.showError(groupsList, "Usa solo minúsculas, números y guiones (máximo 80).");
-                        return;
-                    }
-                    tasks.run(() -> core.createChannel(group.id(), name, type),
-                            channel -> loadChannels(group, channel.isText() ? channel.id() : null),
-                            this::showError);
-                });
+        TextFormDialogController.Copy copy = new TextFormDialogController.Copy(
+                "Crear canal " + kind,
+                "Usa minúsculas, números y guiones. Máximo 80 caracteres.",
+                "Nombre del canal",
+                "",
+                "Crear canal");
+        viewManager.showTextForm(copy, (form, input) -> {
+            String name = input.strip().toLowerCase(Locale.ROOT).replace(' ', '-');
+            if (!CHANNEL_NAME.matcher(name).matches()) {
+                form.showError("Usa solo minúsculas, números y guiones (máximo 80).");
+                return;
+            }
+            form.runSubmission("Creando…", () -> core.createChannel(group.id(), name, type),
+                    channel -> loadChannels(group, channel.isText() ? channel.id() : null),
+                    this::formError);
+        });
     }
 
     private void openTextChannel(Channel channel) {
@@ -321,10 +334,14 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void showError(Throwable error) {
+        formError(error).ifPresent(message -> Dialogs.showError(groupsList, message));
+    }
+
+    private Optional<String> formError(Throwable error) {
         if (error instanceof ApiException e && e.kind() == ApiErrorKind.UNAUTHORIZED) {
-            return;
+            return Optional.empty();
         }
-        Dialogs.showError(groupsList, CoreMessages.forError(error));
+        return Optional.of(CoreMessages.forError(error));
     }
 
     private void showSectionHeader(String title, String subtitle, Button navItem) {

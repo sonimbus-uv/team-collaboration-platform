@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<ScrollPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="mx.uv.sonimbus.desktop.ui.common.TextFormDialogController"
+            styleClass="dialog-root, plain-scroll" fitToWidth="true" fitToHeight="true"
+            hbarPolicy="NEVER" prefWidth="520" stylesheets="@../../css/theme.css">
+    <VBox styleClass="dialog-root" spacing="16" minHeight="-Infinity">
+        <padding>
+            <Insets top="20" right="24" bottom="20" left="24"/>
+        </padding>
+
+        <Label fx:id="titleLabel" styleClass="dialog-title"/>
+        <Label fx:id="descriptionLabel" styleClass="subtitle" wrapText="true"
+               minHeight="-Infinity" minWidth="0" maxWidth="1.7976931348623157E308"/>
+
+        <HBox fx:id="errorBox" styleClass="alert-error" spacing="10" alignment="TOP_LEFT"
+              visible="false" managed="false" minHeight="-Infinity">
+            <padding>
+                <Insets top="12" right="14" bottom="12" left="14"/>
+            </padding>
+            <Label text="!" styleClass="alert-icon" accessibleText="Error"/>
+            <Label fx:id="errorLabel" styleClass="alert-text" wrapText="true"
+                   minHeight="-Infinity" minWidth="0" maxWidth="1.7976931348623157E308"
+                   HBox.hgrow="ALWAYS"/>
+        </HBox>
+
+        <VBox spacing="6">
+            <Label fx:id="fieldLabel" styleClass="field-label"/>
+            <TextField fx:id="inputField" accessibleText="Valor"/>
+            <Label fx:id="hintLabel" styleClass="hint-text" wrapText="true" minHeight="-Infinity"
+                   minWidth="0" maxWidth="1.7976931348623157E308"/>
+        </VBox>
+
+        <HBox styleClass="dialog-actions" alignment="CENTER_RIGHT" spacing="10">
+            <padding>
+                <Insets top="16"/>
+            </padding>
+            <Button text="Cancelar" cancelButton="true"
+                    styleClass="button-secondary, button-compact" onAction="#onCancel"/>
+            <Button fx:id="submitButton" text="Aceptar" defaultButton="true"
+                    styleClass="button-primary, button-compact" onAction="#onSubmit"/>
+        </HBox>
+    </VBox>
+</ScrollPane>

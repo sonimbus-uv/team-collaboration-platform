@@ -1,48 +1,34 @@
 package mx.uv.sonimbus.desktop.ui.groups;
 
 import java.util.Objects;
+import java.util.Optional;
 import javafx.fxml.FXML;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.HBox;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
-import mx.uv.sonimbus.desktop.ui.common.AlertBox;
-import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
-import mx.uv.sonimbus.desktop.ui.common.BusyButton;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
+import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
 
 public class JoinGroupController implements Parameterized<GroupDialogParams> {
 
-    private static final String FIELD_INVALID = "field-invalid";
     static final int CODE_MAX = 64;
 
     private final CoreApi core;
-    private final BackgroundTasks tasks;
     private GroupDialogParams params = new GroupDialogParams(group -> { });
 
-    @FXML private HBox errorBox;
-    @FXML private Label errorLabel;
-    @FXML private TextField inviteCodeField;
-    @FXML private HBox groupPreviewBox;
-    @FXML private Label groupInitialsLabel;
-    @FXML private Label groupNameLabel;
-    @FXML private Label groupDetailsLabel;
-    @FXML private Button cancelButton;
-    @FXML private Button joinButton;
+    @FXML private TextFormDialogController formController;
 
-    public JoinGroupController(CoreApi core, BackgroundTasks tasks) {
+    public JoinGroupController(CoreApi core) {
         this.core = Objects.requireNonNull(core);
-        this.tasks = Objects.requireNonNull(tasks);
     }
 
     @FXML
     private void initialize() {
-        inviteCodeField.textProperty().addListener((obs, old, text) -> {
-            inviteCodeField.getStyleClass().remove(FIELD_INVALID);
-            AlertBox.hide(errorBox);
-        });
+        formController.configure(new TextFormDialogController.Copy(
+                "Unirse a un grupo",
+                "Escribe el código de invitación que te compartió un administrador del grupo.",
+                "Código de invitación",
+                "También puedes pegar el enlace de invitación completo.",
+                "Unirse"), this::joinGroup);
     }
 
     @Override
@@ -55,24 +41,14 @@ public class JoinGroupController implements Parameterized<GroupDialogParams> {
         this.params = Objects.requireNonNull(parameters);
     }
 
-    @FXML
-    private void onJoinGroup() {
-        String code = extractCode(inviteCodeField.getText());
+    private void joinGroup(String input) {
+        String code = extractCode(input);
         if (code.isEmpty() || code.length() > CODE_MAX) {
-            inviteCodeField.getStyleClass().add(FIELD_INVALID);
-            showError("Escribe el código de invitación.");
-            inviteCodeField.requestFocus();
+            formController.showError("Escribe el código de invitación.");
             return;
         }
-        BusyButton.setBusy(joinButton, true, "Uniéndote…");
-        tasks.run(() -> core.joinGroup(code), group -> {
-            joinButton.getScene().getWindow().hide();
-            params.onGroup().accept(group);
-        }, error -> {
-            BusyButton.setBusy(joinButton, false, null);
-            inviteCodeField.getStyleClass().add(FIELD_INVALID);
-            showError(CoreMessages.forError(error));
-        });
+        formController.runSubmission("Uniéndote…", () -> core.joinGroup(code), params.onGroup(),
+                error -> Optional.of(CoreMessages.forError(error)));
     }
 
     static String extractCode(String text) {
@@ -82,15 +58,5 @@ public class JoinGroupController implements Parameterized<GroupDialogParams> {
         String value = text.strip().replaceAll("[/?#]+$", "");
         int slash = value.lastIndexOf('/');
         return slash >= 0 ? value.substring(slash + 1) : value;
-    }
-
-    @FXML
-    private void onCancel() {
-        cancelButton.getScene().getWindow().hide();
-    }
-
-    private void showError(String message) {
-        errorLabel.setText(message);
-        AlertBox.setShown(errorBox, true);
     }
 }

@@ -260,11 +260,6 @@
     -fx-alignment: center;
 }
 
-.code-field-compact {
-    -fx-font-size: 18px;
-    -fx-font-family: "IBM Plex Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
-}
-
 .button-primary {
     -fx-pref-height: 46;
     -fx-background-color: -sn-primary;
