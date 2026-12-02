@@ -73,7 +73,7 @@ La máquina virtual utiliza:
 | PostgreSQL | Predeterminado | 5432 | Persistencia relacional; un esquema y un usuario por servicio ([`database/postgres/`](database/postgres/)) |
 | Redis | Predeterminado | 6379 | Caché e información temporal |
 | Mailpit | Predeterminado | 1025 / 8025 | Pruebas locales de correo |
-| ScyllaDB | Perfil `messaging` | 9042 | Mensajes y reacciones (D-05) |
+| ScyllaDB | Perfiles `messaging` y `core` | 9042 | Mensajes y reacciones (D-05); `scylla-init` aplica los CQL al iniciar |
 | MinIO | Perfil `storage` | 9000 / 9001 | Almacenamiento de objetos; el *bucket* se crea al iniciar |
 
 ## Inicio rápido

@@ -13,13 +13,13 @@ Todos los scripts usan `IF NOT EXISTS`: se pueden aplicar más de una vez.
 
 ## Aplicar
 
-Dentro de la VM, con el contenedor de ScyllaDB en marcha (el nombre del servicio depende de T-01):
+En Compose, el servicio `scylla-init` (perfiles `messaging` y `core`) aplica todos los scripts en cada inicio. A mano, dentro de la VM, con el servicio `scylladb` en marcha:
 
 ```bash
-vagrant ssh -c 'cd /vagrant/infrastructure && for f in ../database/scylla/0*.cql; do docker compose exec -T <servicio-scylla> cqlsh < "$f"; done'
+vagrant ssh -c 'cd /vagrant/infrastructure && for f in ../database/scylla/0*.cql; do docker compose exec -T scylladb cqlsh < "$f"; done'
 ```
 
 ## Notas
 
-- `001_keyspace.cql` desactiva las *tablets* (`tablets = {'enabled': false}`): con ellas, ScyllaDB no admite LWT, y la idempotencia usa `INSERT ... IF NOT EXISTS`. Esa opción no existe en Cassandra, así que el script falla mientras `compose.yaml` siga con `cassandra:5.0.9` (T-01).
+- `001_keyspace.cql` desactiva las *tablets* (`tablets = {'enabled': false}`): con ellas, ScyllaDB no admite LWT, y la idempotencia usa `INSERT ... IF NOT EXISTS`. Esa opción no existe en Cassandra; por eso `compose.yaml` usa ScyllaDB (T-01).
 - Probado el 2026-10-28 con `scylladb/scylla:2025.1` (2025.1.16): creación, segunda aplicación, reserva duplicada (`[applied] = False`), historial paginado, borrado lógico y reacciones por rango.

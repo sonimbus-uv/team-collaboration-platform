@@ -84,7 +84,7 @@ Estado al 2026-11-18. ✅ hecho · 🟡 en curso o parcial · ⬜ pendiente.
 - ✅ PostgreSQL, Redis, Mailpit y MinIO con volúmenes con nombre.
 - ✅ Base de mensajes: ScyllaDB 2026.3.4 con memoria acotada (T-01); verificado en la VM el 2026-10-27.
 - ✅ Esquema y usuario por servicio en PostgreSQL (T-04); verificado en la VM el 2026-10-27 (permisos por esquema y acceso de `core_service`).
-- ⬜ *Keyspace* de ScyllaDB creado por script de inicio.
+- ✅ *Keyspace* de ScyllaDB creado por script de inicio (`scylla-init`).
 - ⬜ RabbitMQ con plugin de administración y archivo de definiciones (T-03).
 - 🟡 *Bucket* de MinIO creado al iniciar; implementado, falta verificarlo en la VM.
 - ⬜ LiveKit con los puertos validados en la PoC.

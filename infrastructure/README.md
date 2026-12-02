@@ -22,10 +22,11 @@ Entorno de desarrollo reproducible y despliegue de los servicios de apoyo:
 | `redis` | Predeterminado | Con contraseña y AOF |
 | `mailpit` | Predeterminado | Con *health check* |
 | `nginx` | Predeterminado | Gateway de Auth (`@tuzc0`) |
-| `scylladb` | Perfil `messaging` | 1 *shard*, `SCYLLA_MEMORY` (750 MB por defecto) y `SCYLLA_RESERVE_MEMORY` (250 MB) dentro de `SCYLLA_MEM_LIMIT` (1200 MB), modo desarrollo (T-01) |
+| `scylladb` | Perfiles `messaging` y `core` | 1 *shard*, `SCYLLA_MEMORY` (750 MB por defecto) y `SCYLLA_RESERVE_MEMORY` (250 MB) dentro de `SCYLLA_MEM_LIMIT` (1200 MB), modo desarrollo (T-01) |
 | `minio` | Perfil `storage` | Con *health check* |
 | `minio-init` | Perfil `storage` | Se ejecuta y termina: crea `MINIO_BUCKET` (T-05) |
-| `core` | Perfil `core` | Imagen de `services/core` (release de Mix); aplica las migraciones al iniciar. Puerto `127.0.0.1:${CORE_PORT:-3002}`. Requiere `scylladb` (perfil `messaging`) y su *keyspace* aplicado |
+| `scylla-init` | Perfiles `messaging` y `core` | Aplica en cada inicio los CQL de `database/scylla/` (idempotentes) y termina; su estado `Exited (0)` es el esperado |
+| `core` | Perfil `core` | Imagen de `services/core` (release de Mix); aplica las migraciones al iniciar. Puerto `127.0.0.1:${CORE_PORT:-3002}`. Con `--profile core` arrancan también `scylladb` y `scylla-init`; no hace falta activar `messaging` |
 | `livekit` | Perfil `voice` | Red del anfitrión; 7880/TCP, 7881/TCP y 50000-50200/UDP. Ver [`livekit/`](livekit/README.md) |
 
 La VM además fija `fs.aio-max-nr` para ScyllaDB e instala Erlang/OTP y Elixir con `mise` según [`.tool-versions`](../.tool-versions).
@@ -40,15 +41,15 @@ El volumen anterior ya no se usa. Para liberar el espacio dentro de la VM:
 docker volume rm team-collaboration-platform_cassandra_data
 ```
 
-Pendiente ([`docs/PLAN.md`](../docs/PLAN.md#tareas-abiertas)): RabbitMQ (T-03), *keyspace* de ScyllaDB creado al iniciar, medición de memoria (T-09), Nginx completo y LiveKit.
+Pendiente ([`docs/PLAN.md`](../docs/PLAN.md#tareas-abiertas)): RabbitMQ (T-03), medición de memoria (T-09), Nginx completo y LiveKit.
 
 ### Core en Compose
 
 ```bash
-docker compose --profile messaging --profile core up -d --build
+docker compose --profile core up -d --build
 ```
 
-Variables de `.env` (ver `.env.example`): `CORE_SECRET_KEY_BASE`, `CORE_JWT_ISSUER` (igual a `AUTH_JWT_ISSUER` de Auth) y `CORE_JWKS_URL`. El overlay de Auth conecta Core al endpoint JWKS de Nginx por HTTPS e instala su CA pública. `CORE_DB_PASSWORD` viaja dentro de `DATABASE_URL`: debe ser segura para una URL (solo letras, dígitos, `-`, `_`, `.`). El *keyspace* de ScyllaDB se aplica con los CQL de [`database/scylla/`](../database/scylla/README.md).
+Variables de `.env` (ver `.env.example`): `CORE_SECRET_KEY_BASE`, `CORE_JWT_ISSUER` (igual a `AUTH_JWT_ISSUER` de Auth) y `CORE_JWKS_URL`. El overlay de Auth conecta Core al endpoint JWKS de Nginx por HTTPS e instala su CA pública. `CORE_DB_PASSWORD` viaja dentro de `DATABASE_URL`: debe ser segura para una URL (solo letras, dígitos, `-`, `_`, `.`). El *keyspace* y las tablas de ScyllaDB los aplica `scylla-init` con los CQL de [`database/scylla/`](../database/scylla/README.md) antes de iniciar Core.
 
 Auth se activa con `compose.auth.yaml` y `compose.auth-tls.yaml` después de seleccionar una imagen y preparar sus montajes. El aprovisionamiento base puede completarse antes de esa selección. [Activación de Auth](../services/auth/docs/development.md)
 
@@ -74,6 +75,6 @@ docker compose exec scylladb cqlsh -e 'SELECT release_version FROM system.local'
 
 Usar `scylladb:9042` desde contenedores en `backend` y `localhost:9042` desde el host de Docker (puerto configurable con `SCYLLA_PORT`). Desde el equipo anfitrión de Vagrant, usar `192.168.33.30:9042`.
 
-El motor usa un núcleo, `SCYLLA_MEMORY=750M` y `SCYLLA_RESERVE_MEMORY=250M`; el contenedor tiene `SCYLLA_MEM_LIMIT=1200m`. Debe cumplirse `SCYLLA_MEMORY + SCYLLA_RESERVE_MEMORY + ~120 MB <= SCYLLA_MEM_LIMIT`. Sin `--reserve-memory`, ScyllaDB aparta 1.5 GiB para el sistema y no arranca: la configuración de `main` del 2026-10-29 (`2026.1.15`, `--memory 1G`, límite 1536M) falla con `insufficient physical memory: needed 1021313024 available 500000000`. Los esquemas CQL viven en [`database/scylla/`](../database/scylla/); su inicialización automática sigue pendiente.
+El motor usa un núcleo, `SCYLLA_MEMORY=750M` y `SCYLLA_RESERVE_MEMORY=250M`; el contenedor tiene `SCYLLA_MEM_LIMIT=1200m`. Debe cumplirse `SCYLLA_MEMORY + SCYLLA_RESERVE_MEMORY + ~120 MB <= SCYLLA_MEM_LIMIT`. Sin `--reserve-memory`, ScyllaDB aparta 1.5 GiB para el sistema y no arranca: la configuración de `main` del 2026-10-29 (`2026.1.15`, `--memory 1G`, límite 1536M) falla con `insufficient physical memory: needed 1021313024 available 500000000`. Los esquemas CQL viven en [`database/scylla/`](../database/scylla/); `scylla-init` los aplica al iniciar.
 
 El volumen `scylla_data` empieza vacío. El volumen anterior `cassandra_data` no se elimina ni se migra. Si Cassandra ya estaba en uso, detener su contenedor con `docker stop <contenedor-cassandra>` antes de iniciar ScyllaDB para liberar el puerto 9042. La conservación de datos requiere una migración separada mediante exportación e importación CQL; no montar el volumen de Cassandra en ScyllaDB.
