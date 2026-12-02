@@ -27,6 +27,7 @@ import javafx.stage.PopupWindow;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
+import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.api.auth.AuthApi;
@@ -164,20 +165,37 @@ class ThemeIntegrationTest {
                         root = stage.getScene().getRoot();
                         root.applyCss();
                         root.layout();
-                        assertEquals(
-                                theme, ((ThemeSelector) root.lookup(".theme-selector")).getValue());
+                        assertEquals(theme, ((ThemeSelector) root.lookup(".theme-selector")).getValue());
+                        assertFalse(root.lookup("#groupPanel").isVisible());
                         assertColor(
-                                theme == Theme.LIGHT ? "#F1EBFA" : "#251C33",
-                                background((Region) root.lookup(".channels-column")));
+                                theme == Theme.LIGHT ? "#E3D5F0" : "#15101F",
+                                background((Region) root.lookup(".groups-rail")));
+                        @SuppressWarnings("unchecked")
+                        ListView<Group> groups = (ListView<Group>) root.lookup("#groupsList");
+                        groups.getItems().setAll(
+                                new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null));
+                        groups.getSelectionModel().select(0);
+                        @SuppressWarnings("unchecked")
+                        ListView<Channel> textChannels =
+                                (ListView<Channel>) root.lookup("#textChannelsList");
+                        textChannels.getItems().setAll(
+                                new Channel("c1", "g1", "general", null, "text", "member", null),
+                                new Channel("c2", "g1", "anuncios", null, "text", "member", null));
                         @SuppressWarnings("unchecked")
                         ListView<Channel> channels =
-                                (ListView<Channel>) root.lookup("#textChannelsList");
+                                (ListView<Channel>) root.lookup("#voiceChannelsList");
                         channels.getItems().setAll(
-                                new Channel("c1", "g1", "general", null, "text", "member", null),
-                                new Channel("c2", "g1", "equipo", null, "text", "member", null));
+                                new Channel("c3", "g1", "sala-de-equipo", null, "voice", "member", null));
                         channels.getSelectionModel().select(0);
                         root.applyCss();
                         root.layout();
+                        assertColor(
+                                theme == Theme.LIGHT ? "#F1EBFA" : "#251C33",
+                                background((Region) root.lookup("#groupPanel")));
+                        Label groupName = (Label) root.lookup("#groupNameLabel");
+                        Label groupInitials = (Label) root.lookup("#groupInitialsLabel");
+                        assertEquals("Equipo Aurora", ((Text) groupName.lookup(".text")).getText());
+                        assertEquals("EA", ((Text) groupInitials.lookup(".text")).getText());
                         Region selected = (Region) channels.lookup(".list-cell:selected");
                         assertNotNull(selected);
                         assertColor(
@@ -190,10 +208,17 @@ class ThemeIntegrationTest {
                                                 .getLeftStroke(),
                                 background(selected),
                                 3);
+                        channels.getSelectionModel().clearSelection();
+                        Button sharedFiles = (Button) root.lookup("#sharedFilesButton");
+                        sharedFiles.fire();
+                        root.applyCss();
+                        assertColor(
+                                theme == Theme.LIGHT ? "#EBDDFF" : "#3C2956", background(sharedFiles));
                         snapshot(stage.getScene(), "main-" + theme.name().toLowerCase());
 
                         views.showContent(View.PROFILE);
                         root.applyCss();
+                        assertEquals(theme, ((ThemeSelector) root.lookup(".theme-selector")).getValue());
                         Region confirmation = (Region) root.lookup("#profileSavedBox");
                         Label text = (Label) root.lookup("#profileSavedLabel");
                         assertContrast((Color) text.getTextFill(), background(confirmation), 4.5);

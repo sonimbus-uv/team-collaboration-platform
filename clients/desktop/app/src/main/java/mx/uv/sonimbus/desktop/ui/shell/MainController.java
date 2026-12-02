@@ -5,6 +5,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import javafx.scene.shape.SVGPath;
+import javafx.scene.layout.BorderPane;
+import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
@@ -17,7 +20,6 @@ import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.Channel;
@@ -38,6 +40,7 @@ import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 public class MainController implements Navigable, ContentHost {
 
     private static final String SELECTED = "selected";
+    private static final int MAX_VISIBLE_CHANNELS = 4;
     static final Pattern CHANNEL_NAME = Pattern.compile("^[a-z0-9-]{1,80}$");
     static final int DISPLAY_NAME_MAX = 100;
 
@@ -51,7 +54,8 @@ public class MainController implements Navigable, ContentHost {
     @FXML private MenuItem createGroupMenuItem;
     @FXML private MenuItem joinGroupMenuItem;
 
-    @FXML private VBox channelsColumn;
+    @FXML private BorderPane groupPanel;
+    @FXML private Label groupInitialsLabel;
     @FXML private Label groupNameLabel;
     @FXML private Button inviteButton;
     @FXML private Button groupSettingsButton;
@@ -83,8 +87,8 @@ public class MainController implements Navigable, ContentHost {
     @FXML
     private void initialize() {
         groupsList.setCellFactory(list -> new GroupCell());
-        textChannelsList.setCellFactory(list -> new ChannelCell("# "));
-        voiceChannelsList.setCellFactory(list -> new ChannelCell("🔊 "));
+        configureChannelList(textChannelsList, true);
+        configureChannelList(voiceChannelsList, false);
         groupsList.getSelectionModel().selectedItemProperty().addListener((obs, old, group) -> {
             if (group != null && (currentGroup == null || !group.id().equals(currentGroup.id()))) {
                 selectGroup(group, null);
@@ -103,6 +107,15 @@ public class MainController implements Navigable, ContentHost {
     }
 
 
+    private void configureChannelList(ListView<Channel> list, boolean textChannel) {
+        list.setCellFactory(view -> new ChannelCell(textChannel));
+        list.managedProperty().bind(Bindings.isNotEmpty(list.getItems()));
+        list.visibleProperty().bind(list.managedProperty());
+        list.prefHeightProperty().bind(Bindings.createDoubleBinding(
+                () -> list.getFixedCellSize() * Math.min(list.getItems().size(), MAX_VISIBLE_CHANNELS),
+                list.getItems(), list.fixedCellSizeProperty()));
+    }
+
     private void askDisplayName() {
         Dialogs.askText(groupsList, "Tu nombre visible",
                         "¿Cómo quieres que te vean los demás en los grupos?", "")
@@ -120,20 +133,23 @@ public class MainController implements Navigable, ContentHost {
     private void loadGroups(String selectId) {
         tasks.run(core::listGroups, groups -> {
             groupsList.getItems().setAll(groups);
+            if (selectId == null) {
+                return;
+            }
             groups.stream()
-                    .filter(g -> selectId == null ? currentGroup == null : g.id().equals(selectId))
+                    .filter(g -> g.id().equals(selectId))
                     .findFirst()
-                    .or(() -> groups.stream().findFirst())
-                    .ifPresent(g -> {
-                        currentGroup = null;
-                        groupsList.getSelectionModel().select(g);
-                    });
+                    .ifPresent(groupsList.getSelectionModel()::select);
         }, this::showError);
     }
 
     private void selectGroup(Group group, String selectChannelId) {
         currentGroup = group;
         groupNameLabel.setText(group.name());
+        groupNameLabel.setTooltip(new Tooltip(group.name()));
+        groupInitialsLabel.setText(Initials.of(group.name()));
+        textChannelsList.getItems().clear();
+        voiceChannelsList.getItems().clear();
         showGroupActions(group);
         clearContent();
         loadChannels(group, selectChannelId);
@@ -157,15 +173,12 @@ public class MainController implements Navigable, ContentHost {
 
     private void showGroupActions(Group group) {
         boolean selected = group != null;
+        groupPanel.setVisible(selected);
+        groupPanel.setManaged(selected);
         inviteButton.setDisable(!selected || !group.canInvite());
         createTextChannelButton.setDisable(!selected || !group.isAdmin());
         createVoiceChannelButton.setDisable(!selected || !group.isAdmin());
         groupSettingsButton.setDisable(!selected);
-        if (!selected) {
-            groupNameLabel.setText("Selecciona un grupo");
-            textChannelsList.getItems().clear();
-            voiceChannelsList.getItems().clear();
-        }
     }
 
     @FXML
@@ -179,7 +192,6 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void groupAdded(Group group) {
-        currentGroup = null;
         loadGroups(group.id());
     }
 
@@ -297,6 +309,9 @@ public class MainController implements Navigable, ContentHost {
 
     @Override
     public void clearContent() {
+        emptyStateLabel.setText(currentGroup == null
+                ? "Selecciona un grupo para empezar"
+                : "Selecciona un canal para empezar");
         contentPane.getChildren().setAll(emptyStateLabel);
         showSectionHeader("", "", null);
     }
@@ -364,16 +379,28 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private static final class ChannelCell extends ListCell<Channel> {
-        private final String prefix;
+        private final StackPane icon = new StackPane();
 
-        ChannelCell(String prefix) {
-            this.prefix = prefix;
+        ChannelCell(boolean textChannel) {
+            icon.getStyleClass().add("sidebar-channel-icon");
+            if (textChannel) {
+                Label hash = new Label("#");
+                hash.getStyleClass().add("sidebar-channel-hash");
+                icon.getChildren().add(hash);
+            } else {
+                SVGPath rings = new SVGPath();
+                rings.setContent("M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z M8 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8z");
+                rings.getStyleClass().add("sidebar-resource-icon");
+                icon.getChildren().add(rings);
+            }
         }
 
         @Override
         protected void updateItem(Channel channel, boolean empty) {
             super.updateItem(channel, empty);
-            setText(empty || channel == null ? null : prefix + channel.name());
+            boolean hasChannel = !empty && channel != null;
+            setText(hasChannel ? channel.name() : null);
+            setGraphic(hasChannel ? icon : null);
         }
     }
 }

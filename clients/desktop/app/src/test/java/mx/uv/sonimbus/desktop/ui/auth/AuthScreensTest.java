@@ -1,5 +1,6 @@
 package mx.uv.sonimbus.desktop.ui.auth;
 
+import static org.mockito.Mockito.never;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 
+import javafx.scene.control.ListView;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -21,6 +23,7 @@ import javafx.scene.control.TextInputControl;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
 
+import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.api.auth.AuthApi;
@@ -60,6 +63,7 @@ import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
 import org.testfx.util.WaitForAsyncUtils;
 
+import java.util.List;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -71,6 +75,7 @@ class AuthScreensTest {
     private static final String PASSWORD = "ValidPass123!";
 
     private final AuthApi authApi = mock(AuthApi.class);
+    private final CoreApi core = mock(CoreApi.class);
     private Stage stage;
     private ViewManager viewManager;
     private final SessionService sessions =
@@ -90,7 +95,6 @@ class AuthScreensTest {
         ControllerFactory controllers = new ControllerFactory();
         viewManager =
                 new ViewManager(stage, controllers, new ThemeManager(), sessions::isAuthenticated);
-        CoreApi core = mock(CoreApi.class);
         when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         controllers
                 .register(CoreApi.class, core)
@@ -422,6 +426,8 @@ class AuthScreensTest {
     @Test
     void loginAndConfirmedLogoutNavigateAndClearTheSession(FxRobot robot) throws Exception {
         when(authApi.login(EMAIL, PASSWORD)).thenReturn(tokenResponse());
+        Group group = new Group("g1", "Equipo", null, null, null, "member", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
         open(robot, View.LOGIN, null);
         robot.interact(
                 () -> {
@@ -431,8 +437,26 @@ class AuthScreensTest {
                 });
         WaitForAsyncUtils.waitForFxEvents();
         assertTrue(sessions.isAuthenticated());
-        assertTrue(robot.lookup("#groupsList").tryQuery().isPresent());
+        ListView<?> groups = robot.lookup("#groupsList").queryAs(ListView.class);
+        Node groupPanel = node(robot, "#groupPanel");
+        assertEquals(List.of(group), groups.getItems());
+        assertTrue(groups.getSelectionModel().isEmpty());
+        assertFalse(groupPanel.isVisible());
+        assertFalse(groupPanel.isManaged());
+        assertEquals("Selecciona un grupo para empezar", label(robot, "#emptyStateLabel").getText());
+        verify(core).listGroups();
+        verify(core, never()).listChannels(any());
         verify(authApi).login(EMAIL, PASSWORD);
+
+        robot.interact(() -> groups.getSelectionModel().select(0));
+        WaitForAsyncUtils.waitForFxEvents();
+        assertTrue(groupPanel.isVisible());
+        assertTrue(groupPanel.isManaged());
+        Label initials = label(robot, "#groupInitialsLabel");
+        assertTrue(initials.isVisible());
+        assertEquals("E", initials.getText());
+        assertEquals("Selecciona un canal para empezar", label(robot, "#emptyStateLabel").getText());
+        verify(core).listChannels(group.id());
 
         robot.clickOn("#profileButton");
         WaitForAsyncUtils.waitForFxEvents();
