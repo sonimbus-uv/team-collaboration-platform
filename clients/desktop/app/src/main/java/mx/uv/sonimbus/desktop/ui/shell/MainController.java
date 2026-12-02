@@ -18,7 +18,6 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
@@ -76,7 +75,6 @@ public class MainController implements Navigable, ContentHost {
     @FXML private Label notificationsBadgeLabel;
     @FXML private Button profileButton;
     @FXML private Label profileInitialsLabel;
-    @FXML private ImageView profileAvatarView;
 
     @FXML private StackPane contentPane;
     @FXML private Label emptyStateLabel;

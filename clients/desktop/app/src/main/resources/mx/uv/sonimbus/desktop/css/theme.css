@@ -701,27 +701,39 @@
     -fx-font-weight: bold;
 }
 
-.avatar-button {
-    -fx-background-color: transparent;
-    -fx-padding: 0;
+.profile-button {
+    -fx-min-height: 42;
+    -fx-padding: 4 12 4 6;
+    -fx-graphic-text-gap: 8;
+    -fx-background-color: -sn-accent-soft;
+    -fx-background-radius: 8;
+    -fx-border-color: -sn-primary;
+    -fx-border-radius: 8;
+    -fx-text-fill: -sn-primary;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
     -fx-cursor: hand;
 }
 
-.avatar-button:focused .avatar-small {
-    -fx-border-color: -sn-accent;
+.profile-button:hover {
+    -fx-background-color: -sn-hover;
+}
+
+.profile-button:focused {
     -fx-border-width: 2;
 }
 
-.avatar-small {
-    -fx-min-width: 44;
-    -fx-min-height: 44;
-    -fx-max-width: 44;
-    -fx-max-height: 44;
-    -fx-background-color: -sn-accent-soft;
-    -fx-background-radius: 22;
-    -fx-border-color: -sn-primary;
-    -fx-border-width: 1.5;
-    -fx-border-radius: 22;
+.profile-button-avatar {
+    -fx-min-width: 30;
+    -fx-min-height: 30;
+    -fx-max-width: 30;
+    -fx-max-height: 30;
+    -fx-alignment: center;
+    -fx-background-color: -sn-surface;
+    -fx-background-radius: 15;
+    -fx-text-fill: -sn-primary;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
 }
 
 .avatar-initials {

@@ -172,7 +172,8 @@ class ThemeIntegrationTest {
                         root = stage.getScene().getRoot();
                         root.applyCss();
                         root.layout();
-                        assertEquals(theme, ((ThemeSelector) root.lookup(".theme-selector")).getValue());
+                        assertNull(root.lookup(".theme-selector"));
+                        assertEquals("Mi perfil", ((Button) root.lookup("#profileButton")).getText());
                         assertFalse(root.lookup("#groupPanel").isVisible());
                         assertColor(
                                 theme == Theme.LIGHT ? "#E3D5F0" : "#15101F",

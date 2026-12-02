@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <?import javafx.geometry.Insets?>
-<?import mx.uv.sonimbus.desktop.ui.theme.ThemeSelector?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
@@ -10,7 +9,6 @@
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Tooltip?>
-<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
@@ -177,9 +175,6 @@
                     <Label fx:id="sectionSubtitleLabel" styleClass="section-subtitle"
                            HBox.hgrow="ALWAYS" maxWidth="1.7976931348623157E308"/>
 
-                    <Label text="Apariencia" styleClass="hint-text"/>
-                    <ThemeSelector/>
-
                     <Button fx:id="notificationsButton" styleClass="icon-button"
                             accessibleText="Notificaciones" onAction="#onShowNotifications">
                         <graphic>
@@ -197,14 +192,10 @@
                         </tooltip>
                     </Button>
 
-                    <Button fx:id="profileButton" styleClass="avatar-button"
+                    <Button fx:id="profileButton" text="Mi perfil" styleClass="profile-button"
                             accessibleText="Mi perfil" onAction="#onShowProfile">
                         <graphic>
-                            <StackPane styleClass="avatar-small">
-                                <Label fx:id="profileInitialsLabel" text="?" styleClass="avatar-initials"/>
-                                <ImageView fx:id="profileAvatarView" fitWidth="40" fitHeight="40"
-                                           preserveRatio="true" pickOnBounds="true"/>
-                            </StackPane>
+                            <Label fx:id="profileInitialsLabel" text="?" styleClass="profile-button-avatar"/>
                         </graphic>
                         <tooltip>
                             <Tooltip text="Mi perfil"/>
