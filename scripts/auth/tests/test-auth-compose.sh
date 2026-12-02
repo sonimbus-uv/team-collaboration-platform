@@ -14,6 +14,7 @@ export CORE_SECRET_KEY_BASE=ci-only-secret CORE_JWT_ISSUER=https://auth.example.
 export REDIS_PASSWORD=ci-redis
 # Compose interpolates inactive profiles too. LiveKit is never started by this test.
 export LIVEKIT_API_KEY=ci-unused LIVEKIT_API_SECRET=ci-unused
+export RABBITMQ_ADMIN_PASSWORD=ci-unused RABBITMQ_AUTH_PASSWORD=ci-unused RABBITMQ_CORE_PASSWORD=ci-unused
 base=(docker compose -f "$repo/infrastructure/compose.yaml")
 compose=("${base[@]}" -f "$repo/infrastructure/compose.auth-tls.yaml" -f "$repo/infrastructure/compose.auth.yaml")
 trap '"${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; sudo rm -rf -- "$tmp"' EXIT

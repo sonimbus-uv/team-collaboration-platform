@@ -227,6 +227,66 @@ services:
     networks:
       - backend
 
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    profiles:
+      - broker
+    restart: unless-stopped
+    hostname: rabbitmq
+    mem_limit: 512m
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - type: bind
+        source: ./rabbitmq/rabbitmq.conf
+        target: /etc/rabbitmq/conf.d/20-sonimbus.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+    networks:
+      - backend
+
+  rabbitmq-init:
+    image: curlimages/curl:8.14.1
+    profiles:
+      - broker
+    restart: "no"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+      RABBITMQ_AUTH_PASSWORD: ${RABBITMQ_AUTH_PASSWORD:?Define RABBITMQ_AUTH_PASSWORD en infrastructure/.env}
+      RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:?Define RABBITMQ_CORE_PASSWORD en infrastructure/.env}
+    entrypoint: ["sh", "/init/init.sh"]
+    volumes:
+      - type: bind
+        source: ./rabbitmq/init.sh
+        target: /init/init.sh
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./rabbitmq/definitions.json
+        target: /init/definitions.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - backend
+
   livekit:
     image: livekit/livekit-server:${LIVEKIT_VERSION:-v1.13.7}
     profiles:
@@ -303,3 +363,4 @@ volumes:
   redis_data:
   scylla_data:
   minio_data:
+  rabbitmq_data:
