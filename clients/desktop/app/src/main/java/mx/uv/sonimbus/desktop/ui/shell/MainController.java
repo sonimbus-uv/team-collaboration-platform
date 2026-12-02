@@ -198,16 +198,20 @@ public class MainController implements Navigable, ContentHost {
     @FXML
     private void onInvite() {
         Group group = currentGroup;
-        if (group == null) {
+        if (group == null || !group.canInvite()) {
             return;
         }
         inviteButton.setDisable(true);
         tasks.run(() -> core.createInvitation(group.id()), invitation -> {
-            inviteButton.setDisable(false);
-            Dialogs.showInvitationCode(groupsList, group.name(), invitation.code());
+            if (currentGroup == group && inviteButton.getScene() != null) {
+                inviteButton.setDisable(false);
+                Dialogs.showInvitationCode(inviteButton, invitation.code());
+            }
         }, error -> {
-            inviteButton.setDisable(false);
-            showError(error);
+            if (currentGroup == group && inviteButton.getScene() != null) {
+                inviteButton.setDisable(false);
+                showError(error);
+            }
         });
     }
 

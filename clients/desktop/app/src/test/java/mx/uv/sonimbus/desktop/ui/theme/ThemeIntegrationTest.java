@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import javafx.scene.input.Clipboard;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.scene.Node;
@@ -27,6 +28,7 @@ import javafx.stage.PopupWindow;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
+import mx.uv.sonimbus.desktop.data.core.Invitation;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
@@ -51,6 +53,7 @@ import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 
+import org.testfx.util.WaitForAsyncUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,6 +61,7 @@ import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
 
+import java.util.List;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,6 +81,7 @@ class ThemeIntegrationTest {
     private ViewManager views;
     private Preferences preferences;
     private final AuthApi authApi = mock(AuthApi.class);
+    private final CoreApi core = mock(CoreApi.class);
 
     @Start
     void start(Stage stage) throws Exception {
@@ -86,7 +91,6 @@ class ThemeIntegrationTest {
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, themes);
         SessionService session = new SessionService(new HttpAuthenticationGateway(authApi));
-        CoreApi core = mock(CoreApi.class);
         when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         controllers
                 .register(CoreApi.class, core)
@@ -329,6 +333,63 @@ class ThemeIntegrationTest {
                 });
         if (failure.get() != null) {
             throw new AssertionError("Dialog theme validation failed", failure.get());
+        }
+    }
+
+    @Test
+    void invitationShowsTheGeneratedCodeAndFollowsTheCurrentTheme(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.createInvitation(group.id())).thenReturn(
+                new Invitation("i1", group.id(), "AURORA7", null, null, 0, null));
+
+        for (Theme theme : Theme.values()) {
+            robot.interact(() -> {
+                themes.setTheme(theme);
+                views.show(View.MAIN);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Scene scene = stage.getScene();
+                ListView<?> groups = (ListView<?>) scene.lookup("#groupsList");
+                Button settings = (Button) scene.lookup("#groupSettingsButton");
+                assertFalse(scene.lookup("#groupPanel").isVisible());
+                groups.getSelectionModel().select(0);
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                MenuButton add = (MenuButton) scene.lookup("#addGroupMenuButton");
+                assertTrue(settings.isVisible());
+                assertSame(scene.lookup(".groups-rail"), add.getParent());
+                assertSame(scene.lookup(".channels-column"), settings.getParent());
+                assertTrue(add.localToScene(add.getBoundsInLocal()).getMinY()
+                        > scene.getHeight() - 80);
+                assertTrue(settings.localToScene(settings.getBoundsInLocal()).getMinY()
+                        > scene.getHeight() - 80);
+                ((Button) scene.lookup("#inviteButton")).fire();
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Stage dialog = Window.getWindows().stream()
+                        .filter(Stage.class::isInstance)
+                        .map(Stage.class::cast)
+                        .filter(window -> window.getOwner() == stage && window.isShowing())
+                        .findFirst().orElseThrow();
+                try {
+                    Parent card = dialog.getScene().getRoot();
+                    card.applyCss();
+                    assertColor(theme == Theme.LIGHT ? "#FFFFFF" : "#231B30", background((Region) card));
+                    Hyperlink code = (Hyperlink) card.lookup("#invitationCode");
+                    assertEquals("AURORA7", code.getText());
+                    snapshot(dialog.getScene(), "invitation-" + theme.name().toLowerCase());
+                    code.fire();
+                    assertEquals("AURORA7", Clipboard.getSystemClipboard().getString());
+                    String dismiss = theme == Theme.LIGHT ? "#invitationCloseButton" : "#invitationDoneButton";
+                    ((Button) card.lookup(dismiss)).fire();
+                    assertFalse(dialog.isShowing());
+                } finally {
+                    dialog.close();
+                }
+            });
         }
     }
 
