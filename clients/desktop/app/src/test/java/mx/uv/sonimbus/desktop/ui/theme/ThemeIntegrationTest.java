@@ -229,6 +229,7 @@ class ThemeIntegrationTest {
                         Region confirmation = (Region) root.lookup("#profileSavedBox");
                         Label text = (Label) root.lookup("#profileSavedLabel");
                         assertContrast((Color) text.getTextFill(), background(confirmation), 4.5);
+                        snapshot(stage.getScene(), "profile-" + theme.name().toLowerCase());
                         assertEquals(theme, new ThemeManager(preferences).getTheme());
                     }
                 });

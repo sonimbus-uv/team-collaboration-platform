@@ -20,6 +20,7 @@ import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
+import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
@@ -296,7 +297,7 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onShowProfile() {
-        viewManager.showContent(View.PROFILE);
+        viewManager.showContent(View.PROFILE, new ProfileParams(this::showProfile));
     }
 
     @Override
@@ -319,7 +320,6 @@ public class MainController implements Navigable, ContentHost {
             case PROJECTS -> showSectionHeader("Proyectos y tareas", "", projectsButton);
             case REPORTS -> showSectionHeader("Reportes", "", reportsButton);
             case NOTIFICATIONS -> showSectionHeader("Notificaciones", "", null);
-            case PROFILE -> showSectionHeader("Mi perfil", "", null);
             default -> showSectionHeader("", "", null);
         }
     }

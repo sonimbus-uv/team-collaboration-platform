@@ -982,6 +982,53 @@
     -fx-font-size: 28px;
 }
 
+.profile-identity {
+    -fx-padding: 14;
+    -fx-background-color: -sn-bg;
+    -fx-background-radius: 8;
+    -fx-border-color: -sn-divider;
+    -fx-border-radius: 8;
+}
+
+.profile-photo {
+    -fx-min-width: 112;
+    -fx-min-height: 112;
+    -fx-max-width: 112;
+    -fx-max-height: 112;
+    -fx-background-color: -sn-accent-soft;
+    -fx-background-radius: 8;
+}
+
+.profile-photo .avatar-initials {
+    -fx-text-fill: -sn-primary;
+    -fx-font-size: 32px;
+}
+
+.profile-account-disclosure {
+    -fx-text-fill: -sn-text;
+    -fx-font-weight: bold;
+}
+
+.profile-account-disclosure > .title {
+    -fx-font-size: 14px;
+    -fx-background-color: -sn-bg;
+    -fx-background-radius: 6;
+    -fx-border-color: -sn-divider;
+    -fx-border-radius: 6;
+    -fx-padding: 8 10;
+}
+
+.profile-account-disclosure:focused > .title {
+    -fx-border-color: -sn-primary;
+}
+
+.profile-account-disclosure > .content {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 12 0 0;
+    -fx-font-weight: normal;
+}
+
 .status-chip {
     -fx-padding: 2 10 2 10;
     -fx-graphic-text-gap: 6;
