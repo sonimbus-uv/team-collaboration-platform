@@ -70,6 +70,7 @@ defmodule Core.ConcurrencyCase do
           "ALTER TABLE moderation_actions DISABLE TRIGGER USER",
           "DELETE FROM moderation_actions WHERE group_id = $1",
           "ALTER TABLE moderation_actions ENABLE TRIGGER USER",
+          "DELETE FROM outbox_events WHERE payload->>'group_id' = $1::uuid::text",
           "DELETE FROM channels WHERE group_id = $1",
           "DELETE FROM group_members WHERE group_id = $1",
           "DELETE FROM group_role_permissions WHERE group_id = $1",
