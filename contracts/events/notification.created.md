@@ -33,5 +33,17 @@ encuentra al abrir la bandeja (`GET /api/v1/me/notifications`, CU-31 FA-01).
 | `read_at` | Siempre `null` al crearse |
 | `created_at` | Instante de creación (UTC) |
 
+## Destinatarios y `payload` por tipo
+
+Nadie recibe una notificación por su propia acción.
+
+| `type` | Destinatario | `payload` |
+|---|---|---|
+| `message.reply` | Autor del mensaje respondido, si sigue con acceso al canal | `channel_id`, `message_id` (la respuesta), `reply_to` (el original) |
+| `task.assigned` | Nuevo asignado de la tarea, si cambió | `project_id`, `task_id` |
+| `role.changed` | Miembro cuyo rol cambió | `actor_id`, `role`, `previous_role` |
+| `moderation.applied` | Miembro expulsado o vetado, o autor del mensaje eliminado por moderación | `action` (`expel`, `ban` o `delete_message`); `moderation_action_id` en expulsión y veto; `channel_id` y `message_id` al eliminar un mensaje |
+| `voice.activity` | Miembros con acceso al canal de voz, cuando entra el primer participante a una sala vacía | `channel_id`, `user_id` (quien entró) |
+
 El cliente suma uno a su contador de no leídas y, si la bandeja está abierta,
 la inserta arriba. El contador autoritativo es `unread_count` de la bandeja.
