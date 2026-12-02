@@ -236,7 +236,7 @@ services:
     mem_limit: 512m
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:-change_this_rabbitmq_admin_password}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
     ports:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
@@ -249,7 +249,7 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:15672/ || exit 1"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 30s
       timeout: 10s
       retries: 6
@@ -267,9 +267,9 @@ services:
         condition: service_healthy
     environment:
       RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
-      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:-change_this_rabbitmq_admin_password}
-      RABBITMQ_AUTH_PASSWORD: ${RABBITMQ_AUTH_PASSWORD:-change_this_rabbitmq_auth_password}
-      RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:-change_this_rabbitmq_core_password}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+      RABBITMQ_AUTH_PASSWORD: ${RABBITMQ_AUTH_PASSWORD:?Define RABBITMQ_AUTH_PASSWORD en infrastructure/.env}
+      RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:?Define RABBITMQ_CORE_PASSWORD en infrastructure/.env}
     entrypoint: ["sh", "/init/init.sh"]
     volumes:
       - type: bind
