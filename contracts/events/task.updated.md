@@ -39,3 +39,7 @@ contrato aparte.
 | `status_changed_at` | Último cambio de estado o `null` |
 
 Core lo emite una vez confirmado el cambio (modificación, asignación o cambio de estado). El payload es la tarea completa con su `version` nueva. Un cliente que tiene una versión menor reemplaza la suya; si tenía cambios sin enviar, su siguiente `PATCH` recibirá `/problems/version-conflict`.
+
+## Por RabbitMQ
+
+Core también publica `task.updated` para Reports en el exchange `sonimbus.events`, con la clave de ruteo `task.updated` y el [sobre de eventos entre servicios](README.md#sobre-de-eventos-entre-servicios-d-25). El `payload` es el mismo de este documento. Se escribe en `outbox_events` en la misma transacción que el cambio de la tarea (D-21). El consumidor deduplica por `event_id` y descarta una `version` menor o igual a la que ya tiene.

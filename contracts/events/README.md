@@ -41,12 +41,38 @@ Formato de nombre: `<recurso>.<evento>` (por ejemplo, `message.created`). Cada e
 - Una cola durable por consumidor y una cola de mensajes fallidos.
 - Cada evento se documenta aquí con: nombre, versión, productor, consumidores y esquema JSON del `payload`.
 
+### Sobre de eventos entre servicios (D-25)
+
+Todo evento por RabbitMQ lleva este sobre; el `payload` es propio de cada evento:
+
+```json
+{
+  "type": "member.joined",
+  "version": 1,
+  "event_id": "0d6e2f90-1b7c-4c4a-8a63-7f1d2e3c4b50",
+  "occurred_at": "2026-12-01T15:30:00Z",
+  "correlation_id": null,
+  "payload": {}
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `type` | Nombre del evento y clave de ruteo |
+| `version` | Versión del contrato del evento |
+| `event_id` | UUID estable en todos los reintentos; el consumidor deduplica con él (D-21) |
+| `occurred_at` | Instante del cambio confirmado (UTC), no del reintento |
+| `correlation_id` | UUID de la petición que originó el cambio, o `null` |
+| `payload` | Datos del evento |
+
+El [esquema de `session.revoked` v1](session.revoked.v1.schema.json) no admite `correlation_id` (`additionalProperties: false`), así que ese evento no lo lleva.
+
 | Evento | Productor | Consumidores | Estado |
 |---|---|---|---|
 | [`session.revoked` v1](session.revoked.md) | Auth | Core, Files | Diseño #35; implementación e integración pendientes |
-| `user.updated` | Auth | Core, Files, Reports | Por definir |
+| [`user.updated` v1](user.updated.md) | Auth | Core, Files, Reports | Candidato; Auth aún no lo publica |
 | `message.created` | Core | Reports | Por definir |
-| `task.updated` | Core | Reports | Por definir |
-| `member.joined` | Core | Reports | Por definir |
+| [`task.updated` v1](task.updated.md#por-rabbitmq) | Core | Reports | Candidato; mismo `payload` que el evento WebSocket |
+| [`member.joined` v1](member.joined.md) | Core | Reports | Candidato; sin publicador hasta tener RabbitMQ |
 
 Ver las reglas en [`contracts/README.md`](../README.md).
