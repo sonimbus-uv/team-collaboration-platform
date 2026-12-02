@@ -6,6 +6,11 @@ defmodule Core.OutboxTest do
   alias Core.{Community, Outbox, Tasks}
   alias Core.Outbox.Event
 
+  setup do
+    Repo.delete_all(Event)
+    :ok
+  end
+
   defp events(type),
     do: Repo.all(from e in Event, where: e.type == ^type, order_by: e.occurred_at)
 

@@ -13,6 +13,8 @@ config :core,
 
 config :core, Core.Outbox, publisher: false
 
+config :core, Core.Events, consumers: false
+
 # Configure the endpoint
 config :core, CoreWeb.Endpoint,
   url: [host: "localhost"],
