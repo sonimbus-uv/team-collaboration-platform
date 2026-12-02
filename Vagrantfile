@@ -5,6 +5,8 @@
 #   vagrant up --provider=virtualbox   (Windows, macOS y Linux)
 #   vagrant up --provider=libvirt      (Linux con KVM; requiere vagrant-libvirt y virtiofsd)
 
+require "digest"
+
 VM_MEMORY = ENV.fetch("VM_MEMORY", "6144").to_i
 VM_CPUS = ENV.fetch("VM_CPUS", "4").to_i
 
@@ -34,8 +36,15 @@ Vagrant.configure("2") do |config|
     override.vm.box = "cloud-image/ubuntu-24.04"
 
     # libvirt no tiene las carpetas compartidas de VirtualBox; virtiofs es bidireccional.
-    override.vm.synced_folder ".", "/vagrant", type: "virtiofs"
+    tag = Digest::MD5.hexdigest(File.realpath(__dir__))[0, 31]
+    override.vm.synced_folder ".", "/vagrant", type: "virtiofs", mount: false
+    override.vm.provision "sonimbus-virtiofs", type: "shell", before: :all,
+      path: "scripts/prepare-virtiofs.sh", args: [tag]
+    lv.memorybacking :source, type: "memfd"
     lv.memorybacking :access, mode: "shared"
+
+    pool_selection = File.join(__dir__, ".vagrant", "sonimbus-storage-pool")
+    lv.storage_pool_name = File.read(pool_selection).strip if File.file?(pool_selection)
 
     lv.default_prefix = "team-collaboration-platform"
     lv.driver = "kvm"

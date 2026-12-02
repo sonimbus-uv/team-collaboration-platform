@@ -104,6 +104,14 @@ Requisitos según el proveedor:
   vagrant plugin install vagrant-libvirt
   ```
 
+**Detalles de libvirt**
+
+- **Montaje de `/vagrant`:** el aprovisionador `sonimbus-virtiofs` (`scripts/prepare-virtiofs.sh`) registra el montaje virtiofs en `/etc/fstab` y hace que `docker.service` y `docker.socket` dependan de él. Docker no arranca si `/vagrant` falta o no es el montaje esperado. El script es idempotente y falla si `/vagrant` ya está montado con otra etiqueta o tipo.
+- **Memoria compartida:** la VM usa `memfd` como respaldo de memoria, junto con el acceso compartido que exige virtiofs.
+- **Ruta del repositorio:** la etiqueta virtiofs se calcula a partir de la ruta del repositorio. Si se mueve o se copia a otra ruta, la etiqueta cambia y el script rechazará el montaje registrado por la ruta anterior; en ese caso hay que recrear la VM con `vagrant destroy -f`.
+- **Primer arranque sin aprovisionamiento:** `vagrant up --no-provision` no ejecuta el aprovisionador. En una VM nueva, `/vagrant` no queda registrado hasta que se ejecuta `vagrant provision` (o un `vagrant up` con aprovisionamiento).
+- **Pool de almacenamiento (opcional):** si existe el archivo local `.vagrant/sonimbus-storage-pool` con el nombre de un pool de libvirt, el disco de la VM se crea en ese pool. Sin el archivo se usa el pool predeterminado de `vagrant-libvirt`. El archivo no se versiona.
+
 Crear la configuración local:
 
 ```powershell
