@@ -1,0 +1,97 @@
+{
+  "vhosts": [
+    { "name": "/" }
+  ],
+  "exchanges": [
+    {
+      "name": "sonimbus.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "sonimbus.events.dlx",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "core.session-revoked.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic",
+        "x-dead-letter-exchange": "sonimbus.events.dlx",
+        "x-dead-letter-routing-key": "core.session-revoked.v1"
+      }
+    },
+    {
+      "name": "core.session-revoked.v1.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": { "x-queue-type": "classic" }
+    },
+    {
+      "name": "core.user-updated.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic",
+        "x-dead-letter-exchange": "sonimbus.events.dlx",
+        "x-dead-letter-routing-key": "core.user-updated.v1"
+      }
+    },
+    {
+      "name": "core.user-updated.v1.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": { "x-queue-type": "classic" }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "sonimbus.events",
+      "vhost": "/",
+      "destination": "core.session-revoked.v1",
+      "destination_type": "queue",
+      "routing_key": "session.revoked",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events",
+      "vhost": "/",
+      "destination": "core.user-updated.v1",
+      "destination_type": "queue",
+      "routing_key": "user.updated",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events.dlx",
+      "vhost": "/",
+      "destination": "core.session-revoked.v1.dlq",
+      "destination_type": "queue",
+      "routing_key": "core.session-revoked.v1",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events.dlx",
+      "vhost": "/",
+      "destination": "core.user-updated.v1.dlq",
+      "destination_type": "queue",
+      "routing_key": "core.user-updated.v1",
+      "arguments": {}
+    }
+  ]
+}

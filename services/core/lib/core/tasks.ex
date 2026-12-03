@@ -5,7 +5,7 @@ defmodule Core.Tasks do
   alias Core.Community.{Group, Member}
   alias Core.Projects
   alias Core.Projects.{Project, Task}
-  alias Core.{Realtime, Repo}
+  alias Core.{Outbox, Realtime, Repo}
 
   def list_tasks(project_id, user_id) do
     with {:ok, project, _group, _role} <- Projects.fetch_for_member(project_id, user_id) do
@@ -151,9 +151,19 @@ defmodule Core.Tasks do
   end
 
   def apply_versioned(task, group, version, changes) do
-    with {:ok, updated} <- update_versioned(task, version, changes) do
-      broadcast(group, "task.updated", updated)
-      {:ok, updated}
+    Repo.transact(fn ->
+      with {:ok, updated} <- update_versioned(task, version, changes),
+           {:ok, _event} <- Outbox.enqueue("task.updated", event_payload(group, updated)) do
+        {:ok, updated}
+      end
+    end)
+    |> case do
+      {:ok, updated} ->
+        broadcast(group, "task.updated", updated)
+        {:ok, updated}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -197,7 +207,11 @@ defmodule Core.Tasks do
   end
 
   def broadcast(group, event, %Task{} = task) do
-    Realtime.broadcast_to_members(group.id, event, %{
+    Realtime.broadcast_to_members(group.id, event, event_payload(group, task))
+  end
+
+  def event_payload(group, %Task{} = task) do
+    %{
       id: task.id,
       project_id: task.project_id,
       group_id: group.id,
@@ -209,7 +223,7 @@ defmodule Core.Tasks do
       created_by: task.created_by,
       version: task.version,
       status_changed_at: task.status_changed_at
-    })
+    }
   end
 
   defp conflict(task, _group, _version) do

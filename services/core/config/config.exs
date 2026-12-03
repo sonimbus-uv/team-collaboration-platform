@@ -11,6 +11,10 @@ config :core,
   ecto_repos: [Core.Repo],
   generators: [timestamp_type: :utc_datetime, binary_id: true]
 
+config :core, Core.Outbox, publisher: false
+
+config :core, Core.Events, consumers: false
+
 # Configure the endpoint
 config :core, CoreWeb.Endpoint,
   url: [host: "localhost"],

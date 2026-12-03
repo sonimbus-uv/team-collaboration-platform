@@ -25,6 +25,8 @@ Entorno de desarrollo reproducible y despliegue de los servicios de apoyo:
 | `scylladb` | Perfiles `messaging` y `core` | 1 *shard*, `SCYLLA_MEMORY` (750 MB por defecto) y `SCYLLA_RESERVE_MEMORY` (250 MB) dentro de `SCYLLA_MEM_LIMIT` (1200 MB), modo desarrollo (T-01) |
 | `minio` | Perfil `storage` | Con *health check* |
 | `minio-init` | Perfil `storage` | Se ejecuta y termina: crea `MINIO_BUCKET` (T-05) |
+| `rabbitmq` | Perfil `broker` | RabbitMQ 4.1 con el plugin de administración, memoria acotada (300 MiB de *watermark*, 512 MB de límite) y *health check*. AMQP en `127.0.0.1:${RABBITMQ_PORT:-5672}` y administración en `127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}` (T-03) |
+| `rabbitmq-init` | Perfil `broker` | Se ejecuta y termina: importa [`rabbitmq/definitions.json`](rabbitmq/definitions.json) y crea los usuarios `auth_service` y `core_service` con permisos mínimos (D-28). Idempotente |
 | `scylla-init` | Perfiles `messaging` y `core` | Aplica en cada inicio los CQL de `database/scylla/` (idempotentes) y termina; su estado `Exited (0)` es el esperado |
 | `core` | Perfil `core` | Imagen de `services/core` (release de Mix); aplica las migraciones al iniciar. Puerto `127.0.0.1:${CORE_PORT:-3002}`. Con `--profile core` arrancan también `scylladb` y `scylla-init`; no hace falta activar `messaging` |
 | `livekit` | Perfil `voice` | Red del anfitrión; 7880/TCP, 7881/TCP y 50000-50200/UDP. Ver [`livekit/`](livekit/README.md) |
@@ -41,7 +43,22 @@ El volumen anterior ya no se usa. Para liberar el espacio dentro de la VM:
 docker volume rm team-collaboration-platform_cassandra_data
 ```
 
-Pendiente ([`docs/PLAN.md`](../docs/PLAN.md#tareas-abiertas)): RabbitMQ (T-03), medición de memoria (T-09), Nginx completo y LiveKit.
+Pendiente ([`docs/PLAN.md`](../docs/PLAN.md#tareas-abiertas)): medición de memoria (T-09), Nginx completo y LiveKit.
+
+### RabbitMQ en Compose
+
+```bash
+docker compose --profile broker up -d
+```
+
+Topología (exchange `sonimbus.events`, colas durables de Core con su cola de mensajes fallidos y sus enlaces) en [`rabbitmq/definitions.json`](rabbitmq/definitions.json). Los usuarios por servicio los crea [`rabbitmq/init.sh`](rabbitmq/init.sh) con las contraseñas de `.env`:
+
+| Usuario | Publica en | Lee de |
+|---|---|---|
+| `auth_service` | `sonimbus.events` | nada |
+| `core_service` | `sonimbus.events` | colas `core.*` |
+
+Ninguno puede declarar colas ni exchanges. Faltan los usuarios de Files y Reports hasta que existan esos servicios. Las contraseñas deben usar solo letras, dígitos, `-` y `_`. El usuario administrador (`RABBITMQ_ADMIN_USER`) se crea solo en el primer arranque del volumen `rabbitmq_data`; cambiar su contraseña después exige recrear ese volumen. AMQP y la administración no se publican fuera del loopback de la VM; desde el anfitrión se accede con un túnel SSH. Según D-28, AMQP va sin TLS hasta después de la expo (CORE-029).
 
 ### Core en Compose
 
