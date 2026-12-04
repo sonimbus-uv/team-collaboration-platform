@@ -54,7 +54,7 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 | Navegación | Vistas, shell, diálogos, parámetros y control de acceso por sesión. |
 | Apariencia | Claro y Oscuro con cambio inmediato y preferencia local. |
 | Perfil | Cambio de contraseña, logout y vinculación de Google integrados. |
-| Voz | Interfaz de voz en `domain/voice`, token de Core y vista del canal con una implementación falsa (SIM-05); la implementación real sobre `livekit-sdk/` está pendiente. |
+| Voz | Audio y video de cámara con LiveKit sobre `livekit-sdk/` y token de Core; implementación falsa disponible para pruebas. |
 | Otras áreas | Conservan sus vistas; su presencia no implica conexión con sus servicios. |
 
 ## Requisitos
@@ -90,9 +90,9 @@ mvn -pl app javafx:run
 
 La clase principal para la ejecución desde el IDE es `mx.uv.sonimbus.desktop.Launcher`.
 
-La voz es solo de audio hasta que T-14 valide el video con LiveKit real: el cliente no crea ni
-publica pista de cámara y pide al servidor no suscribirse al video remoto, de modo que no se recibe
-ni se decodifica. `setCameraEnabled` sigue en la interfaz de voz como punto de extensión.
+Los canales de voz transmiten audio y video de cámara (D-31). La cámara inicia apagada, usa el
+primer dispositivo del sistema a 640x480 y la ventana pinta como máximo unos 15 cuadros por segundo
+por participante. La pantalla compartida queda fuera.
 
 La voz usa LiveKit real por defecto. Para ejecutar con la implementación falsa:
 
