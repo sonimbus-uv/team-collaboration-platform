@@ -118,7 +118,10 @@ fn map_registration_error(error: RegisterError) -> ApiError {
         }
         RegisterError::CreateAccount(CreateAccountError::Database(error)) => database_error(error),
         RegisterError::Verification(error) => map_verification_error(error),
-        RegisterError::Busy => ApiError::Busy,
+        RegisterError::Busy(error) => {
+            tracing::debug!(%error, "Registration password processing at capacity");
+            ApiError::Busy
+        }
         RegisterError::PasswordHashing(error) => {
             tracing::error!(
                 invalid_hash = matches!(error, PasswordHashingError::InvalidHash),
@@ -146,7 +149,10 @@ fn map_verification_error(error: VerificationError) -> ApiError {
             ApiError::Conflict("Email already registered".into())
         }
         VerificationError::Database(error) => database_error(error),
-        VerificationError::Unavailable => ApiError::RateLimitUnavailable,
+        VerificationError::Unavailable(error) => {
+            tracing::warn!(%error, "Registration recipient budget unavailable");
+            ApiError::RateLimitUnavailable
+        }
     }
 }
 

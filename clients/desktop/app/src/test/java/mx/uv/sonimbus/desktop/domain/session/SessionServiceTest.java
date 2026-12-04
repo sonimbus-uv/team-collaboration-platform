@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -114,6 +115,25 @@ class SessionServiceTest {
         assertFalse(sessions.isAuthenticated());
         assertThrows(AuthenticationException.class, sessions::accessToken);
         verify(gateway, times(1)).refresh("refresh-initial");
+    }
+
+    @Test
+    void restoreConsumesTheStoredTokenBeforeExchangeAndSavesItsSuccessor() throws Exception {
+        RefreshTokenStore store = mock(RefreshTokenStore.class);
+        when(store.read()).thenReturn(Optional.of("refresh-initial"));
+        when(gateway.refresh("refresh-initial")).thenReturn(tokens("renewed", 900));
+        sessions = new SessionService(gateway, Clock.fixed(NOW, java.time.ZoneOffset.UTC), store);
+
+        assertTrue(sessions.restore());
+        assertEquals("access-renewed", sessions.accessToken());
+        sessions.close();
+
+        var order = inOrder(store, gateway);
+        order.verify(store).read();
+        order.verify(store).clear();
+        order.verify(gateway).refresh("refresh-initial");
+        order.verify(store).write("refresh-renewed");
+        order.verifyNoMoreInteractions();
     }
 
     @Test

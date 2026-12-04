@@ -351,7 +351,9 @@ impl AccessSigner for FailingSigner {
         &self,
         _: &auth_service::tokens::claims::SessionContext,
     ) -> Result<(String, u64), SessionError> {
-        Err(SessionError::Signing)
+        Err(SessionError::Signing(anyhow::anyhow!(
+            "injected signing failure"
+        )))
     }
 }
 
@@ -473,7 +475,7 @@ async fn bounded_password_verification_runs_off_runtime_and_shares_register_budg
             .password_processor()
             .verify("test-only".into(), Some("test-only-hash".into()))
             .await,
-        Err(crate::services::password_processor::PasswordProcessingError::Busy)
+        Err(crate::services::password_processor::PasswordProcessingError::Busy(_))
     ));
     assert!(matches!(
         passwords
@@ -483,7 +485,7 @@ async fn bounded_password_verification_runs_off_runtime_and_shares_register_budg
                 &crate::ports::email_verification::TestBudget
             )
             .await,
-        Err(crate::services::account_service::RegisterError::Busy)
+        Err(crate::services::account_service::RegisterError::Busy(_))
     ));
     release_tx.send(()).unwrap();
     assert!(pending.await.unwrap().unwrap());
@@ -500,13 +502,13 @@ async fn signing_failure_rolls_back_open_rotation_and_outbox(pool: PgPool) {
     );
     assert!(matches!(
         failing.login(request(ClientType::Desktop)).await,
-        Err(SessionError::Signing)
+        Err(SessionError::Signing(_))
     ));
     assert!(is_unrevoked(&pool, first.sid).await);
     assert_eq!(revocation_event_count(&pool).await, 0);
     assert!(matches!(
         failing.refresh(&first.refresh_token).await,
-        Err(SessionError::Signing)
+        Err(SessionError::Signing(_))
     ));
     good.refresh(&first.refresh_token).await.unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.refresh_tokens")
@@ -707,7 +709,7 @@ async fn redis_outage_rejects_session_http_without_consuming_refresh(pool: PgPoo
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(headers["cache-control"], "no-store");
-    assert_eq!(body["type"], "/problems/auth-unavailable");
+    assert_eq!(body["type"], "/problems/refresh-not-committed");
     assert!(is_unrevoked(&pool, tokens.sid).await);
     service.refresh(&tokens.refresh_token).await.unwrap();
 }
@@ -855,6 +857,47 @@ async fn http_contract_headers_gate_and_redaction(pool: PgPool) {
         account_id: Uuid::new_v4(),
     };
     assert!(!format!("{response:?}").contains("secret"));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn profile_write_uses_the_active_session_and_emits_only_changes(pool: PgPool) {
+    let account = create_account(&pool).await;
+    let service = service(&pool);
+    let tokens = service.login(request(ClientType::Desktop)).await.unwrap();
+    let router = test_router(&pool, true);
+    let update = || {
+        Request::builder()
+            .method("PUT")
+            .uri("/api/v1/auth/profile")
+            .header("authorization", format!("Bearer {}", tokens.access_token))
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"display_name":" Ana ","avatar_id":"sun"}"#))
+            .unwrap()
+    };
+
+    for _ in 0..2 {
+        let response = router.clone().oneshot(update()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["display_name"], "Ana");
+        assert_eq!(body["version"], 1);
+    }
+    let events: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT event FROM auth.profile_outbox")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["type"], "user.updated");
+    assert_eq!(events[0]["payload"]["user_id"], account.to_string());
+    assert_eq!(events[0]["payload"]["avatar_id"], "sun");
+
+    service.logout(&tokens.refresh_token).await.unwrap();
+    assert_eq!(
+        router.oneshot(update()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]

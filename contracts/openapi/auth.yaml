@@ -11,6 +11,32 @@
     }
   ],
   "paths": {
+    "/api/v1/auth/profile": {
+      "get": {
+        "operationId": "getAuthProfile",
+        "security": [{ "AccessBearer": [] }],
+        "responses": {
+          "200": { "description": "Perfil actual", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthProfile" } } } },
+          "401": { "description": "Sesión no válida" },
+          "503": { "description": "Auth no disponible" }
+        }
+      },
+      "put": {
+        "operationId": "putAuthProfile",
+        "security": [{ "AccessBearer": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthProfileUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Perfil guardado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthProfile" } } } },
+          "400": { "description": "Perfil no válido" },
+          "401": { "description": "Sesión no válida" },
+          "429": { "description": "Límite de solicitudes alcanzado" },
+          "503": { "description": "Auth no disponible" }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "$ref": "./auth-sessions.yaml#/paths/~1api~1v1~1auth~1login"
     },
@@ -155,6 +181,28 @@
   },
   "components": {
     "schemas": {
+      "AuthProfileUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["display_name"],
+        "properties": {
+          "display_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "avatar_id": { "$ref": "#/components/schemas/AuthAvatar" }
+        }
+      },
+      "AuthProfile": {
+        "type": "object",
+        "required": ["user_id", "display_name", "avatar_id", "version"],
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "display_name": { "type": ["string", "null"] },
+          "avatar_id": { "$ref": "#/components/schemas/AuthAvatar" },
+          "version": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "AuthAvatar": {
+        "enum": [null, "sun", "mountain", "wave", "leaf", "moon", "star"]
+      },
       "Problem": {
         "type": "object",
         "additionalProperties": false,

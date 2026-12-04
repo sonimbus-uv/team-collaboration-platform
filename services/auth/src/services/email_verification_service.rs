@@ -1,4 +1,5 @@
 use crate::{
+    config::service_policy::{EMAIL_LOCALE, REGISTRATION_RECIPIENT_RETRY_SECONDS},
     ports::email_verification::{RecipientBudget, VerificationEmailSender},
     repositories::{
         accounts_repository::Account,
@@ -15,7 +16,7 @@ pub use crate::repositories::registration_attempts_repository::RegistrationError
 pub struct EmailVerificationService {
     repository: RegistrationAttemptsRepository,
     sender: Arc<dyn VerificationEmailSender>,
-    key: RegistrationCodeKey,
+    registration_code_key: RegistrationCodeKey,
 }
 
 impl EmailVerificationService {
@@ -27,7 +28,7 @@ impl EmailVerificationService {
         Ok(Self {
             repository,
             sender,
-            key: RegistrationCodeKey::new(secret)?,
+            registration_code_key: RegistrationCodeKey::new(secret)?,
         })
     }
 
@@ -37,22 +38,25 @@ impl EmailVerificationService {
     ) -> Result<(), VerificationError> {
         match recipient_budget.consume(email).await {
             Ok(true) => Ok(()),
-            Ok(false) => Err(VerificationError::Limited(600)),
-            Err(()) => Err(VerificationError::Unavailable),
+            Ok(false) => Err(VerificationError::Limited(
+                REGISTRATION_RECIPIENT_RETRY_SECONDS,
+            )),
+            Err(error) => Err(VerificationError::Unavailable(error)),
         }
     }
 
-    async fn deliver_attempt(
+    async fn send_verification_email(
         &self,
         attempt: RegistrationAttempt,
         code: &str,
     ) -> (RegistrationAttempt, bool) {
-        // Delivery runs after the repository transaction has completed.
-        let email_sent = self
-            .sender
-            .send(&attempt.email, code, "es-MX")
-            .await
-            .is_ok();
+        let email_sent = match self.sender.send(&attempt.email, code, EMAIL_LOCALE).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(%error, "Registration verification email delivery failed");
+                false
+            }
+        };
         (attempt, email_sent)
     }
 
@@ -65,12 +69,14 @@ impl EmailVerificationService {
         Self::consume_recipient_budget(email, recipient_budget).await?;
         let registration_attempt_id = Uuid::new_v4();
         let code = RegistrationCodeKey::generate();
-        let code_mac = self.key.digest(registration_attempt_id, 0, &code);
+        let code_mac = self
+            .registration_code_key
+            .digest(registration_attempt_id, 0, &code);
         let attempt = self
             .repository
             .create(email, password_hash, registration_attempt_id, &code_mac)
             .await?;
-        Ok(self.deliver_attempt(attempt, &code).await)
+        Ok(self.send_verification_email(attempt, &code).await)
     }
 
     pub async fn confirm(
@@ -79,7 +85,7 @@ impl EmailVerificationService {
         code: &str,
     ) -> Result<Account, VerificationError> {
         self.repository
-            .confirm(registration_attempt_id, code, &self.key)
+            .confirm(registration_attempt_id, code, &self.registration_code_key)
             .await
     }
 
@@ -96,8 +102,12 @@ impl EmailVerificationService {
         let mut code = RegistrationCodeKey::generate();
         let attempt = self
             .repository
-            .reissue(registration_attempt_id, &self.key, &mut code)
+            .reissue(
+                registration_attempt_id,
+                &self.registration_code_key,
+                &mut code,
+            )
             .await?;
-        Ok(self.deliver_attempt(attempt, &code).await)
+        Ok(self.send_verification_email(attempt, &code).await)
     }
 }

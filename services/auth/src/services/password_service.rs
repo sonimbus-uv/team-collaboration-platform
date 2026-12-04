@@ -1,17 +1,24 @@
-use super::password_processor::PasswordProcessor;
+use super::password_processor::{PasswordProcessingError, PasswordProcessor};
 use crate::{
-    dto::passwords::{ChangePassword, RecoveryAccepted, ResetPassword},
+    config::service_policy::{
+        EMAIL_LOCALE, RECOVERY_ADMISSION_DURATION, RECOVERY_EMAIL_CONCURRENCY,
+        RECOVERY_EMAIL_TIMEOUT,
+    },
+    dto::passwords::{ChangePassword, RecoveryAccepted, ResetPassword, RECOVERY_ACCEPTED_MESSAGE},
+    infrastructure::redis_connection::RedisConnectionError,
     ports::email_verification::VerificationEmailSender,
     protection::{auth_rate_limiter::AuthRateLimiter, rate_limit::RateLimitDecision},
     repositories::{
-        passwords_repository,
+        passwords_repository::{self, PasswordsRepository},
         sessions_repository::{PasswordSnapshot, SessionsRepository},
     },
     security::{recovery_code::RecoveryCodeKey, verification_code::VerificationCodeKey},
-    validators::auth_validator::{is_valid_email_format, validate_register_input},
+    validators::auth_validator::{
+        is_valid_email_format, validate_new_password, RegisterInputValidationError,
+        MAX_PASSWORD_CHARACTERS,
+    },
 };
-use sqlx::PgPool;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -19,7 +26,7 @@ use zeroize::Zeroizing;
 #[derive(Debug)]
 pub enum PasswordError {
     Malformed,
-    InvalidPassword,
+    InvalidPassword(RegisterInputValidationError),
     InvalidCurrent,
     InvalidAccess,
     InvalidCode,
@@ -28,24 +35,21 @@ pub enum PasswordError {
     Changed,
     Limited(u64),
     Unavailable,
-    Internal,
-    CommitUncertain,
+    Database(sqlx::Error),
+    CommitUncertain(sqlx::Error),
+    RateLimiter(RedisConnectionError),
+    PasswordProcessing(PasswordProcessingError),
+    DeliveryCapacity(tokio::sync::TryAcquireError),
 }
 
 impl From<sqlx::Error> for PasswordError {
     fn from(error: sqlx::Error) -> Self {
-        match error {
-            sqlx::Error::PoolTimedOut
-            | sqlx::Error::PoolClosed
-            | sqlx::Error::Io(_)
-            | sqlx::Error::Tls(_) => Self::Unavailable,
-            _ => Self::Internal,
-        }
+        Self::Database(error)
     }
 }
 
 pub struct PasswordServiceDependencies {
-    pub pool: PgPool,
+    pub repository: PasswordsRepository,
     pub passwords: PasswordProcessor,
     pub sender: Arc<dyn VerificationEmailSender>,
     pub limiter: Arc<AuthRateLimiter>,
@@ -66,9 +70,9 @@ struct RecoveryEmailJob {
 
 #[derive(Clone)]
 pub struct PasswordService {
-    pool: PgPool,
+    repository: PasswordsRepository,
     passwords: PasswordProcessor,
-    key: RecoveryCodeKey,
+    recovery_code_key: RecoveryCodeKey,
     sender: Arc<dyn VerificationEmailSender>,
     limiter: Arc<AuthRateLimiter>,
     mail_slots: Arc<Semaphore>,
@@ -77,12 +81,12 @@ pub struct PasswordService {
 impl PasswordService {
     pub fn new(dependencies: PasswordServiceDependencies, secret: &[u8]) -> anyhow::Result<Self> {
         Ok(Self {
-            pool: dependencies.pool,
+            repository: dependencies.repository,
             passwords: dependencies.passwords,
-            key: RecoveryCodeKey::new(secret)?,
+            recovery_code_key: RecoveryCodeKey::new(secret)?,
             sender: dependencies.sender,
             limiter: dependencies.limiter,
-            mail_slots: Arc::new(Semaphore::new(32)),
+            mail_slots: Arc::new(Semaphore::new(RECOVERY_EMAIL_CONCURRENCY)),
         })
     }
 
@@ -97,19 +101,19 @@ impl PasswordService {
             new_password,
         } = request;
 
-        if current_password.chars().count() > 128 {
+        if current_password.chars().count() > MAX_PASSWORD_CHARACTERS {
             return Err(PasswordError::Malformed);
         }
 
-        let mut tx = self.pool.begin().await?;
-        Self::validate_change_access(&mut tx, account_id, session_id).await?;
-        tx.rollback().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
+        Self::validate_change_access(&mut transaction, account_id, session_id).await?;
+        transaction.rollback().await?;
 
         match self
             .limiter
             .check_change_account(account_id)
             .await
-            .map_err(|_| PasswordError::Unavailable)?
+            .map_err(PasswordError::RateLimiter)?
         {
             RateLimitDecision::Allowed => {}
             RateLimitDecision::Limited { retry_after_secs } => {
@@ -117,7 +121,9 @@ impl PasswordService {
             }
         }
 
-        let password_snapshot = passwords_repository::password(&self.pool, account_id)
+        let password_snapshot = self
+            .repository
+            .find_password(account_id)
             .await?
             .ok_or(PasswordError::NotAllowed)?;
         if !self
@@ -127,7 +133,7 @@ impl PasswordService {
                 Some(password_snapshot.password_hash.clone()),
             )
             .await
-            .map_err(|_| PasswordError::Unavailable)?
+            .map_err(PasswordError::PasswordProcessing)?
         {
             return Err(PasswordError::InvalidCurrent);
         }
@@ -136,17 +142,18 @@ impl PasswordService {
             .prepare_new_password(new_password, &password_snapshot)
             .await?;
 
-        let mut tx = self.pool.begin().await?;
-        Self::validate_change_access(&mut tx, account_id, session_id).await?;
-        if !SessionsRepository::password_unchanged(&mut tx, &password_snapshot).await? {
+        let mut transaction = self.repository.begin_transaction().await?;
+        Self::validate_change_access(&mut transaction, account_id, session_id).await?;
+        if !SessionsRepository::password_unchanged(&mut transaction, &password_snapshot).await? {
             return Err(PasswordError::Changed);
         }
 
-        passwords_repository::install(&mut tx, &password_snapshot, &password_hash).await?;
+        passwords_repository::install(&mut transaction, &password_snapshot, &password_hash).await?;
 
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| PasswordError::CommitUncertain)
+            .map_err(PasswordError::CommitUncertain)
     }
 
     pub async fn forgot(&self, raw_email: String) -> Result<RecoveryAccepted, PasswordError> {
@@ -159,21 +166,21 @@ impl PasswordService {
             .mail_slots
             .clone()
             .try_acquire_owned()
-            .map_err(|_| PasswordError::Unavailable)?;
+            .map_err(PasswordError::DeliveryCapacity)?;
         let recipient_allowed = matches!(
             self.limiter
                 .check_recipient(&email)
                 .await
-                .map_err(|_| PasswordError::Unavailable)?,
+                .map_err(PasswordError::RateLimiter)?,
             RateLimitDecision::Allowed
         );
         let recovery_attempt_id = Uuid::new_v4();
         let code = VerificationCodeKey::generate();
 
-        let mut tx = self.pool.begin().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
         let recovery_created = self
             .create_recovery_if_allowed(
-                &mut tx,
+                &mut transaction,
                 RecoveryCandidate {
                     email: &email,
                     code: &code,
@@ -184,14 +191,15 @@ impl PasswordService {
             .await?;
 
         let expires_at: String = if recovery_created {
-            passwords_repository::recovery_expiry(&mut tx, recovery_attempt_id).await?
+            passwords_repository::recovery_expiry(&mut transaction, recovery_attempt_id).await?
         } else {
-            passwords_repository::synthetic_recovery_expiry(&mut tx).await?
+            passwords_repository::synthetic_recovery_expiry(&mut transaction).await?
         };
 
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| PasswordError::CommitUncertain)?;
+            .map_err(PasswordError::CommitUncertain)?;
 
         self.schedule_recovery_email(
             RecoveryEmailJob {
@@ -206,69 +214,77 @@ impl PasswordService {
         Ok(RecoveryAccepted {
             recovery_attempt_id,
             expires_at,
-            message:
-                "Si la cuenta permite recuperar la contraseña, recibirás un código por correo.",
+            message: RECOVERY_ACCEPTED_MESSAGE,
         })
     }
 
     pub async fn reset(&self, request: ResetPassword) -> Result<(), PasswordError> {
-        let initial_recovery_attempt =
-            passwords_repository::recovery(&self.pool, request.recovery_attempt_id)
-                .await?
-                .ok_or(PasswordError::InvalidCode)?;
+        let initial_recovery_attempt = self
+            .repository
+            .find_recovery_attempt(request.recovery_attempt_id)
+            .await?
+            .ok_or(PasswordError::InvalidCode)?;
 
-        let password_snapshot =
-            passwords_repository::password(&self.pool, initial_recovery_attempt.account_id)
-                .await?
-                .ok_or(PasswordError::InvalidCode)?;
+        let password_snapshot = self
+            .repository
+            .find_password(initial_recovery_attempt.account_id)
+            .await?
+            .ok_or(PasswordError::InvalidCode)?;
 
-        let mut tx = self.pool.begin().await?;
-        let recovery_attempt =
-            Self::validate_recovery(&mut tx, initial_recovery_attempt.id, &password_snapshot)
-                .await?;
-        if !self.key.verify(
+        let mut transaction = self.repository.begin_transaction().await?;
+        let recovery_attempt = Self::validate_recovery(
+            &mut transaction,
+            initial_recovery_attempt.id,
+            &password_snapshot,
+        )
+        .await?;
+        if !self.recovery_code_key.verify(
             recovery_attempt.id,
             recovery_attempt.account_id,
             recovery_attempt.credential_version,
             &request.code,
             &recovery_attempt.code_mac,
         ) {
-            passwords_repository::record_failed_recovery(&mut tx, recovery_attempt.id).await?;
+            passwords_repository::record_failed_recovery(&mut transaction, recovery_attempt.id)
+                .await?;
 
-            tx.commit()
+            transaction
+                .commit()
                 .await
-                .map_err(|_| PasswordError::CommitUncertain)?;
+                .map_err(PasswordError::CommitUncertain)?;
             return Err(PasswordError::InvalidCode);
         }
-        tx.rollback().await?;
+        transaction.rollback().await?;
 
         let password_hash = self
             .prepare_new_password(request.new_password, &password_snapshot)
             .await?;
 
-        let mut tx = self.pool.begin().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
         let recovery_attempt =
-            Self::validate_recovery(&mut tx, recovery_attempt.id, &password_snapshot).await?;
-        passwords_repository::consume_recovery(&mut tx, recovery_attempt.id).await?;
+            Self::validate_recovery(&mut transaction, recovery_attempt.id, &password_snapshot)
+                .await?;
+        passwords_repository::consume_recovery(&mut transaction, recovery_attempt.id).await?;
 
-        passwords_repository::install(&mut tx, &password_snapshot, &password_hash).await?;
+        passwords_repository::install(&mut transaction, &password_snapshot, &password_hash).await?;
 
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| PasswordError::CommitUncertain)
+            .map_err(PasswordError::CommitUncertain)
     }
 
-    pub async fn cleanup(&self) -> Result<u64, sqlx::Error> {
-        passwords_repository::cleanup(&self.pool).await
+    pub(crate) async fn cleanup_expired_attempts(&self) -> Result<u64, sqlx::Error> {
+        self.repository.cleanup_expired_attempts().await
     }
 
     async fn validate_change_access(
-        tx: &mut passwords_repository::Tx<'_>,
+        transaction: &mut passwords_repository::Tx<'_>,
         account_id: Uuid,
         session_id: Uuid,
     ) -> Result<(), PasswordError> {
-        if SessionsRepository::lock_password_account(tx, account_id).await? != Some(true)
-            || !passwords_repository::session_active(tx, account_id, session_id).await?
+        if SessionsRepository::lock_password_account(transaction, account_id).await? != Some(true)
+            || !passwords_repository::session_active(transaction, account_id, session_id).await?
         {
             return Err(PasswordError::InvalidAccess);
         }
@@ -281,7 +297,7 @@ impl PasswordService {
         new_password: String,
         password_snapshot: &PasswordSnapshot,
     ) -> Result<String, PasswordError> {
-        validate_new(&new_password)?;
+        validate_new_password(&new_password).map_err(PasswordError::InvalidPassword)?;
         if self
             .passwords
             .verify(
@@ -289,7 +305,7 @@ impl PasswordService {
                 Some(password_snapshot.password_hash.clone()),
             )
             .await
-            .map_err(|_| PasswordError::Unavailable)?
+            .map_err(PasswordError::PasswordProcessing)?
         {
             return Err(PasswordError::Unchanged);
         }
@@ -297,24 +313,25 @@ impl PasswordService {
         self.passwords
             .hash(new_password)
             .await
-            .map_err(|_| PasswordError::Unavailable)
+            .map_err(PasswordError::PasswordProcessing)
     }
 
     // Recheck under locks after hashing: another request may have changed the credentials.
     async fn validate_recovery(
-        tx: &mut passwords_repository::Tx<'_>,
+        transaction: &mut passwords_repository::Tx<'_>,
         attempt_id: Uuid,
         password_snapshot: &PasswordSnapshot,
     ) -> Result<passwords_repository::RecoveryRow, PasswordError> {
-        if SessionsRepository::lock_password_account(tx, password_snapshot.account_id).await?
+        if SessionsRepository::lock_password_account(transaction, password_snapshot.account_id)
+            .await?
             != Some(true)
         {
             return Err(PasswordError::InvalidCode);
         }
-        if !SessionsRepository::password_unchanged(tx, password_snapshot).await? {
+        if !SessionsRepository::password_unchanged(transaction, password_snapshot).await? {
             return Err(PasswordError::Changed);
         }
-        let recovery_attempt = passwords_repository::lock_recovery(tx, attempt_id)
+        let recovery_attempt = passwords_repository::lock_recovery(transaction, attempt_id)
             .await?
             .ok_or(PasswordError::InvalidCode)?;
         if !recovery_attempt.usable
@@ -328,7 +345,7 @@ impl PasswordService {
 
     async fn create_recovery_if_allowed(
         &self,
-        tx: &mut passwords_repository::Tx<'_>,
+        transaction: &mut passwords_repository::Tx<'_>,
         candidate: RecoveryCandidate<'_>,
         recipient_allowed: bool,
     ) -> Result<bool, PasswordError> {
@@ -337,25 +354,28 @@ impl PasswordService {
             code,
             attempt_id,
         } = candidate;
-        let Some(account_id) = passwords_repository::lock_account_by_email(tx, email).await? else {
+        let Some(account_id) =
+            passwords_repository::lock_account_by_email(transaction, email).await?
+        else {
             return Ok(false);
         };
 
-        let account_eligible = passwords_repository::recovery_eligible(tx, account_id).await?;
+        let account_eligible =
+            passwords_repository::recovery_eligible(transaction, account_id).await?;
         let cooldown_elapsed =
-            passwords_repository::recovery_cooldown_elapsed(tx, account_id).await?;
+            passwords_repository::recovery_cooldown_elapsed(transaction, account_id).await?;
         if !account_eligible || !recipient_allowed || !cooldown_elapsed {
             return Ok(false);
         }
 
         let credential_version =
-            passwords_repository::lock_credential_version(tx, account_id).await?;
-        passwords_repository::invalidate(tx, account_id).await?;
-        let code_mac = self
-            .key
-            .digest(attempt_id, account_id, credential_version, code);
+            passwords_repository::lock_credential_version(transaction, account_id).await?;
+        passwords_repository::invalidate(transaction, account_id).await?;
+        let code_mac =
+            self.recovery_code_key
+                .digest(attempt_id, account_id, credential_version, code);
         passwords_repository::create_recovery(
-            tx,
+            transaction,
             attempt_id,
             account_id,
             credential_version,
@@ -378,27 +398,31 @@ impl PasswordService {
         let service = self.clone();
         tokio::spawn(async move {
             let _mail_permit = mail_permit;
-            let admission_deadline = tokio::time::Instant::now() + Duration::from_secs(11);
+            let admission_deadline = tokio::time::Instant::now() + RECOVERY_ADMISSION_DURATION;
+
             if should_send {
-                let _ = tokio::time::timeout(Duration::from_secs(10), async {
-                    if passwords_repository::recovery(&service.pool, attempt_id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .is_some_and(|recovery_attempt| recovery_attempt.usable)
-                    {
-                        let _ = service.sender.send_recovery(&email, &code, "es-MX").await;
-                    }
-                })
-                .await;
+                let delivery = service.send_recovery_if_current(attempt_id, &email, &code);
+
+                if let Err(error) = tokio::time::timeout(RECOVERY_EMAIL_TIMEOUT, delivery).await {
+                    tracing::warn!(%error, "Password recovery email delivery timed out");
+                }
             }
+
             tokio::time::sleep_until(admission_deadline).await;
         });
     }
-}
 
-fn validate_new(password: &str) -> Result<(), PasswordError> {
-    validate_register_input("policy@example.invalid".into(), password.into())
-        .map(|_| ())
-        .map_err(|_| PasswordError::InvalidPassword)
+    async fn send_recovery_if_current(&self, attempt_id: Uuid, email: &str, code: &str) {
+        match self.repository.find_recovery_attempt(attempt_id).await {
+            Ok(Some(attempt)) if attempt.usable => {
+                if let Err(error) = self.sender.send_recovery(email, code, EMAIL_LOCALE).await {
+                    tracing::warn!(%error, "Password recovery email delivery failed");
+                }
+            }
+            Ok(_) => {}
+            Err(error) => {
+                crate::db::log_database_error("Read password recovery attempt for email", &error)
+            }
+        }
+    }
 }

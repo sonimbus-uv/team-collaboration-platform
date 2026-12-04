@@ -13,7 +13,10 @@ use axum::{
 fn password_error_response(error: PasswordError) -> Response {
     let (status, kind) = match error {
         PasswordError::Malformed => (StatusCode::BAD_REQUEST, "malformed-request"),
-        PasswordError::InvalidPassword => (StatusCode::BAD_REQUEST, "invalid-password"),
+        PasswordError::InvalidPassword(error) => {
+            tracing::debug!(?error, "Password policy rejected the new password");
+            (StatusCode::BAD_REQUEST, "invalid-password")
+        }
         PasswordError::InvalidCurrent => (StatusCode::BAD_REQUEST, "invalid-current-password"),
         PasswordError::InvalidCode => (StatusCode::BAD_REQUEST, "invalid-recovery-code"),
         PasswordError::InvalidAccess => (StatusCode::UNAUTHORIZED, "invalid-access-token"),
@@ -26,8 +29,19 @@ fn password_error_response(error: PasswordError) -> Response {
             })
         }
         PasswordError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable"),
-        PasswordError::Internal | PasswordError::CommitUncertain => {
-            (StatusCode::INTERNAL_SERVER_ERROR, "internal-error")
+        PasswordError::Database(error) => return super::response::database_error(error),
+        PasswordError::CommitUncertain(error) => return super::response::uncertain_commit(&error),
+        PasswordError::RateLimiter(error) => {
+            tracing::warn!(?error, "Password rate limit unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        PasswordError::PasswordProcessing(error) => {
+            tracing::warn!(?error, "Password processing unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        PasswordError::DeliveryCapacity(error) => {
+            tracing::debug!(%error, "Recovery delivery capacity unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
         }
     };
     super::response::problem(status, kind)

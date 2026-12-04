@@ -39,6 +39,11 @@ configuración de producción. Resend requiere `RESEND_API_KEY`. Ambos transport
 implementan el puerto de correo y seleccionan contenido distinto para registro y
 recuperación. `EMAIL_VERIFICATION_URL` ya no participa en el registro con códigos.
 
+`AUTH_AMQP_URL` habilita el publicador de eventos. Los tiempos opcionales se
+configuran en milisegundos con `AUTH_AMQP_OPERATION_TIMEOUT_MS` (3000 por
+defecto, entre 1 y 5000), `AUTH_AMQP_RECONNECT_DELAY_MS` (2000) y
+`AUTH_AMQP_IDLE_POLL_INTERVAL_MS` (250). Los dos intervalos deben ser positivos.
+
 ## Habilitación de funciones
 
 | Variable | Predeterminado | Efecto |
@@ -101,7 +106,7 @@ con 300 ms por defecto. No existe fallback HTTP.
 
 El material debe ser regular y sin symlinks. En Unix las claves privadas y el
 archivo de credenciales pertenecen al usuario de Auth y usan permisos de
-propietario. Consultar [montajes y certificados](container-design.md).
+propietario. Consultar [montajes y certificados](operations.md#certificados-y-montajes).
 
 El [ejemplo de credenciales](../internal-credentials.example.json) contiene
 marcadores inválidos deliberadamente. La distribución y rotación se describen en

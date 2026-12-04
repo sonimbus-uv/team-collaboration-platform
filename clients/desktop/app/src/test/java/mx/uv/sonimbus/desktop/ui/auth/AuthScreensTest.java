@@ -66,7 +66,9 @@ import org.testfx.util.WaitForAsyncUtils;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @ExtendWith(ApplicationExtension.class)
 class AuthScreensTest {
@@ -95,7 +97,8 @@ class AuthScreensTest {
         ControllerFactory controllers = new ControllerFactory();
         viewManager =
                 new ViewManager(stage, controllers, new ThemeManager(), sessions::isAuthenticated);
-        when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
+        when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
+        when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
         controllers
                 .register(CoreApi.class, core)
                 .register(RealtimeClient.class, mock(RealtimeClient.class))
@@ -484,7 +487,7 @@ class AuthScreensTest {
         when(authApi.login(EMAIL, PASSWORD)).thenReturn(tokenResponse());
         sessions.login(new mx.uv.sonimbus.desktop.domain.session.LoginCredentials(EMAIL, PASSWORD));
         Profile updated = new Profile("test", "Ana López", null, null);
-        when(core.saveDisplayName("Ana López")).thenReturn(updated);
+        when(core.saveAuthProfile("Ana López", null)).thenReturn(updated);
         open(robot, View.MAIN, null);
         robot.interact(() -> robot.lookup("#profileButton").queryButton().fire());
         WaitForAsyncUtils.waitForFxEvents();
@@ -507,13 +510,56 @@ class AuthScreensTest {
             robot.lookup("#saveProfileButton").queryButton().fire();
         });
         WaitForAsyncUtils.waitForFxEvents();
-        verify(core, never()).saveDisplayName("");
-        verify(core).saveDisplayName("Ana López");
+        verify(core, never()).saveAuthProfile("", null);
+        verify(core).saveAuthProfile("Ana López", null);
         assertFalse(node(robot, "#nameField").isVisible());
         assertTrue(node(robot, "#profileSavedBox").isVisible());
         assertEquals("Ana López", label(robot, "#displayNameLabel").getText());
         assertEquals(EMAIL, label(robot, "#emailLabel").getText());
         assertEquals("AL", label(robot, "#profileInitialsLabel").getText());
+        Node savedNotice = node(robot, "#profileSavedBox");
+        WaitForAsyncUtils.waitFor(6, TimeUnit.SECONDS, () -> !savedNotice.isVisible());
+        assertFalse(savedNotice.isManaged());
+    }
+
+    @Test
+    void profileCanVerifyAContactEmailUsingASeparateCode(FxRobot robot) throws Exception {
+        signInForLink();
+        String address = "contacto@example.test";
+        when(core.requestContactCode(address)).thenReturn(Optional.of(ATTEMPT_ID));
+        open(robot, View.PROFILE, null);
+        assertTrue(node(robot, "#contactEmailButton").isVisible());
+        robot.interact(() -> robot.lookup("#contactEmailButton").queryButton().fire());
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            field(robot, "#inputField").setText(address);
+            robot.lookup("#submitButton").queryButton().fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            field(robot, "#inputField").setText("12345678");
+            robot.lookup("#submitButton").queryButton().fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).verifyContactCode(ATTEMPT_ID, "12345678");
+        assertEquals(address, label(robot, "#emailLabel").getText());
+        assertFalse(node(robot, "#contactEmailButton").isVisible());
+        assertFalse(node(robot, "#contactEmailButton").isManaged());
+        assertFalse(node(robot, "#resendContactButton").isVisible());
+    }
+
+    @Test
+    void profileLoadsAnAlreadyVerifiedContactWithoutShowingVerificationActions(FxRobot robot)
+            throws Exception {
+        signInForLink();
+        String verifiedEmail = "verificado@example.test";
+        when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(verifiedEmail, true, null));
+
+        open(robot, View.PROFILE, null);
+
+        assertEquals(verifiedEmail, label(robot, "#emailLabel").getText());
+        assertFalse(node(robot, "#contactEmailButton").isVisible());
+        assertFalse(node(robot, "#resendContactButton").isVisible());
     }
 
     @Test

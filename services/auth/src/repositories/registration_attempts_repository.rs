@@ -12,7 +12,7 @@ pub enum RegistrationError {
     Limited(u64),
     AlreadyRegistered,
     Database(sqlx::Error),
-    Unavailable,
+    Unavailable(anyhow::Error),
 }
 
 impl std::fmt::Debug for RegistrationError {
@@ -22,7 +22,7 @@ impl std::fmt::Debug for RegistrationError {
             Self::Limited(_) => "Limited",
             Self::AlreadyRegistered => "AlreadyRegistered",
             Self::Database(_) => "Database([REDACTED])",
-            Self::Unavailable => "Unavailable",
+            Self::Unavailable(_) => "Unavailable",
         })
     }
 }

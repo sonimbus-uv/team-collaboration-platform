@@ -1,3 +1,6 @@
+pub(crate) const MAX_PASSWORD_CHARACTERS: usize = 128;
+const MIN_PASSWORD_CHARACTERS: usize = 8;
+
 #[derive(PartialEq, Eq)]
 pub struct ValidRegisterInput {
     pub email: String,
@@ -22,24 +25,30 @@ pub fn validate_register_input(
         return Err(RegisterInputValidationError::InvalidEmailFormat);
     }
 
-    let password_length = password.chars().count();
-
-    if password_length < 8 {
-        return Err(RegisterInputValidationError::PasswordTooShort);
-    }
-
-    if password_length > 128 {
-        return Err(RegisterInputValidationError::PasswordTooLong);
-    }
-
-    if !is_valid_password_format(&password) {
-        return Err(RegisterInputValidationError::InvalidPasswordFormat);
-    }
+    validate_new_password(&password)?;
 
     Ok(ValidRegisterInput {
         email: normalized_email,
         password,
     })
+}
+
+pub(crate) fn validate_new_password(password: &str) -> Result<(), RegisterInputValidationError> {
+    let password_length = password.chars().count();
+
+    if password_length < MIN_PASSWORD_CHARACTERS {
+        return Err(RegisterInputValidationError::PasswordTooShort);
+    }
+
+    if password_length > MAX_PASSWORD_CHARACTERS {
+        return Err(RegisterInputValidationError::PasswordTooLong);
+    }
+
+    if !is_valid_password_format(password) {
+        return Err(RegisterInputValidationError::InvalidPasswordFormat);
+    }
+
+    Ok(())
 }
 
 pub fn is_valid_email_format(email: &str) -> bool {

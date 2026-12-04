@@ -4,6 +4,73 @@ La configuración requerida y sus valores de referencia se encuentran en
 [configuración](configuration.md). Los contratos contienen las garantías HTTP;
 esta guía concentra los procedimientos de operación y diagnóstico.
 
+## Redes y entradas HTTPS
+
+El overlay [Compose de Auth](../../../infrastructure/compose.auth.yaml) se usa
+con `compose.yaml` y `compose.auth-tls.yaml`. PostgreSQL, Redis y Mailpit se
+alcanzan en la red `backend`. Auth ejecuta las migraciones de PostgreSQL antes
+de abrir sus listeners. El contenedor se ejecuta como UID/GID `10001`.
+
+| Entrada de Nginx | Uso | Destino |
+|---|---|---|
+| HTTPS público, `8443` en la VM | Clientes y callback de Google | Listener público `auth-upstream:3001` |
+| `https://auth-gateway:8444` | Comprobación privada de sesiones de consumidores autorizados | Listener privado `auth-upstream:3443` |
+| `https://auth-gateway:8445/.well-known/jwks.json` | Claves públicas para Core | Listener público `auth-upstream:3001` |
+
+Los puertos internos `8444` y `8445` quedan en `auth_consumers`. Los listeners de
+Auth admiten a Nginx en la red `auth_gateway`. Nginx verifica el certificado y el
+nombre `auth-upstream` en ambos listeners, y los consumidores verifican
+`auth-gateway` con la CA privada. La comprobación de sesiones también requiere
+la [credencial del consumidor](#credenciales-de-servicio).
+
+### Certificados y montajes
+
+| Ruta bajo `AUTH_PKI_DIR` | Uso |
+|---|---|
+| `auth/auth.crt`, `auth/auth.key` | TLS de Auth para ambos listeners. Clave `0400`, UID/GID `10001`. |
+| `nginx/nginx.crt`, `nginx/nginx.key` | TLS de las entradas internas de Nginx. Clave `0400`, propietario root. |
+| `nginx/ca.crt` | CA pública para verificar Auth. |
+| `public/ca.crt` | CA pública para que los consumidores verifiquen Nginx. |
+
+Compose monta estos archivos en solo lectura. Guarda la clave de la CA fuera de
+los montajes y conserva la cadena intermedia en el PEM de servidor cuando aplique.
+El gateway público tiene [su propio certificado](development.md#https-del-gateway-y-callback-google).
+
+Para comprobar o generar el material de desarrollo, ejecuta `sudo bash scripts/auth/dev/prepare-auth-pki.sh "$AUTH_PKI_DIR"`
+desde `/vagrant`. Respalda las parejas actuales antes de usar `--renew`. Tras
+reemplazar certificados, valida la configuración con `nginx -t` antes de recargar
+Nginx y recrea Auth para que lea sus certificados. Si cambia la CA, distribuye
+primero un bundle de transición y comprueba todos los consumidores antes de
+retirar la CA anterior.
+
+## Actualización y recuperación
+
+Usa el digest que publica el [workflow de Auth](../../../.github/workflows/auth.yml)
+para identificar la imagen. Los pushes autorizados publican `sha-<commit>` en
+GHCR. El [arranque en Vagrant](development.md#arranque-de-auth-y-nginx) configura
+`AUTH_IMAGE` y los montajes que se deben conservar al actualizar.
+
+1. Registra el digest anterior. Respalda PostgreSQL con `pg_dump -Fc` y prueba
+   `pg_restore` en una base separada. Conserva también el material JWT, TLS y el
+   entorno protegido necesario para arrancar la versión anterior.
+2. Comprueba el historial SQLx del respaldo con el `search_path` de
+   `auth_service`. Git fija LF para SQL mediante `.gitattributes`. Ante una
+   discrepancia de checksum, verifica el historial y los bytes aplicados antes
+   de reconciliar una copia de la base.
+3. Ensaya la migración con el rol de la aplicación sobre la copia. Para una base
+   previa a `0014`, verifica que `auth_service` es propietario de
+   `auth.session_revocation_outbox` y dispone de `REFERENCES` y `TRIGGER` sobre
+   `auth.accounts`. Son los permisos que se necesitaron en el ensayo del MVP.
+4. Selecciona el digest nuevo, inicia el servicio y comprueba por HTTPS
+   `/health`, `/health/db` y `/health/redis`. Ejecuta las
+   [colecciones de aceptación](development.md#ejecutar-las-colecciones-con-newman).
+
+Volver al digest anterior cambia el binario. El esquema se queda en la versión
+aplicada. Verifica compatibilidad antes de arrancar el binario anterior. Si hay
+incompatibilidad, usa una imagen correctiva compatible o restaura el respaldo
+según el alcance del incidente. El [ensayo del MVP](acceptance-mvp-2026-12-03.md#actualización-y-restauración)
+registra la restauración lógica en Vagrant.
+
 ## Claves JWT y JWKS
 
 El JWKS es una instantánea pública validada al arrancar, ordenada por `kid`.
@@ -70,6 +137,44 @@ La revocación anticipada retira el hash o deshabilita la identidad y requiere
 reinicio coordinado. Una réplica con una instantánea anterior conserva su política
 hasta reinicio o caducidad. El procedimiento exige un reloj UTC sincronizado.
 
+## Publicación de eventos y transición de perfiles
+
+Para la integración del MVP, añadir `infrastructure/compose.auth-events.yaml`
+a los tres archivos Compose de Auth y activar los perfiles `broker`, `messaging`
+y `core`. Configurar `AUTH_INTERNAL_ENABLED=true` en Auth. Proporcionar
+`AUTH_AMQP_URL` y `CORE_AMQP_URL` con las credenciales de cada servicio en el
+vhost `/`. Montar la credencial `sessions:check` de Core con la variable del host
+`CORE_SESSION_CHECK_TOKEN_FILE`. Nginx conserva los endpoints de comprobación
+en su entrada privada HTTPS.
+
+Con los valores del entorno exportados y `CORE_JWT_ISSUER` igual al emisor de
+Auth, ejecuta desde `/vagrant/infrastructure`:
+
+```bash
+docker compose --env-file .env -f compose.yaml -f compose.auth-tls.yaml \
+  -f compose.auth.yaml -f compose.auth-events.yaml \
+  --profile broker --profile messaging --profile core up -d --wait auth nginx core mailpit
+```
+
+Auth publica mensajes persistentes y marca los registros de `session_revocation_outbox`
+y `profile_outbox` después de recibir confirmación del broker. Una interrupción
+puede repetir un mensaje con el mismo `event_id`. Vigilar el número y la antigüedad
+de las filas con `published_at IS NULL` y las colas de descarte de Core.
+
+Core mantiene comprobaciones positivas de hasta cinco segundos y verifica los
+WebSocket activos cada tres segundos cuando la autoridad está configurada. Si
+vence la última comprobación y Auth no está disponible, HTTP devuelve 503 y
+Core cierra el WebSocket. La consulta autoritativa sigue funcionando sin eventos
+de RabbitMQ y después de un reinicio de Core.
+
+Para transferir los perfiles provisionales, activar primero el modo administrado
+por Auth en Core para detener escrituras de clientes anteriores. Preparar dos
+servicios de conexión libpq de acceso restringido y ejecutar
+`scripts/auth/import-core-profiles.sh` con `CORE_PROFILE_SOURCE` y
+`AUTH_PROFILE_DESTINATION`. La importación conserva solo cuentas que existen en
+Auth. Los perfiles que ya estén en Auth tienen prioridad. Cada alta importada
+registra `user.updated` para la proyección en Core.
+
 ## API interna
 
 Auth habilita el listener HTTPS privado de forma explícita. Comprueba el CIDR
@@ -80,7 +185,7 @@ conserva sus cuotas; el presupuesto previo por IP es compartido por el proxy.
 El consumidor verifica CA y nombre de Nginx interno. Nginx verifica CA y
 nombre de Auth. El gateway público carece de rutas privadas. Coordinar el
 cambio de URL y confianza con cualquier consumidor de HTTPS directo.
-Véase el [diseño de redes y TLS](container-design.md).
+Véase [redes y entradas HTTPS](#redes-y-entradas-https).
 
 HTTP/1.1 admite una solicitud por conexión, hasta 32 cabeceras y un buffer de
 16 KiB. Existen semáforos locales separados para conexiones y solicitudes. Las

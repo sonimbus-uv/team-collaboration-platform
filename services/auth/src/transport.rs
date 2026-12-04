@@ -11,7 +11,6 @@ use ipnet::IpNet;
 use tokio::{net::TcpListener, sync::watch, task::JoinSet, time::timeout};
 use tokio_rustls::{
     rustls::{
-        self,
         pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
         ServerConfig,
     },
@@ -115,13 +114,10 @@ pub fn load_tls(cert: &Path, key: &Path) -> anyhow::Result<TlsAcceptor> {
         .map_err(|_| anyhow::anyhow!("Invalid TLS private key"))?
         .ok_or_else(|| anyhow::anyhow!("Missing TLS private key"))?;
     ensure!(keys.next().is_none(), "Ambiguous TLS private keys");
-    let mut config =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|_| anyhow::anyhow!("Invalid TLS versions"))?
-            .with_no_client_auth()
-            .with_single_cert(certificates, private_key)
-            .map_err(|_| anyhow::anyhow!("Invalid or mismatched TLS key and certificate"))?;
+    let mut config = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certificates, private_key)
+        .map_err(|_| anyhow::anyhow!("Invalid or mismatched TLS key and certificate"))?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(TlsAcceptor::from(Arc::new(config)))
 }

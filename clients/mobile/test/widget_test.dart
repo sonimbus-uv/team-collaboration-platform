@@ -10,6 +10,14 @@ class _Repository extends Fake implements AuthRepository {
   final response = Completer<AuthSession>();
   int calls = 0;
   int logoutCalls = 0;
+  AuthSession? restored;
+
+  @override
+  Future<AuthSession?> restoreSession() async => restored;
+
+  @override
+  Future<AuthProfile> profile() async => (displayName: 'Ana', avatarId: 'sun');
+
   @override
   Future<void> logout() async {
     logoutCalls++;
@@ -25,6 +33,21 @@ class _Repository extends Fake implements AuthRepository {
 }
 
 void main() {
+  testWidgets('opens the main screen when a saved session is restored', (tester) async {
+    final repository = _Repository()..restored = AuthSession(
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      accessExpiresIn: const Duration(minutes: 1),
+      sessionExpiresAt: DateTime.utc(2030),
+      sessionId: 'session',
+      accountId: 'account',
+    );
+    await tester.pumpWidget(SonimbusApp(authRepository: repository));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ElevatedButton, 'Iniciar sesión'), findsNothing);
+    expect(repository.calls, 0);
+  });
+
   testWidgets('confirmed logout removes protected routes', (tester) async {
     final repository = _Repository();
     await tester.pumpWidget(SonimbusApp(authRepository: repository));
@@ -58,6 +81,7 @@ void main() {
     testWidgets('Login handles accepted=$accepted', (tester) async {
       final repository = _Repository();
       await tester.pumpWidget(SonimbusApp(authRepository: repository));
+      await tester.pumpAndSettle();
       final button = find.widgetWithText(ElevatedButton, 'Iniciar sesión');
       await tester.ensureVisible(button);
       await tester.tap(button);

@@ -15,8 +15,9 @@ class AuthRepository {
        _storage = storage,
        _now = clock ?? DateTime.now;
 
-  static const _key = 'sonimbus.auth.refresh.v1';
+  static const _legacyKey = 'sonimbus.auth.refresh.v1';
   final AuthApiClient _api;
+  late final _key = _api.sessionStorageKey;
   final GoogleSignInFlow _google;
   final FlutterSecureStorage _storage;
   final DateTime Function() _now;
@@ -53,8 +54,21 @@ class AuthRepository {
             statusCode: 401,
             problem: '/problems/invalid-access-token',
           );
-        return action(session.accessToken);
+        try {
+          return await action(session.accessToken);
+        } on LoginException catch (error) {
+          if (error.statusCode == 401 &&
+              error.problem == '/problems/invalid-access-token') {
+            await _clearSession();
+          }
+          rethrow;
+        }
       });
+
+  Future<AuthProfile> profile() => _withSession(_api.profile);
+
+  Future<AuthProfile> updateProfile(String name, String? avatar) =>
+      _withSession((token) => _api.updateProfile(token, name, avatar));
 
   Future<ContactEmail> contactEmail() => _withSession(_api.contactEmail);
   Future<String?> requestContactCode(String email) =>
@@ -129,7 +143,11 @@ class AuthRepository {
       return null;
     }
     final token = await _storage.read(key: _key);
-    if (token == null) return null;
+    if (token == null) {
+      // Older entries did not record which Auth server issued them.
+      await _storage.delete(key: _legacyKey);
+      return null;
+    }
     // Consume before sending: after a crash or timeout rotation may have committed.
     await _storage.delete(key: _key);
     try {
@@ -137,7 +155,9 @@ class AuthRepository {
       return await _save(session, now);
     } on LoginException catch (error) {
       if (error.statusCode == 401) return null;
-      if (error.statusCode == 429 || error.statusCode == 503) {
+      if (error.statusCode == 429 ||
+          (error.statusCode == 503 &&
+              error.problem == '/problems/refresh-not-committed')) {
         await _storage.write(key: _key, value: token);
       }
       rethrow;

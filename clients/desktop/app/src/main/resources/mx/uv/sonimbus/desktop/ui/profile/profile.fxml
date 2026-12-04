@@ -2,6 +2,7 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.ScrollPane?>
@@ -85,10 +86,18 @@
                                 <Label fx:id="emailLabel" styleClass="section-subtitle"
                                     wrapText="true" minWidth="0" minHeight="-Infinity"/>
                             </VBox>
+                            <Button fx:id="contactEmailButton" text="Verificar correo de contacto"
+                                styleClass="button-secondary, button-compact" visible="false" managed="false"
+                                onAction="#onContactEmail"/>
+                            <Button fx:id="resendContactButton" text="Reenviar código"
+                                styleClass="button-secondary, button-compact" visible="false" managed="false"
+                                onAction="#onResendContact"/>
                         </VBox>
                     </HBox>
                     <Button fx:id="editProfileButton" text="Editar" styleClass="button-primary, button-compact"
                         onAction="#onEditProfile"/>
+                    <ComboBox fx:id="avatarChoice" accessibleText="Avatar de perfil"
+                        visible="false" managed="false"/>
                     <FlowPane fx:id="profileEditActions" hgap="10" vgap="8" visible="false" managed="false">
                         <Button fx:id="saveProfileButton" text="Guardar perfil"
                             styleClass="button-primary, button-compact" onAction="#onSaveProfile"/>

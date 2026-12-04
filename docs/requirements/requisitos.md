@@ -13,12 +13,13 @@ Requisitos funcionales, no funcionales y restricciones de la especificación AR0
 | RF-AUTH-03 | CU-06 | El sistema permitirá cerrar sesión desde el cliente utilizado. | Alta | Al cerrar sesión, el token de renovación queda invalidado y no puede usarse nuevamente. |
 | RF-AUTH-04 | CU-05 | El sistema permitirá recuperar una contraseña local mediante un código de un solo uso enviado al contacto verificado. | Media | Se exige contraseña local existente; el código caduca, no se reutiliza y permite reemplazarla. Verificar contacto no habilita recuperación para una cuenta exclusivamente Google. |
 | RF-AUTH-05 | CU-07 | El sistema permitirá que el usuario gestione los datos básicos de su perfil. | Media | El usuario puede actualizar nombre visible, foto (de un paquete predefinido) y contraseña, y los cambios se reflejan en sus grupos. |
-| RF-AUTH-06 | CU-04, CU-07 | El sistema permitirá autenticación Google mediante OpenID Connect y vinculación explícita desde una cuenta autenticada. | Media | Se valida la identidad por emisor y subject, sin código de correo obligatorio ni vinculación automática por coincidencia de dirección. Conectar Google admite correos distintos, exige autenticación reciente de diez minutos y no fusiona cuentas. Diseño aprobado v1.0; implementación pendiente. |
+| RF-AUTH-06 | CU-04, CU-07 | El sistema permitirá autenticación Google mediante OpenID Connect y vinculación explícita desde una cuenta autenticada. | Media | Se valida la identidad por emisor y subject, sin código de correo obligatorio ni vinculación automática por coincidencia de dirección. Conectar Google admite correos distintos, exige autenticación reciente de diez minutos y no fusiona cuentas. |
 | RF-AUTH-07 | CU-01, CU-02 | El sistema comprobará el correo en la confirmación de registro y permitirá verificar opcionalmente un correo de contacto a usuarios autenticados. | Media | Los contextos comparten mecanismo de códigos con propósitos distintos y una misma exclusividad de contacto verificado. Una dirección pendiente no reserva el correo. La verificación no es obligatoria para iniciar sesión con Google. |
 
 El [contrato Google y contacto v1.0](../../contracts/auth/public-api.md#google-y-correo-de-contacto)
-precisa RF-AUTH-06/07 y la exclusividad de RF-AUTH-01. Es diseño aprobado, pendiente
-de migraciones e implementación; sustituye la vinculación automática por correo.
+precisa RF-AUTH-06/07 y la exclusividad de RF-AUTH-01. El inicio de sesión con
+Google y la verificación de contacto están implementados. El estado de su
+validación para el MVP figura en el [registro de aceptación en Vagrant](../../services/auth/docs/acceptance-mvp-2026-12-03.md).
 
 ### Grupos y permisos — Core
 

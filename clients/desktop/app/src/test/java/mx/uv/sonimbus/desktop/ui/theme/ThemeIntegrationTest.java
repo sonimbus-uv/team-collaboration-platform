@@ -23,6 +23,8 @@ import javafx.scene.control.Labeled;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.Clipboard;
@@ -101,7 +103,8 @@ class ThemeIntegrationTest {
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, themes);
         SessionService session = new SessionService(new HttpAuthenticationGateway(authApi));
-        when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
+        when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
+        when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
         controllers
                 .register(CoreApi.class, core)
                 .register(RealtimeClient.class, realtime)
@@ -469,8 +472,8 @@ class ThemeIntegrationTest {
 
     @Test
     void firstDisplayNameUsesTheSharedFormAndSavesTheName(FxRobot robot) throws ApiException {
-        when(core.myProfile()).thenReturn(Optional.empty());
-        when(core.saveDisplayName("Ana López"))
+        when(core.myAuthProfile()).thenReturn(Optional.empty());
+        when(core.saveAuthProfile("Ana López", null))
                 .thenReturn(new Profile("test", "Ana López", null, null));
         robot.interact(() -> views.show(View.MAIN));
         WaitForAsyncUtils.waitForFxEvents();
@@ -480,8 +483,8 @@ class ThemeIntegrationTest {
             submitTextForm("Tu nombre visible", " Ana López ");
         });
         WaitForAsyncUtils.waitForFxEvents();
-        verify(core, never()).saveDisplayName("");
-        verify(core).saveDisplayName("Ana López");
+        verify(core, never()).saveAuthProfile("", null);
+        verify(core).saveAuthProfile("Ana López", null);
         robot.interact(() -> {
             Label initials = (Label) stage.getScene().lookup("#profileInitialsLabel");
             assertEquals("AL", initials.getText());
@@ -554,6 +557,9 @@ class ThemeIntegrationTest {
         robot.interact(() -> {
             themes.setTheme(Theme.DARK);
             views.show(View.GROUP_SETTINGS);
+            TabPane tabs = (TabPane) stage.getScene().lookup("#settingsTabs");
+            assertEquals(List.of("General", "Invitaciones", "Miembros y roles", "Moderación"),
+                    tabs.getTabs().stream().map(Tab::getText).toList());
         });
 
         for (boolean wide : new boolean[] {false, true}) {

@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod passwords;
+pub mod profile;
 mod response;
 pub mod sessions;
 

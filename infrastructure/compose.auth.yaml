@@ -101,7 +101,8 @@ services:
           create_host_path: false
     networks:
       backend: {}
-      auth_consumers: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.3
 
 networks:
   auth_consumers:

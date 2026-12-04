@@ -19,6 +19,14 @@ pub enum RedisConnectionError {
     UnexpectedResponse,
 }
 
+impl std::fmt::Display for RedisConnectionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Redis {self:?}")
+    }
+}
+
+impl std::error::Error for RedisConnectionError {}
+
 impl RedisConnection {
     pub async fn script(
         &self,

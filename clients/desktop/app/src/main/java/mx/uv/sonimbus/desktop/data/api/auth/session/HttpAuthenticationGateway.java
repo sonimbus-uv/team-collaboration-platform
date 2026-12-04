@@ -77,7 +77,8 @@ public final class HttpAuthenticationGateway implements AuthenticationGateway {
                     case NETWORK -> AuthenticationError.NETWORK;
                     case TIMEOUT -> AuthenticationError.TIMEOUT;
                     case UNAVAILABLE ->
-                            refreshing && failure.status() != 503
+                            refreshing && (failure.status() != 503 || failure.problemType()
+                                    .filter("/problems/refresh-not-committed"::equals).isEmpty())
                                     ? AuthenticationError.NETWORK
                                     : AuthenticationError.UNAVAILABLE;
                     default -> AuthenticationError.UNEXPECTED;

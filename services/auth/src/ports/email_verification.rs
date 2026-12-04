@@ -57,7 +57,7 @@ pub trait VerificationEmailSender: Send + Sync {
 #[async_trait::async_trait]
 pub trait RecipientBudget: Send + Sync {
     /// Returns true when allowed, false when exhausted, and an error when unavailable.
-    async fn consume(&self, recipient_email: &str) -> Result<bool, ()>;
+    async fn consume(&self, recipient_email: &str) -> anyhow::Result<bool>;
 }
 
 #[cfg(test)]
@@ -66,7 +66,7 @@ pub struct TestBudget;
 #[cfg(test)]
 #[async_trait::async_trait]
 impl RecipientBudget for TestBudget {
-    async fn consume(&self, _: &str) -> Result<bool, ()> {
+    async fn consume(&self, _: &str) -> anyhow::Result<bool> {
         Ok(true)
     }
 }

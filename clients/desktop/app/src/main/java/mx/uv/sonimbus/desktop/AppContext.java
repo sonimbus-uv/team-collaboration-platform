@@ -1,6 +1,8 @@
 package mx.uv.sonimbus.desktop;
 
 import java.nio.file.Path;
+import java.time.Clock;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.stage.Stage;
 
@@ -13,8 +15,10 @@ import mx.uv.sonimbus.desktop.data.api.auth.session.HttpAuthenticationGateway;
 import mx.uv.sonimbus.desktop.data.browser.google.DesktopGoogleBrowser;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.local.SqliteOutboxStore;
+import mx.uv.sonimbus.desktop.data.logging.AuthLog;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.data.session.Session;
+import mx.uv.sonimbus.desktop.data.session.WindowsRefreshTokenStore;
 import mx.uv.sonimbus.desktop.domain.google.GoogleService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.password.PasswordService;
@@ -39,7 +43,9 @@ final class AppContext implements AutoCloseable {
 
     AppContext(Stage stage, ApiConfig config, boolean demo) {
         AuthApi authApi = new AuthApi(config);
-        sessions = new SessionService(new HttpAuthenticationGateway(authApi));
+        sessions = new SessionService(new HttpAuthenticationGateway(authApi), Clock.systemUTC(),
+                WindowsRefreshTokenStore.forServer(
+                        Path.of(System.getProperty("user.home"), ".sonimbus"), config.authBaseUrl()));
         google =
                 new GoogleService(
                         new HttpGoogleGateway(authApi), new DesktopGoogleBrowser(), sessions);
@@ -79,6 +85,13 @@ final class AppContext implements AutoCloseable {
 
     ViewManager viewManager() {
         return viewManager;
+    }
+
+    void restoreSession(Consumer<Boolean> ready) {
+        backgroundTasks.run(sessions::restore, ready, failure -> {
+            AuthLog.unexpectedFailure("session-restore", failure);
+            ready.accept(false);
+        });
     }
 
     @Override

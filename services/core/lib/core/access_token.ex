@@ -13,8 +13,8 @@ defmodule Core.AccessToken do
     para un `iat` futuro.
   - Campos duplicados en el encabezado o en los claims invalidan el token.
 
-  La comprobación de la sesión (`sid`) en Auth no se hace todavía: es la
-  desviación temporal D-30 (`docs/database/core-decisions-draft.md`).
+  Core.Sessions comprueba la vigencia de la sesión cuando la autoridad de Auth
+  está configurada.
 
   Nunca registra el token ni sus partes.
   """

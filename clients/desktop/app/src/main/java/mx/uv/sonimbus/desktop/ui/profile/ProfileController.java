@@ -1,8 +1,10 @@
 package mx.uv.sonimbus.desktop.ui.profile;
 
+import javafx.animation.PauseTransition;
 import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
@@ -14,7 +16,9 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
+import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.logging.AuthLog;
@@ -22,6 +26,7 @@ import mx.uv.sonimbus.desktop.domain.password.ChangePasswordRequest;
 import mx.uv.sonimbus.desktop.domain.password.PasswordError;
 import mx.uv.sonimbus.desktop.domain.password.PasswordException;
 import mx.uv.sonimbus.desktop.domain.password.PasswordService;
+import mx.uv.sonimbus.desktop.domain.registration.RegistrationValidator;
 import mx.uv.sonimbus.desktop.domain.session.AuthenticationException;
 import mx.uv.sonimbus.desktop.domain.session.SessionService;
 import mx.uv.sonimbus.desktop.ui.auth.common.AuthMessages;
@@ -33,16 +38,22 @@ import mx.uv.sonimbus.desktop.ui.common.BusyButton;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
 import mx.uv.sonimbus.desktop.ui.common.Initials;
 import mx.uv.sonimbus.desktop.ui.common.PasswordVisibility;
+import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 
+import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 public class ProfileController implements Parameterized<ProfileParams> {
 
     private static final int DISPLAY_NAME_MAX = 100;
     private static final double TWO_COLUMN_WIDTH = 780;
+    private static final Duration PROFILE_SAVED_DISPLAY_TIME = Duration.seconds(4);
 
     private final CoreApi core;
     private final SessionService sessions;
@@ -50,10 +61,41 @@ public class ProfileController implements Parameterized<ProfileParams> {
     private boolean changingPassword;
     private final BackgroundTasks backgroundTasks;
     private final ViewManager viewManager;
+    private final PauseTransition profileSavedTimeout = new PauseTransition(PROFILE_SAVED_DISPLAY_TIME);
     private boolean loggingOut;
     private boolean active = true;
     private boolean savingProfile;
+    private UUID contactAttempt;
+    private String pendingContactAddress;
+    private boolean contactBusy;
     private String displayName = "";
+    private Avatar avatar = Avatar.NONE;
+
+    private enum Avatar {
+        NONE(null, "Sin avatar", ""), SUN("sun", "Sol", "☀"), MOUNTAIN("mountain", "Montaña", "⛰"),
+        WAVE("wave", "Ola", "🌊"), LEAF("leaf", "Hoja", "🍃"), MOON("moon", "Luna", "☾"),
+        STAR("star", "Estrella", "★");
+
+        private final String id;
+        private final String label;
+        private final String symbol;
+
+        Avatar(String id, String label, String symbol) {
+            this.id = id;
+            this.label = label;
+            this.symbol = symbol;
+        }
+
+        static Avatar byId(String id) {
+            return Arrays.stream(values()).filter(item -> Objects.equals(item.id, id))
+                    .findFirst().orElse(NONE);
+        }
+
+        @Override
+        public String toString() {
+            return this == NONE ? label : symbol + " " + label;
+        }
+    }
     private ProfileParams params = new ProfileParams(profile -> { });
 
     @FXML private ScrollPane profileScroll;
@@ -71,10 +113,13 @@ public class ProfileController implements Parameterized<ProfileParams> {
     @FXML private Label displayNameLabel;
     @FXML private Label emailLabel;
     @FXML private TextField nameField;
+    @FXML private ComboBox<Avatar> avatarChoice;
     @FXML private Button editProfileButton;
     @FXML private FlowPane profileEditActions;
     @FXML private Button saveProfileButton;
     @FXML private Button discardProfileButton;
+    @FXML private Button contactEmailButton;
+    @FXML private Button resendContactButton;
 
     @FXML private HBox passwordSavedBox;
     @FXML private Label passwordSavedLabel;
@@ -142,11 +187,14 @@ public class ProfileController implements Parameterized<ProfileParams> {
                                     .otherwise(linkedEmail));
                 });
         showDisplayName("");
+        avatarChoice.getItems().setAll(Avatar.values());
+        profileSavedTimeout.setOnFinished(event -> AlertBox.hide(profileSavedBox));
         editProfileButton.setDisable(true);
         if (sessions.isAuthenticated()) {
-            backgroundTasks.run(core::myProfile, profile -> {
+            loadContactEmail();
+            backgroundTasks.run(core::myAuthProfile, profile -> {
                 if (active) {
-                    profile.ifPresent(value -> showDisplayName(value.displayName()));
+                    profile.ifPresent(this::showProfile);
                     editProfileButton.setDisable(false);
                 }
             }, failure -> {
@@ -185,6 +233,7 @@ public class ProfileController implements Parameterized<ProfileParams> {
                         (observable, previous, current) -> {
                             if (previous != null && current == null) {
                                 active = false;
+                                profileSavedTimeout.stop();
                                 clearPasswordFields();
                             }
                         });
@@ -241,7 +290,12 @@ public class ProfileController implements Parameterized<ProfileParams> {
     private void showDisplayName(String name) {
         displayName = Objects.requireNonNullElse(name, "");
         displayNameLabel.setText(displayName.isBlank() ? "Sin nombre visible" : displayName);
-        avatarInitialsLabel.setText(Initials.of(displayName));
+        avatarInitialsLabel.setText(avatar == Avatar.NONE ? Initials.of(displayName) : avatar.symbol);
+    }
+
+    private void showProfile(Profile profile) {
+        avatar = Avatar.byId(profile.avatarId());
+        showDisplayName(profile.displayName());
     }
 
     @FXML
@@ -252,6 +306,8 @@ public class ProfileController implements Parameterized<ProfileParams> {
     @FXML
     private void onEditProfile() {
         nameField.setText(displayName);
+        avatarChoice.setValue(avatar);
+        profileSavedTimeout.stop();
         AlertBox.hide(profileSavedBox);
         setEditingProfile(true);
         nameField.requestFocus();
@@ -271,13 +327,14 @@ public class ProfileController implements Parameterized<ProfileParams> {
             nameField.requestFocus();
             return;
         }
-        if (name.equals(displayName)) {
+        Avatar selectedAvatar = Objects.requireNonNullElse(avatarChoice.getValue(), Avatar.NONE);
+        if (name.equals(displayName) && selectedAvatar == avatar) {
             setEditingProfile(false);
             editProfileButton.requestFocus();
             return;
         }
         setSavingProfile(true);
-        backgroundTasks.run(() -> core.saveDisplayName(name), this::onProfileSaved, failure -> {
+        backgroundTasks.run(() -> core.saveAuthProfile(name, selectedAvatar.id), this::onProfileSaved, failure -> {
             if (active) {
                 setSavingProfile(false);
                 showProfileError(CoreMessages.forError(failure));
@@ -299,9 +356,10 @@ public class ProfileController implements Parameterized<ProfileParams> {
         params.onProfileUpdated().accept(profile);
         if (active) {
             setSavingProfile(false);
-            showDisplayName(profile.displayName());
+            showProfile(profile);
             setEditingProfile(false);
             AlertBox.setShown(profileSavedBox, true);
+            profileSavedTimeout.playFromStart();
             editProfileButton.requestFocus();
         }
     }
@@ -313,6 +371,7 @@ public class ProfileController implements Parameterized<ProfileParams> {
 
     private void setEditingProfile(boolean editing) {
         AlertBox.setShown(nameField, editing);
+        AlertBox.setShown(avatarChoice, editing);
         AlertBox.setShown(displayNameLabel, !editing);
         AlertBox.setShown(editProfileButton, !editing);
         AlertBox.setShown(profileEditActions, editing);
@@ -322,8 +381,130 @@ public class ProfileController implements Parameterized<ProfileParams> {
     private void setSavingProfile(boolean busy) {
         savingProfile = busy;
         nameField.setEditable(!busy);
+        avatarChoice.setDisable(busy);
         discardProfileButton.setDisable(busy);
         BusyButton.setBusy(saveProfileButton, busy, "Guardando…");
+    }
+
+    private void loadContactEmail() {
+        backgroundTasks.run(core::authContactEmail, contact -> {
+            if (active) {
+                if (contact.contactEmailVerified()) {
+                    showVerifiedContact(contact.contactEmail());
+                } else {
+                    AlertBox.setShown(contactEmailButton, true);
+                }
+            }
+        }, failure -> {
+            if (active && sessions.isAuthenticated()) {
+                AlertBox.setShown(contactEmailButton, true);
+            }
+        });
+    }
+
+    @FXML
+    private void onContactEmail() {
+        withContactTask(core::authContactEmail, contact -> {
+            if (contact.contactEmailVerified()) {
+                showVerifiedContact(contact.contactEmail());
+                return;
+            }
+            var form = new TextFormDialogController.Copy("Verificar correo de contacto",
+                    "Enviaremos un código a tu correo.", "Correo electrónico", "", "Solicitar código");
+            viewManager.showTextForm(form, (dialog, input) -> {
+                String email = RegistrationValidator.normalizeEmail(input);
+                if (!RegistrationValidator.isValidEmailFormat(email)) {
+                    dialog.showError("Introduce un correo válido.");
+                    return;
+                }
+                dialog.runSubmission("Solicitando…", () -> core.requestContactCode(email),
+                        attempt -> attempt.ifPresentOrElse(id -> verifyContact(id, email),
+                                () -> showVerifiedContact(email)),
+                        failure -> Optional.of(contactError(failure)));
+            });
+        });
+    }
+
+    @FXML
+    private void onResendContact() {
+        UUID attempt = contactAttempt;
+        if (attempt != null) {
+            String email = pendingContactAddress;
+            withContactTask(() -> core.resendContactCode(attempt), id -> verifyContact(id, email));
+        }
+    }
+
+    private void verifyContact(UUID attempt, String email) {
+        if (!active) {
+            return;
+        }
+        contactAttempt = attempt;
+        pendingContactAddress = email;
+        AlertBox.setShown(resendContactButton, true);
+        var form = new TextFormDialogController.Copy("Confirmar correo de contacto",
+                "Introduce el código de tu correo. Puedes volver al perfil para solicitar otro.",
+                "Código", "8 dígitos", "Verificar");
+        viewManager.showTextForm(form, (dialog, input) -> {
+            String code = input.strip();
+            if (!code.matches("[0-9]{8}")) {
+                dialog.showError("Introduce los ocho dígitos del código.");
+                return;
+            }
+            dialog.runSubmission("Verificando…", () -> {
+                core.verifyContactCode(attempt, code);
+                return email;
+            }, this::showVerifiedContact,
+                    failure -> Optional.of(contactError(failure)));
+        });
+    }
+
+    private void showVerifiedContact(String email) {
+        if (active) {
+            contactAttempt = null;
+            pendingContactAddress = null;
+            AlertBox.setShown(resendContactButton, false);
+            AlertBox.setShown(contactEmailButton, false);
+            if (email != null) {
+                emailLabel.textProperty().unbind();
+                emailLabel.setText(email);
+            }
+        }
+    }
+
+    private <T> void withContactTask(BackgroundTasks.Work<T> work, Consumer<T> result) {
+        if (contactBusy || !sessions.isAuthenticated()) {
+            return;
+        }
+        setContactBusy(true);
+        backgroundTasks.run(work, value -> {
+            if (active) {
+                setContactBusy(false);
+                result.accept(value);
+            }
+        }, failure -> {
+            if (active) {
+                setContactBusy(false);
+                showProfileError(contactError(failure));
+            }
+        });
+    }
+
+    private void setContactBusy(boolean busy) {
+        contactBusy = busy;
+        contactEmailButton.setDisable(busy);
+        resendContactButton.setDisable(busy);
+    }
+
+    private String contactError(Throwable failure) {
+        if (failure instanceof ApiException apiError) {
+            return switch (apiError.problemType().orElse("")) {
+                case "/problems/invalid-verification-code" -> "El código es incorrecto o caducó.";
+                case "/problems/contact-email-in-use" -> "Ese correo ya está verificado en otra cuenta.";
+                case "/problems/contact-email-change-not-supported" -> "El correo de contacto ya está verificado.";
+                default -> CoreMessages.forError(failure);
+            };
+        }
+        return CoreMessages.forError(failure);
     }
 
     @FXML
