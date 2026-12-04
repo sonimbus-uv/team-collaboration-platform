@@ -25,6 +25,12 @@ Prioriza comunicación, consulta y participación básica (RES-05); la administr
 - [`contracts/openapi/`](../../contracts/openapi/)
 - [`contracts/events/`](../../contracts/events/)
 
-## Estado
+## Ejecutar en Android
 
-Sin inicializar. El primer PR del responsable crea el proyecto (`flutter create`) con las versiones exactas de su entorno y actualiza este README con los pasos para compilar y ejecutar.
+Android es la plataforma móvil del MVP. Desde `clients/mobile`, conecta un dispositivo y ejecuta lo siguiente con la URL HTTPS del gateway de pruebas.
+
+```sh
+flutter pub get
+flutter devices
+flutter run -d ID_DEL_DISPOSITIVO --dart-define=AUTH_BASE_URL=https://gateway.example.com
+```
