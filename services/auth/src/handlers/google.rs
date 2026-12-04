@@ -340,7 +340,25 @@ fn google_error_response(error: GoogleAuthError) -> Response {
         GoogleAuthError::AccountBlocked => (StatusCode::FORBIDDEN, "account-not-allowed"),
         GoogleAuthError::LinkRequired => (StatusCode::CONFLICT, "account-link-required"),
         GoogleAuthError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable"),
-        GoogleAuthError::CommitUncertain => (StatusCode::INTERNAL_SERVER_ERROR, "internal-error"),
+        GoogleAuthError::CommitUncertain(error) => {
+            return super::response::uncertain_commit(&error)
+        }
+        GoogleAuthError::Provider(error) => {
+            tracing::warn!(%error, "Google authorization unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        GoogleAuthError::CallbackCapacity(error) => {
+            tracing::debug!(%error, "Google callback capacity unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        GoogleAuthError::InvalidNonceHashLength(length) => {
+            tracing::warn!(length, "Invalid stored Google nonce hash length");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        GoogleAuthError::Entropy(error) => {
+            tracing::warn!(%error, "Google credential generation unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
         GoogleAuthError::Database(error) => return super::response::database_error(error),
         GoogleAuthError::Session(error) => return super::sessions::from_error(error),
     };

@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub(crate) const RECOVERY_ACCEPTED_MESSAGE: &str =
+    "Si la cuenta permite recuperar la contraseña, recibirás un código por correo.";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangePassword {

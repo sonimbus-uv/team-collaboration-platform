@@ -740,8 +740,9 @@ async fn initial_and_resend_mail_run_after_commit_without_registration_locks(poo
 
 #[async_trait::async_trait]
 impl RecipientBudget for Budget {
-    async fn consume(&self, _: &str) -> Result<bool, ()> {
+    async fn consume(&self, _: &str) -> anyhow::Result<bool> {
         self.0
+            .map_err(|()| anyhow::anyhow!("injected recipient budget failure"))
     }
 }
 #[sqlx::test(migrations = "./migrations")]

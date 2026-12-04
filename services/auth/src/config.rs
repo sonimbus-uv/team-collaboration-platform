@@ -2,6 +2,25 @@ use crate::protection::rate_limit::BucketPolicy;
 use anyhow::Context;
 use std::{env, net::IpAddr};
 
+pub(crate) mod service_policy {
+    use std::time::Duration;
+
+    pub const EMAIL_LOCALE: &str = "es-MX";
+    pub const EMAIL_DELIVERY_TIMEOUT: Duration = Duration::from_secs(12);
+    pub const CLEANUP_INTERVAL: Duration = Duration::from_secs(3600);
+    pub const SECURITY_NOTIFICATION_POLL_INTERVAL: Duration = Duration::from_secs(5);
+    pub const SECURITY_NOTIFICATION_BATCH_SIZE: usize = 20;
+    pub const CONTACT_EMAIL_CONCURRENCY: usize = 16;
+    pub const CONTACT_CODE_MAX_REPLACEMENTS: i32 = 3;
+    pub const CONTACT_REPLACEMENT_RETRY_SECONDS: u64 = 600;
+    pub const RECOVERY_EMAIL_CONCURRENCY: usize = 32;
+    pub const RECOVERY_EMAIL_TIMEOUT: Duration = Duration::from_secs(10);
+    pub const RECOVERY_ADMISSION_DURATION: Duration = Duration::from_secs(11);
+    pub const GOOGLE_CALLBACK_CONCURRENCY: usize = 16;
+    pub const MAX_DEVICE_NAME_CHARACTERS: usize = 120;
+    pub const REGISTRATION_RECIPIENT_RETRY_SECONDS: u64 = 600;
+}
+
 pub enum EmailProvider {
     Resend { api_key: String },
     Mailpit { host: String, port: u16 },

@@ -351,7 +351,9 @@ impl AccessSigner for FailingSigner {
         &self,
         _: &auth_service::tokens::claims::SessionContext,
     ) -> Result<(String, u64), SessionError> {
-        Err(SessionError::Signing)
+        Err(SessionError::Signing(anyhow::anyhow!(
+            "injected signing failure"
+        )))
     }
 }
 
@@ -473,7 +475,7 @@ async fn bounded_password_verification_runs_off_runtime_and_shares_register_budg
             .password_processor()
             .verify("test-only".into(), Some("test-only-hash".into()))
             .await,
-        Err(crate::services::password_processor::PasswordProcessingError::Busy)
+        Err(crate::services::password_processor::PasswordProcessingError::Busy(_))
     ));
     assert!(matches!(
         passwords
@@ -483,7 +485,7 @@ async fn bounded_password_verification_runs_off_runtime_and_shares_register_budg
                 &crate::ports::email_verification::TestBudget
             )
             .await,
-        Err(crate::services::account_service::RegisterError::Busy)
+        Err(crate::services::account_service::RegisterError::Busy(_))
     ));
     release_tx.send(()).unwrap();
     assert!(pending.await.unwrap().unwrap());
@@ -500,13 +502,13 @@ async fn signing_failure_rolls_back_open_rotation_and_outbox(pool: PgPool) {
     );
     assert!(matches!(
         failing.login(request(ClientType::Desktop)).await,
-        Err(SessionError::Signing)
+        Err(SessionError::Signing(_))
     ));
     assert!(is_unrevoked(&pool, first.sid).await);
     assert_eq!(revocation_event_count(&pool).await, 0);
     assert!(matches!(
         failing.refresh(&first.refresh_token).await,
-        Err(SessionError::Signing)
+        Err(SessionError::Signing(_))
     ));
     good.refresh(&first.refresh_token).await.unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.refresh_tokens")

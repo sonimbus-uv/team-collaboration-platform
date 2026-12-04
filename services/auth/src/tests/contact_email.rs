@@ -96,7 +96,7 @@ async fn contact_fixture(
     let mail = Arc::new(FakeContactEmailSender::default());
     state.contact_email_service = Some(
         ContactEmailService::new(
-            ContactEmailRepository { pool: pool.clone() },
+            ContactEmailRepository::new(pool.clone()),
             mail.clone(),
             state.auth_rate_limiter.clone(),
             &[0x53; 32],
@@ -367,7 +367,10 @@ async fn confirmation_racing_password_registration_has_one_verified_owner(pool: 
         1
     );
     if let Err(error) = contact {
-        assert!(matches!(error, ContactEmailError::InUse));
+        assert!(matches!(
+            error,
+            ContactEmailError::InUse | ContactEmailError::ContactConflict(_)
+        ));
     }
     let owners: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth.accounts WHERE email = 'RACE@example.invalid'",
@@ -394,7 +397,7 @@ async fn provider_failure_keeps_attempt_and_redis_failure_creates_no_new_state(p
         .is_ok());
     let (_, other, _) = contact_fixture(&pool).await;
     let closed = ContactEmailService::new(
-        ContactEmailRepository { pool: pool.clone() },
+        ContactEmailRepository::new(pool.clone()),
         mail.clone(),
         Arc::new(
             crate::protection::auth_rate_limiter::AuthRateLimiter::for_tests(
@@ -408,7 +411,7 @@ async fn provider_failure_keeps_attempt_and_redis_failure_creates_no_new_state(p
         closed
             .start(session_actor(&other), "no-send@example.invalid".into())
             .await,
-        Err(ContactEmailError::Unavailable)
+        Err(ContactEmailError::RateLimiter(_))
     ));
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM auth.account_email_proposals WHERE account_id = $1",
@@ -554,7 +557,7 @@ async fn mailpit_contact_code_uses_its_own_template_and_verifies_contact(pool: P
         .unwrap(),
     );
     let service = ContactEmailService::new(
-        ContactEmailRepository { pool: pool.clone() },
+        ContactEmailRepository::new(pool.clone()),
         sender,
         state.auth_rate_limiter.clone(),
         &[0x53; 32],
@@ -591,7 +594,7 @@ async fn contact_and_registration_share_the_same_distributed_recipient_budget(po
             ),
     );
     let service = ContactEmailService::new(
-        ContactEmailRepository { pool: pool.clone() },
+        ContactEmailRepository::new(pool.clone()),
         mail.clone(),
         limiter.clone(),
         &[0x53; 32],
@@ -640,7 +643,7 @@ async fn smtp_wait_does_not_retain_account_locks_or_a_database_transaction(pool:
         release: tokio::sync::Notify::new(),
     });
     let service = ContactEmailService::new(
-        ContactEmailRepository { pool: pool.clone() },
+        ContactEmailRepository::new(pool.clone()),
         mail.clone(),
         state.auth_rate_limiter.clone(),
         &[0x53; 32],

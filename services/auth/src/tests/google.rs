@@ -92,7 +92,7 @@ fn google_test_state(
     )
     .unwrap();
     let service = GoogleAuthService::new(
-        FederatedAuthRepository { pool: pool.clone() },
+        FederatedAuthRepository::new(pool.clone()),
         super::sessions::service(pool),
         config,
     )

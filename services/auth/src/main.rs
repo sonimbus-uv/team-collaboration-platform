@@ -259,7 +259,9 @@ fn build_state(
         .map(|secret| {
             services::password_service::PasswordService::new(
                 crate::services::password_service::PasswordServiceDependencies {
-                    pool: pool.clone(),
+                    repository: crate::repositories::passwords_repository::PasswordsRepository::new(
+                        pool.clone(),
+                    ),
                     passwords: password_processor.clone(),
                     sender: sender.clone(),
                     limiter: auth_rate_limiter.clone(),
@@ -272,9 +274,7 @@ fn build_state(
         .google
         .map(|google| {
             services::google_auth_service::GoogleAuthService::new(
-                repositories::federated_auth_repository::FederatedAuthRepository {
-                    pool: pool.clone(),
-                },
+                repositories::federated_auth_repository::FederatedAuthRepository::new(pool.clone()),
                 services::session_service::SessionService::new(
                     SessionsRepository::new(pool.clone()),
                     password_processor.clone(),
@@ -289,9 +289,7 @@ fn build_state(
         .as_ref()
         .map(|secret| {
             services::contact_email_service::ContactEmailService::new(
-                repositories::contact_email_repository::ContactEmailRepository {
-                    pool: pool.clone(),
-                },
+                repositories::contact_email_repository::ContactEmailRepository::new(pool.clone()),
                 sender.clone(),
                 auth_rate_limiter.clone(),
                 secret.as_bytes(),

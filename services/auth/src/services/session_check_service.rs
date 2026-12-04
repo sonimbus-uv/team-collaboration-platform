@@ -33,7 +33,7 @@ impl SessionCheckService {
         &self,
         request: SessionCheckRequest,
     ) -> Result<SessionCheckResult, SessionCheckError> {
-        let mut results = self.evaluate(&[request]).await?;
+        let mut results = self.check_requested_sessions(&[request]).await?;
 
         results.pop().ok_or(SessionCheckError::IncompleteResult)
     }
@@ -44,11 +44,11 @@ impl SessionCheckService {
     ) -> Result<SessionCheckBatchResult, SessionCheckError> {
         validate_batch(&request.sessions).map_err(SessionCheckError::InvalidInput)?;
         Ok(SessionCheckBatchResult {
-            results: self.evaluate(&request.sessions).await?,
+            results: self.check_requested_sessions(&request.sessions).await?,
         })
     }
 
-    async fn evaluate(
+    async fn check_requested_sessions(
         &self,
         requests: &[SessionCheckRequest],
     ) -> Result<Vec<SessionCheckResult>, SessionCheckError> {
@@ -57,7 +57,7 @@ impl SessionCheckService {
             .check(requests)
             .await
             .map_err(SessionCheckError::Database)?;
-        interpret(requests, rows)
+        interpret_session_rows(requests, rows)
     }
 }
 
@@ -81,7 +81,7 @@ fn validate_batch(requests: &[SessionCheckRequest]) -> Result<(), SessionCheckIn
     Ok(())
 }
 
-fn interpret(
+fn interpret_session_rows(
     requests: &[SessionCheckRequest],
     rows: Vec<SessionCheckRow>,
 ) -> Result<Vec<SessionCheckResult>, SessionCheckError> {
@@ -93,10 +93,10 @@ fn interpret(
     {
         return Err(SessionCheckError::IncompleteResult);
     }
-    Ok(rows.into_iter().map(interpret_row).collect())
+    Ok(rows.into_iter().map(interpret_session_row).collect())
 }
 
-fn interpret_row(row: SessionCheckRow) -> SessionCheckResult {
+fn interpret_session_row(row: SessionCheckRow) -> SessionCheckResult {
     let active = row.account_allowed
         && row.unrevoked
         && row
@@ -151,7 +151,10 @@ mod tests {
                 expires_at: expiry,
                 observed_at: now,
             };
-            let result = interpret(&[request], vec![row]).unwrap().pop().unwrap();
+            let result = interpret_session_rows(&[request], vec![row])
+                .unwrap()
+                .pop()
+                .unwrap();
             assert_eq!(result.active, expected);
             assert_eq!(result.session_expires_at.is_some(), expected);
             if expected {
@@ -167,7 +170,7 @@ mod tests {
     fn missing_or_misassociated_rows_never_produce_results() {
         let request = request();
         assert!(matches!(
-            interpret(&[request], vec![]),
+            interpret_session_rows(&[request], vec![]),
             Err(SessionCheckError::IncompleteResult)
         ));
         let row = SessionCheckRow {
@@ -179,7 +182,7 @@ mod tests {
             observed_at: DateTime::from_timestamp(0, 0).unwrap(),
         };
         assert!(matches!(
-            interpret(&[request], vec![row]),
+            interpret_session_rows(&[request], vec![row]),
             Err(SessionCheckError::IncompleteResult)
         ));
     }

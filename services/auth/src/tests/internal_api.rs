@@ -1012,13 +1012,9 @@ async fn https_connection_and_header_budgets_are_local_and_bounded(pool: PgPool)
     roots
         .add(CertificateDer::from_pem_slice(&cert).unwrap())
         .unwrap();
-    let client_config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let client_config = rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
     let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
     let mut tls = connector

@@ -140,7 +140,7 @@ async fn expired_worker_claim_cannot_acknowledge_or_reschedule_a_new_generation(
         .unwrap();
     let second = repository.claim().await.unwrap().unwrap();
     assert!(!repository.delivered(&first).await.unwrap());
-    assert!(!repository.retry(&first, "timeout").await.unwrap());
+    assert!(!repository.retry(&first, crate::repositories::security_notifications_repository::NotificationDeliveryFailure::TimedOut).await.unwrap());
     assert!(repository.delivered(&second).await.unwrap());
 }
 

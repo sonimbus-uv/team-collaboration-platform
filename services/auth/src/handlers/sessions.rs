@@ -96,9 +96,19 @@ pub fn from_error(error: SessionError) -> Response {
         SessionError::InvalidAccess => (StatusCode::UNAUTHORIZED, "invalid-access-token"),
         SessionError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "invalid-credentials"),
         SessionError::InvalidRefresh => (StatusCode::UNAUTHORIZED, "invalid-refresh-token"),
-        SessionError::Busy => return protection(ApiError::Busy),
-        SessionError::CommitUncertain => (StatusCode::INTERNAL_SERVER_ERROR, "internal-error"),
-        SessionError::Signing => (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable"),
+        SessionError::Busy(error) => {
+            tracing::debug!(%error, "Session password processing at capacity");
+            return protection(ApiError::Busy);
+        }
+        SessionError::CommitUncertain(error) => return super::response::uncertain_commit(&error),
+        SessionError::Signing(error) => {
+            tracing::warn!(%error, "Session token signing unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        SessionError::PasswordProcessing(error) => {
+            tracing::warn!(?error, "Session password processing unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
         SessionError::Database(error) => return database_error(error),
     };
     problem(status, kind)
@@ -145,7 +155,7 @@ mod tests {
     #[test]
     fn ambiguous_commit_is_never_a_safe_503() {
         assert_eq!(
-            from_error(SessionError::CommitUncertain).status(),
+            from_error(SessionError::CommitUncertain(sqlx::Error::PoolClosed)).status(),
             StatusCode::INTERNAL_SERVER_ERROR
         );
     }
