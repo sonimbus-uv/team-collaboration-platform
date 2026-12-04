@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import mx.uv.sonimbus.desktop.data.api.ApiConfig;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
@@ -44,8 +45,19 @@ public class CoreApi {
     private record ProfileRequest(String displayName) {
     }
 
+    private record AuthProfileRequest(String displayName,
+            @JsonInclude(JsonInclude.Include.ALWAYS) String avatarId) {
+    }
+
+    public record ContactEmail(String contactEmail, boolean contactEmailVerified, String pendingContactEmail) {
+    }
+
+    private record ContactVerification(UUID verificationAttemptId) {
+    }
+
     private final HttpClient http;
     private final String baseUrl;
+    private final String authBaseUrl;
     private final Duration requestTimeout;
     private final Session session;
     private final ObjectMapper json = new ObjectMapper()
@@ -60,6 +72,7 @@ public class CoreApi {
     CoreApi(HttpClient http, ApiConfig config, Session session) {
         this.http = http;
         this.baseUrl = config.coreBaseUrl().toString().replaceAll("/+$", "");
+        this.authBaseUrl = config.authBaseUrl().toString().replaceAll("/+$", "");
         this.requestTimeout = config.requestTimeout();
         this.session = session;
     }
@@ -116,24 +129,78 @@ public class CoreApi {
                 Profile.class);
     }
 
+    public Optional<Profile> myAuthProfile() throws ApiException {
+        Profile profile = parse("get-auth-profile",
+                sendTo(authBaseUrl, "get-auth-profile", "GET", "/auth/profile", null).body(),
+                Profile.class);
+        return profile.displayName() == null ? Optional.empty() : Optional.of(profile);
+    }
+
+    public Profile saveAuthProfile(String displayName, String avatarId) throws ApiException {
+        return parse("put-auth-profile",
+                sendTo(authBaseUrl, "put-auth-profile", "PUT", "/auth/profile",
+                        new AuthProfileRequest(displayName, avatarId)).body(), Profile.class);
+    }
+
+    public ContactEmail authContactEmail() throws ApiException {
+        return parse("get-contact-email",
+                sendTo(authBaseUrl, "get-contact-email", "GET", "/auth/contact-email", null).body(),
+                ContactEmail.class);
+    }
+
+    public Optional<UUID> requestContactCode(String email) throws ApiException {
+        var response = sendTo(authBaseUrl, "request-contact-code", "POST",
+                "/auth/contact-email/verification-attempts", Map.of("email", email));
+        if (response.statusCode() == 204) {
+            return Optional.empty();
+        }
+        return Optional.of(contactAttempt("request-contact-code", response.body()));
+    }
+
+    public UUID resendContactCode(UUID attemptId) throws ApiException {
+        var response = sendTo(authBaseUrl, "resend-contact-code", "POST",
+                "/auth/contact-email/verification-resends", Map.of("verification_attempt_id", attemptId));
+        return contactAttempt("resend-contact-code", response.body());
+    }
+
+    public void verifyContactCode(UUID attemptId, String code) throws ApiException {
+        sendTo(authBaseUrl, "verify-contact-code", "POST", "/auth/contact-email/verify",
+                Map.of("verification_attempt_id", attemptId, "code", code));
+    }
+
+    private UUID contactAttempt(String operation, String body) throws ApiException {
+        UUID id = parse(operation, body, ContactVerification.class).verificationAttemptId();
+        if (id == null) {
+            throw new ApiException(ApiErrorKind.UNEXPECTED, operation, null);
+        }
+        return id;
+    }
+
     private HttpResponse<String> send(String operation, String method, String path, Object body)
             throws ApiException {
+        return sendTo(baseUrl, operation, method, path, body);
+    }
+
+    private HttpResponse<String> sendTo(String origin, String operation, String method, String path, Object body)
+            throws ApiException {
         String token = session.accessToken();
-        HttpResponse<String> response = execute(operation, method, path, body, token);
+        HttpResponse<String> response = execute(origin, operation, method, path, body, token);
         if (response.statusCode() == 401) {
-            response = execute(operation, method, path, body, session.renewAfterRejection(token));
+            response = execute(origin, operation, method, path, body, session.renewAfterRejection(token));
         }
         int status = response.statusCode();
         if (status / 100 != 2) {
             Duration retryAfter = response.headers().firstValue("Retry-After")
                     .map(CoreApi::parseSeconds)
                     .orElse(null);
-            throw new ApiException(classify(status, problemType(response.body())), operation, status, retryAfter);
+            String problem = problemType(response.body());
+            throw new ApiException(new ApiException.ResponseDetails(status, retryAfter, problem),
+                    classify(status, problem), operation);
         }
         return response;
     }
 
-    private HttpResponse<String> execute(String operation, String method, String path, Object body, String token)
+    private HttpResponse<String> execute(String origin, String operation, String method, String path, Object body, String token)
             throws ApiException {
         HttpRequest.BodyPublisher publisher;
         try {
@@ -143,7 +210,7 @@ public class CoreApi {
         } catch (JsonProcessingException e) {
             throw new ApiException(ApiErrorKind.UNEXPECTED, operation, null);
         }
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + PREFIX + path))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(origin + PREFIX + path))
                 .timeout(requestTimeout)
                 .header("Accept", "application/json")
                 .header("Authorization", "Bearer " + token)
