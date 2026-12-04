@@ -175,6 +175,10 @@
                     <Label fx:id="sectionSubtitleLabel" styleClass="section-subtitle"
                            HBox.hgrow="ALWAYS" maxWidth="1.7976931348623157E308"/>
 
+                    <Button fx:id="leaveCallButton" text="Salir de la llamada"
+                            styleClass="button-primary, button-compact" onAction="#onLeaveCall"
+                            minWidth="-Infinity" visible="false" managed="false"/>
+
                     <Button fx:id="notificationsButton" styleClass="icon-button"
                             accessibleText="Notificaciones" onAction="#onShowNotifications">
                         <graphic>

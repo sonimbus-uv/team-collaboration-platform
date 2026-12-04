@@ -27,6 +27,9 @@ import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceListener;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
 import mx.uv.sonimbus.desktop.ui.chat.TextChannelParams;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
@@ -50,6 +53,15 @@ public class MainController implements Navigable, ContentHost {
 
     private final CoreApi core;
     private final BackgroundTasks tasks;
+    private final VoiceService voice;
+    private final VoiceListener callListener = new VoiceListener() {
+        @Override
+        public void stateChanged(VoiceState state) {
+            MainController.this.tasks.onUi(MainController.this::updateCallButton);
+        }
+    };
+    private String callChannelName = "";
+    private boolean showingVoiceChannel;
     private ViewManager viewManager;
     private Group currentGroup;
     private final LinkedHashMap<View, Parent> overlays = new LinkedHashMap<>();
@@ -80,15 +92,17 @@ public class MainController implements Navigable, ContentHost {
     @FXML private Button notificationsButton;
     @FXML private Label notificationsBadgeLabel;
     @FXML private Button profileButton;
+    @FXML private Button leaveCallButton;
     @FXML private Label profileInitialsLabel;
 
     @FXML private StackPane contentPane;
     @FXML private StackPane sectionContentPane;
     @FXML private Label emptyStateLabel;
 
-    public MainController(CoreApi core, BackgroundTasks tasks) {
+    public MainController(CoreApi core, BackgroundTasks tasks, VoiceService voice) {
         this.core = Objects.requireNonNull(core);
         this.tasks = Objects.requireNonNull(tasks);
+        this.voice = Objects.requireNonNull(voice);
     }
 
     @FXML
@@ -109,6 +123,13 @@ public class MainController implements Navigable, ContentHost {
         voiceChannelsList.getSelectionModel().selectedItemProperty().addListener((obs, old, channel) -> {
             if (channel != null) {
                 openVoiceChannel(channel);
+            }
+        });
+        voice.addListener(callListener);
+        contentPane.sceneProperty().addListener((obs, old, scene) -> {
+            if (old != null && scene == null) {
+                voice.removeListener(callListener);
+                voice.leave();
             }
         });
         showGroupActions(null);
@@ -292,8 +313,21 @@ public class MainController implements Navigable, ContentHost {
         if (group == null) {
             return;
         }
+        callChannelName = channel.name();
         viewManager.showContent(View.VOICE_CHANNEL, new VoiceChannelParams(group, channel));
         setSectionHeader("🔊 " + channel.name(), group.name());
+    }
+
+    @FXML
+    private void onLeaveCall() {
+        voice.leave();
+        updateCallButton();
+    }
+
+    private void updateCallButton() {
+        boolean shown = !showingVoiceChannel && voice.inCall();
+        leaveCallButton.setText("Salir de la llamada · " + callChannelName);
+        setContentVisible(leaveCallButton, shown);
     }
 
     @FXML
@@ -343,6 +377,8 @@ public class MainController implements Navigable, ContentHost {
         }
         closeOverlays();
         sectionContentPane.getChildren().setAll(content);
+        showingVoiceChannel = view == View.VOICE_CHANNEL;
+        updateCallButton();
         if (view != View.TEXT_CHANNEL) {
             textChannelsList.getSelectionModel().clearSelection();
         }
@@ -407,6 +443,8 @@ public class MainController implements Navigable, ContentHost {
                 ? "Selecciona un grupo para empezar"
                 : "Selecciona un canal para empezar");
         sectionContentPane.getChildren().setAll(emptyStateLabel);
+        showingVoiceChannel = false;
+        updateCallButton();
         showSectionHeader("", "", null);
     }
 

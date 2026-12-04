@@ -68,7 +68,7 @@ public class VoiceChannelController
         cameraToggle.setDisable(true);
         participantsPane.sceneProperty().addListener((obs, old, scene) -> {
             if (old != null && scene == null) {
-                close();
+                detach();
             }
         });
         renderParticipants(List.of());
@@ -124,7 +124,8 @@ public class VoiceChannelController
 
     @FXML
     private void onLeave() {
-        close();
+        detach();
+        voice.leave();
         if (viewManager != null) {
             viewManager.closeContent();
         }
@@ -274,13 +275,12 @@ public class VoiceChannelController
         muteIcon.setContent(muted ? ParticipantCard.MICROPHONE_OFF_ICON : ParticipantCard.MICROPHONE_ICON);
     }
 
-    private void close() {
+    private void detach() {
         if (closed) {
             return;
         }
         closed = true;
         voice.removeListener(listener);
-        voice.leave();
     }
 
     private final class RoomListener implements VoiceListener {

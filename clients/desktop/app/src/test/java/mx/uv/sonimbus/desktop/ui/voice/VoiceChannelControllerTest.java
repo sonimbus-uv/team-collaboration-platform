@@ -273,11 +273,11 @@ class VoiceChannelControllerTest {
     }
 
     @Test
-    void removingTheViewFromTheSceneDisconnects(FxRobot robot) {
+    void removingTheViewFromTheSceneKeepsTheCall(FxRobot robot) {
         join(robot);
 
         robot.interact(() -> root.getScene().setRoot(new Pane()));
 
-        assertEquals(VoiceState.DISCONNECTED, service.state());
+        assertEquals(VoiceState.CONNECTED, service.state());
     }
 }

@@ -7,6 +7,7 @@ public final class VoiceService {
 
     private final VoiceTokenGateway tokens;
     private final VoiceClient client;
+    private volatile String currentChannelId;
 
     public VoiceService(VoiceTokenGateway tokens, VoiceClient client) {
         this.tokens = Objects.requireNonNull(tokens);
@@ -15,13 +16,26 @@ public final class VoiceService {
 
     public void join(String channelId) throws VoiceException {
         Objects.requireNonNull(channelId);
+        if (channelId.equals(currentChannelId) && inCall()) {
+            return;
+        }
         if (client.state() != VoiceState.DISCONNECTED) {
             client.disconnect();
         }
+        currentChannelId = channelId;
         client.connect(tokens.issue(channelId));
     }
 
+    public boolean inCall() {
+        VoiceState state = client.state();
+        return state == VoiceState.CONNECTING
+                || state == VoiceState.CONNECTED
+                || state == VoiceState.LISTEN_ONLY
+                || state == VoiceState.RECONNECTING;
+    }
+
     public void leave() {
+        currentChannelId = null;
         client.disconnect();
     }
 

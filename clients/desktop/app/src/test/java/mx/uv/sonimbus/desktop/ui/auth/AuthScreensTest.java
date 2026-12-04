@@ -98,6 +98,8 @@ class AuthScreensTest {
         when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         controllers
                 .register(CoreApi.class, core)
+                .register(mx.uv.sonimbus.desktop.domain.voice.VoiceService.class,
+                        mock(mx.uv.sonimbus.desktop.domain.voice.VoiceService.class))
                 .register(RealtimeClient.class, mock(RealtimeClient.class))
                 .register(GoogleService.class, google)
                 .register(

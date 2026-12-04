@@ -71,6 +71,26 @@ class VoiceServiceTest {
     }
 
     @Test
+    void joiningTheChannelAlreadyInCallKeepsTheConnection() throws VoiceException {
+        service.join("c1");
+        service.join("c1");
+
+        assertEquals(List.of("c1"), requestedChannels);
+    }
+
+    @Test
+    void joiningAfterLeavingOrLosingTheCallReconnects() throws VoiceException {
+        service.join("c1");
+        service.leave();
+        service.join("c1");
+        client.simulateState(VoiceState.UNAVAILABLE);
+        service.join("c1");
+
+        assertEquals(List.of("c1", "c1", "c1"), requestedChannels);
+        assertTrue(service.inCall());
+    }
+
+    @Test
     void tokenFailureDoesNotTouchTheClient() {
         tokenFailure = new VoiceException(VoiceError.UNAVAILABLE);
 
