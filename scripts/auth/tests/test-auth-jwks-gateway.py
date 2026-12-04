@@ -101,6 +101,8 @@ def main():
                 for source in (root / "gateway/nginx" / subdir).glob("*.conf"):
                     text = source.read_text(encoding="utf-8")
                     text = text.replace("/dev/stdout", "logs/access.log")
+                    if subdir == "services" and source.name == "files.conf":
+                        text = text.replace("host.docker.internal:3003", "127.0.0.1:1")
                     (directory / subdir / source.name).write_text(
                         text, encoding="utf-8"
                     )
