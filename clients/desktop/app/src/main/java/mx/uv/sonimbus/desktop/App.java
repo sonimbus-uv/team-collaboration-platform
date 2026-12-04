@@ -65,6 +65,7 @@ public class App extends Application {
         } else {
             stage.setTitle("Sonimbus");
             stage.setScene(new Scene(new StackPane(new Label("Comprobando sesión…")), 1280, 800));
+            stage.setFullScreen(true);
             stage.show();
             context.restoreSession(restored -> {
                 if (stage.isShowing()) {
