@@ -1,0 +1,26 @@
+# Use with compose.yaml, compose.auth-tls.yaml and compose.auth.yaml.
+# --profile broker --profile messaging --profile core
+services:
+  auth:
+    environment:
+      AUTH_AMQP_URL: ${AUTH_AMQP_URL:?Configure the Auth RabbitMQ URL}
+    depends_on:
+      rabbitmq-init:
+        condition: service_completed_successfully
+  core:
+    environment:
+      CORE_CONSUMERS_ENABLED: "true"
+      CORE_AMQP_URL: ${CORE_AMQP_URL:?Configure the Core RabbitMQ URL}
+      CORE_SESSION_CHECK_URL: https://auth-gateway:8444/internal/v1/sessions/check
+      CORE_SESSION_CHECK_TOKEN_FILE: /run/core-auth/session-check
+      CORE_PROFILE_AUTH_MANAGED: "true"
+    depends_on:
+      rabbitmq-init:
+        condition: service_completed_successfully
+    volumes:
+      - type: bind
+        source: ${CORE_SESSION_CHECK_TOKEN_FILE:?Set the path to the Core service credential}
+        target: /run/core-auth/session-check
+        read_only: true
+        bind:
+          create_host_path: false
