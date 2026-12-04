@@ -67,6 +67,31 @@ end
 
 config :core, Core.Profiles, auth_managed: System.get_env("CORE_PROFILE_AUTH_MANAGED") == "true"
 
+if url = System.get_env("CORE_SESSION_CHECK_URL") do
+  uri = URI.parse(url)
+
+  unless uri.scheme == "https" and is_binary(uri.host) and uri.userinfo == nil and
+           uri.path == "/internal/v1/sessions/check" and uri.query == nil and uri.fragment == nil do
+    raise "CORE_SESSION_CHECK_URL debe apuntar a la API interna HTTPS de Auth"
+  end
+
+  credential =
+    (System.get_env("CORE_SESSION_CHECK_TOKEN_FILE") ||
+       raise("falta CORE_SESSION_CHECK_TOKEN_FILE"))
+    |> File.read!()
+    |> String.trim()
+
+  unless Regex.match?(~r/\Asvc_[A-Za-z0-9_-]{43}\z/, credential) do
+    raise "credencial no válida en CORE_SESSION_CHECK_TOKEN_FILE"
+  end
+
+  config :core, Core.Sessions.Authority, %{
+    url: url,
+    credential: credential,
+    ca_file: System.get_env("CORE_JWKS_CA_FILE")
+  }
+end
+
 livekit_api_key = System.get_env("LIVEKIT_API_KEY")
 livekit_api_secret = System.get_env("LIVEKIT_API_SECRET")
 livekit_url = System.get_env("LIVEKIT_URL")
