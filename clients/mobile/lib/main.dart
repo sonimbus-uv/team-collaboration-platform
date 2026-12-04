@@ -45,6 +45,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
         ),
       );
   final ThemeController _themeController = ThemeController();
+  late final Future<AuthSession?> _restoredSession = _auth.restoreSession();
 
   @override
   void dispose() {
@@ -66,7 +67,18 @@ class _SonimbusAppState extends State<SonimbusApp> {
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
             themeMode: currentMode,
-            initialRoute: '/login',
+            home: FutureBuilder<AuthSession?>(
+              future: _restoredSession,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snapshot.data != null) return const MainShellScreen();
+                return LoginScreen(repository: _auth);
+              },
+            ),
             routes: {
               '/login': (context) => LoginScreen(repository: _auth),
               '/register': (context) => RegisterScreen(repository: _auth),

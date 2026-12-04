@@ -72,6 +72,9 @@ class AuthApiClient {
   final Uri _baseUrl;
   final http.Client _client;
 
+  String get sessionStorageKey =>
+      'sonimbus.auth.refresh.v2.${base64Url.encode(utf8.encode(_baseUrl.origin))}';
+
   Future<AuthSession> login({
     required String email,
     required String password,
