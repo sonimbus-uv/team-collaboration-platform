@@ -1,7 +1,7 @@
 # Arquitectura de Auth
 
 Esta guía describe la implementación. Las rutas, cuerpos y errores públicos se
-definen en [contratos](../../../contracts/auth/public-api.md#alcance-y-pendientes).
+definen en [contratos](../../../contracts/auth/public-api.md).
 
 ## Responsabilidades
 
@@ -105,11 +105,25 @@ Las migraciones se agregan sin reescribir versiones aplicadas:
 | `0011` | Transición de contacto, elegibilidad por método y apertura común de sesiones |
 | `0012` | Reserva única durable del callback antes del intercambio externo |
 | `0013` | Índice de avisos pendientes que conservan presupuesto de entrega |
+| `0014` | Perfiles administrados por Auth, outbox de perfiles y seguimiento de entrega de revocaciones |
 
 La restricción de vida absoluta incorporada como `NOT VALID` protege nuevas
 escrituras; validar datos anteriores requiere auditoría. La retención de hashes
 de refresh debe conservar la detección de replay durante la vida de la sesión.
 La limpieza de recuperación no elimina cuentas, sesiones ni esos hashes.
+
+## Perfiles y eventos de integración
+
+PostgreSQL guarda los datos públicos del perfil en `auth.profiles`. Los triggers
+de `0014` registran el estado del perfil en `auth.profile_outbox` dentro de la
+transacción que lo modifica. Las revocaciones pendientes se guardan en
+`auth.session_revocation_outbox`.
+
+Con RabbitMQ habilitado, el publicador reserva eventos pendientes y registra su
+entrega tras la confirmación del broker. Si se pierde la conexión, vuelve a
+conectarse y reintenta los eventos pendientes. Core consume `user.updated` para
+mostrar el perfil y utiliza los eventos de revocación junto con la comprobación
+autoritativa de sesiones. Consulta [operación y diagnóstico de eventos](operations.md#publicación-de-eventos-y-transición-de-perfiles).
 
 ## Consulta autoritativa de sesiones
 
@@ -128,7 +142,7 @@ El resultado describe el instante observado y no reserva autorización. La
 verificación JWT y los permisos de grupos o archivos pertenecen al consumidor.
 Los consumidores no acceden directamente al esquema `auth`.
 
-## Evolución aprobada: Google y correo de contacto
+## Google y correo de contacto
 
 El [contrato técnico v1.0](../../../contracts/auth/public-api.md#google-y-correo-de-contacto)
 centraliza rutas, identidad, contacto, vinculación, errores y condiciones de

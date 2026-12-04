@@ -5,13 +5,14 @@ escritorio y otros consumidores públicos. El [OpenAPI público](../openapi/auth
 define rutas, esquemas y estados HTTP. Las secciones siguientes explican su
 semántica sin acreditar un despliegue disponible ni habilitación de producción.
 
-## Alcance y pendientes
+## Alcance
 
 El backend implementa registro por intento y código, login, refresh, logout,
 JWT/JWKS y cambio y recuperación de contraseña. Login y contraseñas permanecen
-deshabilitados por defecto y requieren activación explícita. La integración de
-clientes, la auditoría de cuentas heredadas y la revisión de enumeración y cuotas
-siguen pendientes antes de habilitación productiva.
+deshabilitados por defecto y requieren activación explícita. Consulta la
+[aceptación en Vagrant](../../services/auth/docs/acceptance-mvp-2026-12-03.md)
+para conocer el estado de los clientes. La auditoría de cuentas heredadas y la
+revisión de enumeración y cuotas corresponden a la habilitación productiva.
 
 Las operaciones públicas usan `/api/v1/auth`; JWKS conserva
 `/.well-known/jwks.json`. La API interna pertenece exclusivamente a Core/Files,
@@ -23,8 +24,8 @@ La [especificación Google y correo de contacto](#google-y-correo-de-contacto) e
 el diseño aprobado v1.0. El esquema, la transición de contacto, el login y la
 vinculación Google, la reautenticación por contraseña, la verificación de contacto
 y el worker de avisos están implementados con activación explícita e independiente.
-Los archivos OpenAPI actuales describen las operaciones ya incorporadas; esta
-sección no acredita endpoints Google disponibles ni modifica su comportamiento.
+Los archivos OpenAPI describen las operaciones disponibles cuando se habilitan
+las funciones correspondientes.
 
 ## Reglas para los clientes nativos
 
@@ -49,10 +50,8 @@ configuración, operación y pruebas. Las decisiones se conservan en
 
 ## Registro y verificación
 
-Contrato de registro candidato 0.2.0, con cambio incompatible aprobado el
-2026-10-28 respecto a enlaces de activación. La revisión técnica e integración
-siguen pendientes. Las operaciones se definen en
-[auth-registration.yaml](../openapi/auth-registration.yaml).
+El registro se confirma con un código ligado a un intento. Las operaciones se
+definen en [auth-registration.yaml](../openapi/auth-registration.yaml).
 
 ### Registro
 
@@ -160,7 +159,9 @@ Serializar por cuenta/tipo; reemplazar sesión anterior, registrar revocación
 refresh hash y emisión coherente. Fallo transaccional no deja reemplazo parcial.
 No responder éxito antes del commit. Las migraciones de sesiones implementan
 el reemplazo y el registro transaccional de intención de revocación en outbox.
-La publicación y el consumo de esa intención siguen pendientes.
+Auth publica esa intención en RabbitMQ cuando `AUTH_AMQP_URL` está configurada.
+El momento de entrega depende del broker. Core puede comprobar la vigencia de la
+sesión directamente en Auth durante demoras o reinicios.
 
 ### Refresh
 
@@ -188,9 +189,11 @@ ante ese resultado o un 429. Un 503 genérico se trata como resultado incierto.
 ### Restauración y logout
 
 Al abrir, leer refresh del llavero y renovar; cerrar ventana/proceso no revoca.
-401 definitivo solicita login y retira credencial local no utilizable. 503 conserva
-refresh y muestra indisponibilidad; no confundirlo con expiración/revocación.
-El comportamiento con llavero inaccesible está pendiente.
+401 definitivo solicita login y retira la credencial local. Windows protege el
+refresh con DPAPI por cuenta del sistema. Android usa almacenamiento seguro.
+Ambos separan las credenciales por origen de Auth. Las credenciales móviles
+antiguas sin origen requieren iniciar sesión de nuevo. Si falla la lectura al
+abrir, se muestra login.
 
 Logout propone POST con refresh (incluso access expirado), revoca su sesión y
 tokens con motivo `logout` y outbox en transacción. 204 idempotente también para
