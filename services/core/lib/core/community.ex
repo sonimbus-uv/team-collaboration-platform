@@ -151,6 +151,7 @@ defmodule Core.Community do
             role: m.role,
             joined_at: m.joined_at,
             display_name: p.display_name,
+            avatar_id: p.avatar_id,
             account_status: p.account_status
           }
         )
@@ -161,8 +162,12 @@ defmodule Core.Community do
     end
   end
 
-  defp anonymize(%{account_status: :deleted} = member),
-    do: member |> Map.delete(:account_status) |> Map.put(:display_name, nil)
+  defp anonymize(%{account_status: :deleted} = member) do
+    member
+    |> Map.delete(:account_status)
+    |> Map.put(:display_name, nil)
+    |> Map.replace(:avatar_id, nil)
+  end
 
   defp anonymize(member), do: Map.delete(member, :account_status)
 

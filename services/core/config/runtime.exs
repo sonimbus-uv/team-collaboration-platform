@@ -65,6 +65,8 @@ if System.get_env("CORE_CONSUMERS_ENABLED") == "true" do
         raise("falta CORE_AMQP_URL para activar los consumidores de eventos")
 end
 
+config :core, Core.Profiles, auth_managed: System.get_env("CORE_PROFILE_AUTH_MANAGED") == "true"
+
 livekit_api_key = System.get_env("LIVEKIT_API_KEY")
 livekit_api_secret = System.get_env("LIVEKIT_API_SECRET")
 livekit_url = System.get_env("LIVEKIT_URL")
