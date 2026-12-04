@@ -1,16 +1,16 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use crate::{
+    config::service_policy::{
+        EMAIL_DELIVERY_TIMEOUT, EMAIL_LOCALE, SECURITY_NOTIFICATION_BATCH_SIZE,
+        SECURITY_NOTIFICATION_POLL_INTERVAL,
+    },
     ports::email_verification::VerificationEmailSender,
     repositories::security_notifications_repository::{
-        SecurityNotification, SecurityNotificationsRepository,
+        NotificationDeliveryFailure, SecurityNotification, SecurityNotificationsRepository,
+        MAX_NOTIFICATION_DELIVERY_ATTEMPTS,
     },
 };
-
-const DELIVERY_TIMEOUT: Duration = Duration::from_secs(12);
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
-const MAX_NOTIFICATIONS_PER_POLL: usize = 20;
-const MAX_DELIVERY_ATTEMPTS: i32 = 10;
 
 pub enum NotificationOutcome {
     Idle,
@@ -39,35 +39,46 @@ impl SecurityNotificationService {
             return Ok(NotificationOutcome::Idle);
         };
 
-        let result = tokio::time::timeout(
-            DELIVERY_TIMEOUT,
+        let delivery_result = tokio::time::timeout(
+            EMAIL_DELIVERY_TIMEOUT,
             self.sender
-                .send_security_notice(&notification.recipient_email, "es-MX"),
+                .send_security_notice(&notification.recipient_email, EMAIL_LOCALE),
         )
         .await;
-        match result {
+        match delivery_result {
             Ok(Ok(())) => Ok(if self.repository.delivered(&notification).await? {
                 NotificationOutcome::Delivered
             } else {
                 NotificationOutcome::Superseded
             }),
-            Ok(Err(_)) => {
-                self.retry_notification(&notification, "provider_failed")
-                    .await
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "Security notification delivery failed");
+                self.schedule_notification_retry(
+                    &notification,
+                    NotificationDeliveryFailure::ProviderFailed,
+                )
+                .await
             }
-            Err(_) => self.retry_notification(&notification, "timeout").await,
+            Err(error) => {
+                tracing::warn!(%error, "Security notification delivery timed out");
+                self.schedule_notification_retry(
+                    &notification,
+                    NotificationDeliveryFailure::TimedOut,
+                )
+                .await
+            }
         }
     }
 
-    async fn retry_notification(
+    async fn schedule_notification_retry(
         &self,
         notification: &SecurityNotification,
-        error_kind: &str,
+        failure: NotificationDeliveryFailure,
     ) -> Result<NotificationOutcome, sqlx::Error> {
-        if !self.repository.retry(notification, error_kind).await? {
+        if !self.repository.retry(notification, failure).await? {
             return Ok(NotificationOutcome::Superseded);
         }
-        if notification.attempt_count >= MAX_DELIVERY_ATTEMPTS {
+        if notification.attempt_count >= MAX_NOTIFICATION_DELIVERY_ATTEMPTS {
             Ok(NotificationOutcome::Exhausted)
         } else {
             Ok(NotificationOutcome::Retried)
@@ -75,7 +86,7 @@ impl SecurityNotificationService {
     }
 
     async fn process_batch(&self, shutdown: &tokio::sync::watch::Receiver<bool>) {
-        for _ in 0..MAX_NOTIFICATIONS_PER_POLL {
+        for _ in 0..SECURITY_NOTIFICATION_BATCH_SIZE {
             if *shutdown.borrow() {
                 break;
             }
@@ -85,8 +96,8 @@ impl SecurityNotificationService {
                     tracing::warn!("Security notification retry budget exhausted")
                 }
                 Ok(_) => {}
-                Err(_) => {
-                    tracing::warn!("Security notification processing unavailable");
+                Err(error) => {
+                    crate::db::log_database_error("Process security notification", &error);
                     break;
                 }
             }
@@ -94,7 +105,7 @@ impl SecurityNotificationService {
     }
 
     pub async fn run(self, mut shutdown: tokio::sync::watch::Receiver<bool>) -> anyhow::Result<()> {
-        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        let mut interval = tokio::time::interval(SECURITY_NOTIFICATION_POLL_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {

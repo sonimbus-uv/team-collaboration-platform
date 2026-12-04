@@ -26,22 +26,14 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
         if (cancelled.getAsBoolean()) {
             throw new GoogleException(GoogleError.CANCELLED);
         }
-        new WindowsGoogleProtocol().register();
         try (GoogleCallbackChannel active =
                         new GoogleCallbackChannel(
-                                attempt.attemptId(), GoogleCallbackChannel.directory());
-                GoogleBrowserWindow browserWindow =
-                        new GoogleBrowserWindow(attempt.authorizationUrl(), active.result())) {
+                                attempt.attemptId(), GoogleCallbackChannel.directory())) {
             channel = active;
             if (cancelled.getAsBoolean()) {
                 throw new GoogleException(GoogleError.CANCELLED);
             }
-            if (!Desktop.isDesktopSupported()
-                    || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                throw new GoogleException(GoogleError.BROWSER);
-            }
-            Desktop.getDesktop().browse(browserWindow.launchUri());
-            AuthLog.googleStage(GoogleStage.BROWSER_OPENED);
+            new WindowsGoogleProtocol().register();
             long remaining =
                     Math.min(
                             Duration.ofMinutes(10).toMillis(),
@@ -49,6 +41,8 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
             if (remaining <= 0) {
                 throw new GoogleException(GoogleError.EXPIRED);
             }
+            openBrowser(attempt);
+            AuthLog.googleStage(GoogleStage.BROWSER_OPENED);
             return active.result().get(remaining, TimeUnit.MILLISECONDS);
         } catch (TimeoutException expired) {
             throw new GoogleException(GoogleError.EXPIRED);
@@ -61,12 +55,20 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
             if (failed.getCause() instanceof GoogleException known) {
                 throw known;
             }
-            throw new GoogleException(GoogleError.INVALID_RESPONSE);
+            throw new GoogleException(GoogleError.INVALID_RESPONSE, null, failed.getCause());
         } catch (IOException | UnsupportedOperationException | SecurityException failure) {
             throw new GoogleException(GoogleError.BROWSER, null, failure);
         } finally {
             channel = null;
         }
+    }
+
+    private void openBrowser(GoogleAttempt attempt) throws IOException, GoogleException {
+        if (!Desktop.isDesktopSupported()
+                || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            throw new GoogleException(GoogleError.BROWSER);
+        }
+        Desktop.getDesktop().browse(attempt.authorizationUrl());
     }
 
     @Override

@@ -12,6 +12,7 @@ void main() {
   late DateTime now;
   late List<String> requests;
   late int status;
+  late String? problem;
   late AuthApiClient api;
   AuthRepository open() => AuthRepository(api, clock: () => now);
 
@@ -19,6 +20,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     now = DateTime.utc(2030);
     status = 200;
+    problem = null;
     requests = [];
     final client = MockClient((req) async {
       final body = jsonDecode(req.body);
@@ -31,6 +33,9 @@ void main() {
         expect(req.method, 'POST');
         expect(body.keys, ['refresh_token']);
         return http.Response('', status);
+      }
+      if (status != 200) {
+        return http.Response(jsonEncode({'type': problem}), status);
       }
       final n = requests.length;
       return http.Response(
@@ -69,6 +74,20 @@ void main() {
     expect(sessions.map((s) => s?.accessToken), ['access3', 'access3']);
   });
 
+  test('a saved session is only restored against its original Auth origin', () async {
+    await open().login(email: 'user@example.test', password: 'password');
+    final otherClient = MockClient((_) async => fail('Called a different Auth server'));
+    addTearDown(otherClient.close);
+    final other = AuthRepository(AuthApiClient(
+      baseUrl: Uri.parse('https://other.example.test'),
+      client: otherClient,
+    ));
+
+    expect(await other.restoreSession(), isNull);
+    expect(await open().restoreSession(), isNotNull);
+    expect(requests, ['login', 'refresh1']);
+  });
+
   test(
     'logout retries failed revocation and clears stored and cached sessions',
     () async {
@@ -98,7 +117,17 @@ void main() {
       }
       status = 200;
       final session = await open().restoreSession();
-      expect(session != null, code == 429 || code == 503);
+      expect(session != null, code == 429);
     });
   }
+
+  test('keeps a refresh token when Auth confirms a failed rotation did not commit', () async {
+    await open().login(email: 'user@example.test', password: 'password');
+    status = 503;
+    problem = '/problems/refresh-not-committed';
+    await expectLater(open().restoreSession(), throwsA(isA<LoginException>()));
+    status = 200;
+    expect(await open().restoreSession(), isNotNull);
+    expect(requests, ['login', 'refresh1', 'refresh1']);
+  });
 }

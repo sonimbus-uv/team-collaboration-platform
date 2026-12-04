@@ -143,7 +143,6 @@ __pycache__/
 .swiftpm/
 migrate_working_dir/
 **/doc/api/
-**/ios/Flutter/.last_build_id
 .pub-cache/
 .pub/
 app.*.symbols

@@ -1,8 +1,7 @@
 # Pruebas de Auth
 
-Esta guía contiene procedimientos reproducibles. Los resultados de ejecuciones
-anteriores pertenecen al [archivo histórico](history.md), no constituyen un
-resultado actual de CI y no deben usarse como una cantidad fija de pruebas.
+Esta guía explica cómo ejecutar las pruebas de Auth con dependencias aisladas.
+GitHub Actions registra el resultado de cada ejecución de CI.
 
 ## Dependencias y aislamiento
 
@@ -140,18 +139,16 @@ python3 scripts/auth/tests/test-auth-registration-code.py \
 
 El script comprueba el escenario de intentos independientes y el ciclo de sesión
 sin imprimir credenciales. HTTP loopback corresponde solo al entorno aislado.
-Las colecciones Postman se ejecutan según [desarrollo](development.md#arranque);
-validar la sintaxis de sus scripts no equivale a ejecutar las colecciones.
+Ejecuta las tres colecciones con [Newman en Vagrant](development.md#ejecutar-las-colecciones-con-newman).
 
 ## Evidencia de validación
 
-La [validación de integración del 2026-11-14](validation-2026-11-14.md) registra
-el entorno, los comandos, Postman y los límites de esa ejecución concreta.
+La [aceptación del MVP en Vagrant del 2026-12-03](acceptance-mvp-2026-12-03.md)
+registra las imágenes candidatas, Newman, los tiempos de revocación en Core y
+el ensayo de restauración de Auth.
 
 Cada PR registra alcance, comandos ejecutados, dependencias, resultados y pruebas
-omitidas con su motivo. Un resultado local no acredita CI remoto, despliegue,
-consumidores ni compatibilidad multinodo. Los informes antiguos se conservan
-separados de estas instrucciones y no se actualizan como si fueran una guía viva.
+omitidas con su motivo.
 
 Las pruebas de vinculación en `tests::google` cubren sesión autoritativa, evidencia
 vencida, reautenticación por contraseña, rechazo tras logout o cambio de credenciales,

@@ -84,6 +84,7 @@ async fn start() -> anyhow::Result<(watch::Sender<bool>, JoinSet<anyhow::Result<
         .init();
 
     let config = config::Config::from_env()?;
+    let event_publisher_config = config::EventPublisherConfig::from_env()?;
     anyhow::ensure!(
         !config.trusted_proxy_ips.is_empty(),
         "Configure the authorized Nginx peer"
@@ -132,7 +133,7 @@ async fn start() -> anyhow::Result<(watch::Sender<bool>, JoinSet<anyhow::Result<
         .await
         .map_err(|_| anyhow::anyhow!("Database migrations failed; check schema and permissions"))?;
 
-    let state = build_state(config, pool, token_issuer, auth_rate_limiter)?;
+    let state = build_state(config, pool.clone(), token_issuer, auth_rate_limiter)?;
     let cleanup_services = services::maintenance::CleanupServices {
         passwords: state.password_service.clone(),
         google: state.google_service.clone(),
@@ -146,6 +147,13 @@ async fn start() -> anyhow::Result<(watch::Sender<bool>, JoinSet<anyhow::Result<
     let (shutdown, public_shutdown) = watch::channel(false);
     let mut tasks = JoinSet::new();
     tasks.spawn(public.run(public_shutdown));
+    if let Some(publisher_config) = event_publisher_config {
+        tasks.spawn(services::event_publisher::run_event_publisher(
+            repositories::event_outbox_repository::EventOutboxRepository::new(pool),
+            publisher_config,
+            shutdown.subscribe(),
+        ));
+    }
     if let Some(internal) = internal {
         let stop = shutdown.subscribe();
         tasks.spawn(internal.run(stop));
@@ -259,7 +267,9 @@ fn build_state(
         .map(|secret| {
             services::password_service::PasswordService::new(
                 crate::services::password_service::PasswordServiceDependencies {
-                    pool: pool.clone(),
+                    repository: crate::repositories::passwords_repository::PasswordsRepository::new(
+                        pool.clone(),
+                    ),
                     passwords: password_processor.clone(),
                     sender: sender.clone(),
                     limiter: auth_rate_limiter.clone(),
@@ -272,9 +282,7 @@ fn build_state(
         .google
         .map(|google| {
             services::google_auth_service::GoogleAuthService::new(
-                repositories::federated_auth_repository::FederatedAuthRepository {
-                    pool: pool.clone(),
-                },
+                repositories::federated_auth_repository::FederatedAuthRepository::new(pool.clone()),
                 services::session_service::SessionService::new(
                     SessionsRepository::new(pool.clone()),
                     password_processor.clone(),
@@ -289,9 +297,7 @@ fn build_state(
         .as_ref()
         .map(|secret| {
             services::contact_email_service::ContactEmailService::new(
-                repositories::contact_email_repository::ContactEmailRepository {
-                    pool: pool.clone(),
-                },
+                repositories::contact_email_repository::ContactEmailRepository::new(pool.clone()),
                 sender.clone(),
                 auth_rate_limiter.clone(),
                 secret.as_bytes(),

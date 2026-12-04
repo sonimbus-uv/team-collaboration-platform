@@ -1,10 +1,17 @@
 use std::collections::HashMap;
 
+use anyhow::Context;
+
 use auth_service::google_oidc::config::GoogleOidcConfig;
 use reqwest::Url;
 use serde::Deserialize;
 
 use crate::dto::sessions::ClientType;
+
+const GOOGLE_AUTHORIZE_PATH: &str = "/api/v1/auth/google/authorize";
+const MAX_RETURN_TARGETS: usize = 16;
+const MAX_RETURN_TARGET_NAME_LENGTH: usize = 64;
+const MOBILE_RETURN_SCHEME: &str = "sonimbus";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,13 +35,12 @@ impl GoogleAuthConfig {
         targets: &str,
     ) -> anyhow::Result<Self> {
         let provider = GoogleOidcConfig::new(client_id, client_secret, callback)?;
-        let mut authorization_url =
-            Url::parse(callback).map_err(|_| anyhow::anyhow!("Invalid Google callback"))?;
-        authorization_url.set_path("/api/v1/auth/google/authorize");
-        let targets: HashMap<String, GoogleReturnTarget> = serde_json::from_str(targets)
-            .map_err(|_| anyhow::anyhow!("Invalid Google return targets"))?;
+        let mut authorization_url = Url::parse(callback).context("Parse Google callback URL")?;
+        authorization_url.set_path(GOOGLE_AUTHORIZE_PATH);
+        let targets: HashMap<String, GoogleReturnTarget> =
+            serde_json::from_str(targets).context("Parse Google return targets")?;
         anyhow::ensure!(
-            !targets.is_empty() && targets.len() <= 16,
+            !targets.is_empty() && targets.len() <= MAX_RETURN_TARGETS,
             "Invalid Google return targets"
         );
         for (name, target) in &targets {
@@ -54,14 +60,14 @@ impl GoogleAuthConfig {
 
 fn valid_target_name(name: &str) -> bool {
     !name.is_empty()
-        && name.len() <= 64
+        && name.len() <= MAX_RETURN_TARGET_NAME_LENGTH
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
 }
 
 fn valid_return_url(url: &Url) -> bool {
-    matches!(url.scheme(), "https" | "sonimbus")
+    matches!(url.scheme(), "https" | MOBILE_RETURN_SCHEME)
         && url.host_str().is_some()
         && url.username().is_empty()
         && url.password().is_none()
@@ -71,7 +77,7 @@ fn valid_return_url(url: &Url) -> bool {
 
 fn deserialize_url<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Url, D::Error> {
     let value = String::deserialize(deserializer)?;
-    Url::parse(&value).map_err(|_| serde::de::Error::custom("Invalid Google return target URL"))
+    Url::parse(&value).map_err(serde::de::Error::custom)
 }
 
 #[cfg(test)]

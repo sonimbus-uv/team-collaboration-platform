@@ -16,6 +16,14 @@ defmodule Core.Profiles do
   `{:error, :managed_by_auth}` sin cambiar nada.
   """
   def put_display_name(user_id, attrs) do
+    if Application.get_env(:core, __MODULE__, [])[:auth_managed] do
+      {:error, :managed_by_auth}
+    else
+      put_legacy_display_name(user_id, attrs)
+    end
+  end
+
+  defp put_legacy_display_name(user_id, attrs) do
     changeset = UserProfile.display_name_changeset(%UserProfile{user_id: user_id}, attrs)
 
     with {:ok, profile} <- Ecto.Changeset.apply_action(changeset, :update) do

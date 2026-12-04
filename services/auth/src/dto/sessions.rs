@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+
+pub(crate) const BEARER_TOKEN_TYPE: &str = "Bearer";
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Deserialize)]

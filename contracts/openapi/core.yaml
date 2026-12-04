@@ -1442,6 +1442,9 @@ components:
           description: >-
             Nulo si el usuario nunca guardó su nombre o si su cuenta está
             eliminada (se muestra anonimizado)
+        avatar_id:
+          type: [string, "null"]
+          description: Identificador del catálogo de Auth para el miembro.
     Permission:
       type: string
       enum: [invite_members, moderate, manage_channels, manage_projects, manage_group, manage_roles]

@@ -133,7 +133,7 @@ public class MainController implements Navigable, ContentHost {
             }
         });
         showGroupActions(null);
-        tasks.run(core::myProfile, profile -> {
+        tasks.run(core::myAuthProfile, profile -> {
             profile.ifPresentOrElse(this::showProfile, this::askDisplayName);
             loadGroups(null);
         }, this::showError);
@@ -159,7 +159,7 @@ public class MainController implements Navigable, ContentHost {
                 form.showError("El nombre visible debe tener entre 1 y 100 caracteres.");
                 return;
             }
-            form.runSubmission("Guardando…", () -> core.saveDisplayName(name),
+            form.runSubmission("Guardando…", () -> core.saveAuthProfile(name, null),
                     this::showProfile, this::formError);
         });
     }

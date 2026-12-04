@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,6 +13,7 @@ void main() {
   testWidgets(
     'register, resend, reject an invalid code and verify before login',
     (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
       final actions = <String>[];
       final client = MockClient((request) async {
         final action = request.url.pathSegments.last;
@@ -52,6 +54,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(SonimbusApp(authRepository: repo));
+      await tester.pumpAndSettle();
       Future<void> tap(String label) async {
         final target = find.text(label).last;
         await tester.ensureVisible(target);

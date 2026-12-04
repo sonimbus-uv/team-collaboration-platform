@@ -1498,45 +1498,6 @@
     -fx-font-family: "IBM Plex Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
 }
 
-.row-list,
-.row-list > .virtual-flow > .clipped-container > .sheet {
-    -fx-background-color: -sn-surface;
-    -fx-background-insets: 0;
-    -fx-padding: 0;
-}
-
-.row-list {
-    -fx-border-color: -sn-divider;
-    -fx-border-width: 1;
-}
-
-.row-list:focused {
-    -fx-border-color: -sn-accent;
-}
-
-.row-list .list-cell {
-    -fx-background-color: -sn-surface;
-    -fx-text-fill: -sn-text;
-    -fx-font-size: 15px;
-    -fx-padding: 0 8 0 8;
-    -fx-pref-height: 48;
-    -fx-border-color: transparent transparent -sn-divider transparent;
-    -fx-border-width: 0 0 1 0;
-}
-
-.row-list .list-cell:empty {
-    -fx-border-color: transparent;
-}
-
-.row-list .list-cell:filled:hover {
-    -fx-background-color: -sn-hover;
-}
-
-.row-list:focused .list-cell:filled:focused {
-    -fx-border-color: -sn-accent;
-    -fx-border-width: 2;
-}
-
 .modal-scrim {
     -fx-background-color: rgba(25, 20, 35, 0.55);
 }
@@ -2081,14 +2042,6 @@
 }
 
 .data-table .table-row-cell:filled:selected {
-    -fx-background-color: -sn-accent-soft;
-    -fx-text-fill: -sn-text;
-    -fx-font-weight: bold;
-    -fx-border-color: -sn-primary;
-    -fx-border-width: 0 0 0 3;
-}
-
-.row-list .list-cell:filled:selected {
     -fx-background-color: -sn-accent-soft;
     -fx-text-fill: -sn-text;
     -fx-font-weight: bold;

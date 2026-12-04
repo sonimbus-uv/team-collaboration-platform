@@ -12,7 +12,7 @@ public record ApiConfig(URI authBaseUrl, URI coreBaseUrl, Duration connectTimeou
     static final String AUTH_URL_PROPERTY = "sonimbus.auth.url";
     static final String AUTH_URL_ENV = "SONIMBUS_AUTH_URL";
 
-    static final String DEFAULT_AUTH_URL = "http://192.168.33.30:3001";
+    static final String DEFAULT_AUTH_URL = "https://auth-pruebas.sonimbus.app";
 
     static final String CORE_URL_PROPERTY = "sonimbus.core.url";
     static final String CORE_URL_ENV = "SONIMBUS_CORE_URL";

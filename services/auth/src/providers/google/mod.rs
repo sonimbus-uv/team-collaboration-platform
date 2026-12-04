@@ -19,7 +19,7 @@ use crate::federated_identity::{
 use config::GoogleOidcConfig;
 use keys::SigningKeyCache;
 
-const ISSUER: &str = "https://accounts.google.com";
+pub const ISSUER: &str = "https://accounts.google.com";
 const AUTHORIZATION_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 const JWKS_ENDPOINT: &str = "https://www.googleapis.com/oauth2/v3/certs";

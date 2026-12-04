@@ -4,7 +4,7 @@ use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
 pub enum PasswordProcessingError {
-    Busy,
+    Busy(tokio::sync::TryAcquireError),
     Hashing(PasswordHashingError),
     Worker(tokio::task::JoinError),
 }
@@ -12,7 +12,7 @@ pub enum PasswordProcessingError {
 impl std::fmt::Debug for PasswordProcessingError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Busy => formatter.write_str("Busy"),
+            Self::Busy(error) => formatter.debug_tuple("Busy").field(error).finish(),
             Self::Hashing(error) => formatter.debug_tuple("Hashing").field(error).finish(),
             Self::Worker(_) => formatter.write_str("Worker"),
         }
@@ -22,19 +22,19 @@ impl std::fmt::Debug for PasswordProcessingError {
 #[derive(Clone)]
 pub struct PasswordProcessor {
     hasher: Arc<dyn PasswordHasher>,
-    slots: Arc<Semaphore>,
+    hashing_slots: Arc<Semaphore>,
 }
 
 impl PasswordProcessor {
     pub fn new(hasher: Arc<dyn PasswordHasher>, max_concurrent_operations: usize) -> Self {
         Self {
             hasher,
-            slots: Arc::new(Semaphore::new(max_concurrent_operations)),
+            hashing_slots: Arc::new(Semaphore::new(max_concurrent_operations)),
         }
     }
 
     pub async fn hash(&self, password: String) -> Result<String, PasswordProcessingError> {
-        self.run(password, |hasher, password| hasher.hash_password(password))
+        self.run_password_operation(password, |hasher, password| hasher.hash_password(password))
             .await
     }
 
@@ -43,25 +43,29 @@ impl PasswordProcessor {
         password: String,
         expected_hash: Option<String>,
     ) -> Result<bool, PasswordProcessingError> {
-        self.run(password, move |hasher, password| match expected_hash {
-            Some(hash) => hasher.verify_password(password, &hash),
+        self.run_password_operation(password, move |hasher, password| match expected_hash {
+            Some(stored_hash) => hasher.verify_password(password, &stored_hash),
             // Missing accounts still perform password work to reduce timing differences.
             None => hasher.hash_password(password).map(|_| false),
         })
         .await
     }
 
-    async fn run<T, F>(&self, password: String, operation: F) -> Result<T, PasswordProcessingError>
+    async fn run_password_operation<T, F>(
+        &self,
+        password: String,
+        operation: F,
+    ) -> Result<T, PasswordProcessingError>
     where
         T: Send + 'static,
         F: FnOnce(&dyn PasswordHasher, &str) -> Result<T, PasswordHashingError> + Send + 'static,
     {
         let password = Zeroizing::new(password);
         let permit = self
-            .slots
+            .hashing_slots
             .clone()
             .try_acquire_owned()
-            .map_err(|_| PasswordProcessingError::Busy)?;
+            .map_err(PasswordProcessingError::Busy)?;
         let hasher = self.hasher.clone();
 
         tokio::task::spawn_blocking(move || {
@@ -146,11 +150,11 @@ mod tests {
             processor
                 .verify("test".into(), Some("test-hash".into()))
                 .await,
-            Err(PasswordProcessingError::Busy)
+            Err(PasswordProcessingError::Busy(_))
         ));
         release.send(()).unwrap();
         assert_eq!(worker.await.unwrap().unwrap(), "test-hash");
-        assert_eq!(processor.slots.available_permits(), 1);
+        assert_eq!(processor.hashing_slots.available_permits(), 1);
     }
 
     #[tokio::test]
@@ -167,11 +171,11 @@ mod tests {
         assert!(request.await.unwrap_err().is_cancelled());
         assert!(matches!(
             processor.hash("other".into()).await,
-            Err(PasswordProcessingError::Busy)
+            Err(PasswordProcessingError::Busy(_))
         ));
         release.send(()).unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
-            while processor.slots.available_permits() == 0 {
+            while processor.hashing_slots.available_permits() == 0 {
                 tokio::task::yield_now().await;
             }
         })
@@ -241,7 +245,7 @@ mod tests {
                 PasswordHashingError::HashFailed
             ))
         ));
-        assert_eq!(processor.slots.available_permits(), 1);
+        assert_eq!(processor.hashing_slots.available_permits(), 1);
         assert!(matches!(
             processor
                 .verify("test".into(), Some("invalid".into()))
@@ -250,11 +254,11 @@ mod tests {
                 PasswordHashingError::InvalidHash
             ))
         ));
-        assert_eq!(processor.slots.available_permits(), 1);
+        assert_eq!(processor.hashing_slots.available_permits(), 1);
         assert!(matches!(
             processor.hash("panic".into()).await,
             Err(PasswordProcessingError::Worker(_))
         ));
-        assert_eq!(processor.slots.available_permits(), 1);
+        assert_eq!(processor.hashing_slots.available_permits(), 1);
     }
 }

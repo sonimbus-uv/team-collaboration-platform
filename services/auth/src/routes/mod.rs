@@ -124,6 +124,14 @@ pub fn router(state: AppState) -> Router {
         ))
         .layer(middleware::from_fn(crate::handlers::secure_headers));
 
+    let profile_routes = Router::new()
+        .route(
+            "/api/v1/auth/profile",
+            get(crate::handlers::profile::read).put(crate::handlers::profile::update),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(4096))
+        .layer(middleware::from_fn(crate::handlers::secure_headers));
+
     let registration_routes = Router::new()
         .route("/api/v1/auth/register", post(auth::register))
         .route(
@@ -149,6 +157,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/health/db", get(health_db))
         .route("/health/redis", get(health_redis))
+        .merge(profile_routes)
         .merge(contact_routes)
         .merge(google_routes)
         .merge(registration_routes)
@@ -168,7 +177,9 @@ async fn limit_auth_requests(
     };
 
     let respond_with_protection_error = |is_browser_request, error| {
-        if auth_operation.is_session() {
+        if auth_operation == AuthOperation::Refresh {
+            crate::handlers::sessions::refresh_failure(crate::handlers::sessions::protection(error))
+        } else if auth_operation.is_session() {
             crate::handlers::sessions::protection(error)
         } else {
             protection_error_response(is_browser_request, error)

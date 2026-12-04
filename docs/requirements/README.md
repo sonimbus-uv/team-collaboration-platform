@@ -20,7 +20,7 @@ Los requisitos nuevos siguen el formato de la sección 6 de [`STANDARD_DEVELOPME
 | Voz | Canales de voz con control de micrófono (D-01) y video de cámara (D-31) | Publicar pantalla compartida; transcripción y resumen de reuniones |
 | Reportes | Reportes básicos de actividad; exportación a PDF o CSV (prioridad baja) | — |
 | Notificaciones | Notificaciones internas en tiempo real | Notificaciones push en móvil |
-| Clientes | Escritorio (JavaFX) y móvil (Flutter) | — |
+| Clientes | Escritorio (JavaFX) y Android (Flutter) | — |
 | Fuera del alcance | Cliente web | — |
 
 ## Trazabilidad por módulo
