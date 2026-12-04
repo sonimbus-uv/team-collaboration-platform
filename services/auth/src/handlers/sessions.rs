@@ -57,7 +57,17 @@ pub async fn refresh(
 
     match state.sessions().refresh(&request.refresh_token).await {
         Ok(tokens) => protected(Json(tokens).into_response()),
-        Err(error) => from_error(error),
+        Err(error) => refresh_failure(from_error(error)),
+    }
+}
+
+pub(crate) fn refresh_failure(response: Response) -> Response {
+    if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+        // A failed SQL COMMIT is reported separately as 500. Only Auth can
+        // attest that the refresh token remains safe to retry after a 503.
+        problem(StatusCode::SERVICE_UNAVAILABLE, "refresh-not-committed")
+    } else {
+        response
     }
 }
 

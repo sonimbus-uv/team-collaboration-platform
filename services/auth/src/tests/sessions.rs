@@ -709,7 +709,7 @@ async fn redis_outage_rejects_session_http_without_consuming_refresh(pool: PgPoo
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(headers["cache-control"], "no-store");
-    assert_eq!(body["type"], "/problems/auth-unavailable");
+    assert_eq!(body["type"], "/problems/refresh-not-committed");
     assert!(is_unrevoked(&pool, tokens.sid).await);
     service.refresh(&tokens.refresh_token).await.unwrap();
 }

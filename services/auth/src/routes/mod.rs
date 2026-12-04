@@ -168,7 +168,9 @@ async fn limit_auth_requests(
     };
 
     let respond_with_protection_error = |is_browser_request, error| {
-        if auth_operation.is_session() {
+        if auth_operation == AuthOperation::Refresh {
+            crate::handlers::sessions::refresh_failure(crate::handlers::sessions::protection(error))
+        } else if auth_operation.is_session() {
             crate::handlers::sessions::protection(error)
         } else {
             protection_error_response(is_browser_request, error)

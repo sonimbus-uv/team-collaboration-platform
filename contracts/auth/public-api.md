@@ -181,11 +181,9 @@ Cliente coordina un único refresh en vuelo por sesión entre tareas/procesos qu
 compartan llavero; actualiza llavero antes de liberar nuevas renovaciones y
 reemplaza access en memoria. No reintentar un refresh consumido. Timeout, conexión
 cortada o respuesta ilegible tras envío implican resultado incierto: abandonar
-restauración y pedir login; no continuar usando el refresh anterior. Un 503
-explícito indica indisponibilidad y no borra automáticamente refresh; el servidor
-debe emitirlo solo sin éxito confirmado y documentar no consumo. Si el cliente no
-puede distinguir ese resultado de uno incierto, exige login sin reintento.
-Fallo al guardar sucesor en llavero: política pendiente, sin persistencia en claro.
+restauración y pedir login. El `503 /problems/refresh-not-committed` de Auth
+confirma que la rotación no se consolidó. El cliente puede conservar el refresh
+ante ese resultado o un 429. Un 503 genérico se trata como resultado incierto.
 
 ### Restauración y logout
 
