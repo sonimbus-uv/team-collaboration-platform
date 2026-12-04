@@ -65,6 +65,11 @@ class AuthRepository {
         }
       });
 
+  Future<AuthProfile> profile() => _withSession(_api.profile);
+
+  Future<AuthProfile> updateProfile(String name, String? avatar) =>
+      _withSession((token) => _api.updateProfile(token, name, avatar));
+
   Future<ContactEmail> contactEmail() => _withSession(_api.contactEmail);
   Future<String?> requestContactCode(String email) =>
       _withSession((token) => _api.requestContactCode(token, email));

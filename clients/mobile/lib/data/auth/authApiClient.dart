@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 
 import 'registrationAttempt.dart';
 
+typedef AuthProfile = ({String? displayName, String? avatarId});
+
 typedef ContactEmail = ({String? email, bool verified, String? pending});
 
 enum LoginFailure { invalidCredentials, connection, invalidResponse, server }
@@ -348,6 +350,42 @@ class AuthApiClient {
   Future<void> logout(String token) async {
     await _post('logout', {'refresh_token': token}, 204);
   }
+
+  Future<AuthProfile> profile(String token) async {
+    final response = await _checked(
+      _client.get(
+        _baseUrl.resolve('/api/v1/auth/profile'),
+        headers: {'Authorization': 'Bearer $token'},
+      ),
+      200,
+    );
+    return _profile(response);
+  }
+
+  Future<AuthProfile> updateProfile(
+    String token,
+    String name,
+    String? avatar,
+  ) async {
+    final response = await _checked(
+      _client.put(
+        _baseUrl.resolve('/api/v1/auth/profile'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'display_name': name, 'avatar_id': avatar}),
+      ),
+      200,
+    );
+    return _profile(response);
+  }
+
+  AuthProfile _profile(http.Response response) => switch (_json(response)) {
+    {'display_name': String? name, 'avatar_id': String? avatar} =>
+      (displayName: name, avatarId: avatar),
+    _ => throw const LoginException(LoginFailure.invalidResponse),
+  };
 
   Future<http.Response> _post(
     String action,

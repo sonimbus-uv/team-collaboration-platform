@@ -15,6 +15,8 @@ class _Repository extends Fake implements AuthRepository {
   @override
   Future<AuthSession?> restoreSession() async => restored;
 
+  @override
+  Future<AuthProfile> profile() async => (displayName: 'Ana', avatarId: 'sun');
 
   @override
   Future<void> logout() async {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'contact-email.dart';
 
 import '../../ViewModels/profile/profileViewModel.dart';
+import '../../data/auth/authApiClient.dart';
 import '../../data/auth/authRepository.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
@@ -20,16 +21,76 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Controladores de texto
   final _linkPassword = TextEditingController();
-  final _nameController = TextEditingController(text: 'Luis Vázquez');
+  final _nameController = TextEditingController();
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
   // Estados visuales
-  int _selectedAvatarIndex = 0;
+  static const _avatars = <(String?, String, String)>[
+    (null, 'Sin avatar', '●'),
+    ('sun', 'Sol', '☀'),
+    ('mountain', 'Montaña', '⛰'),
+    ('wave', 'Ola', '🌊'),
+    ('leaf', 'Hoja', '🍃'),
+    ('moon', 'Luna', '☾'),
+    ('star', 'Estrella', '★'),
+  ];
+  AuthProfile? _profile;
+  String? _selectedAvatar;
+  String? _profileMessage;
+  bool _profileBusy = true;
   bool _obscureCurrentPwd = true;
   bool _obscureNewPwd = true;
   bool _obscureConfirmPwd = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() => _runProfileAction(widget.repository.profile);
+
+  Future<void> _saveProfile() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty || name.runes.length > 100) {
+      setState(() => _profileMessage = 'Escribe un nombre de 1 a 100 caracteres.');
+      return;
+    }
+    await _runProfileAction(
+      () => widget.repository.updateProfile(name, _selectedAvatar),
+      success: 'Perfil actualizado.',
+    );
+  }
+
+  Future<void> _runProfileAction(
+    Future<AuthProfile> Function() action, {
+    String? success,
+  }) async {
+    setState(() {
+      _profileBusy = true;
+      _profileMessage = null;
+    });
+    try {
+      final profile = await action();
+      if (!mounted) return;
+      _profile = profile;
+      _restoreProfileFields();
+      _profileMessage = success;
+    } on Exception {
+      _profileMessage = success == null
+          ? 'No se pudo cargar el perfil.'
+          : 'No se pudo guardar el perfil.';
+    } finally {
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  void _restoreProfileFields() {
+    _nameController.text = _profile?.displayName ?? '';
+    _selectedAvatar = _profile?.avatarId;
+  }
 
   @override
   void dispose() {
@@ -284,7 +345,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             alignment: Alignment.center,
             child: Text(
-              '?',
+              _avatars
+                  .firstWhere((avatar) => avatar.$1 == _selectedAvatar,
+                      orElse: () => _avatars.first)
+                  .$3,
               style: TextStyle(
                 color: colorScheme.primary,
                 fontSize: 28,
@@ -298,6 +362,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _buildFieldLabel('Nombre', colorScheme),
           TextFormField(
             controller: _nameController,
+            enabled: _profile != null && !_profileBusy,
             cursorColor: colorScheme.primary,
             style: TextStyle(color: colorScheme.onSurface),
             decoration: _inputDecoration(),
@@ -315,7 +380,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             spacing: 12,
             runSpacing: 12,
             children: List.generate(
-              5,
+              _avatars.length,
               (index) => _buildAvatarOption(index, colorScheme, appColors),
             ),
           ),
@@ -325,23 +390,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Row(
             children: [
               ElevatedButton(
-                onPressed: () {
-                  // TODO: Lógica CU-07 Guardar perfil
-                },
+                onPressed: _profileBusy ? null : _profile == null ? _loadProfile : _saveProfile,
                 style: _primaryButtonStyle(colorScheme),
-                child: const Text('Guardar perfil'),
+                child: Text(_profile == null && !_profileBusy ? 'Volver a cargar' : 'Guardar perfil'),
               ),
               const SizedBox(width: 12),
               OutlinedButton(
-                onPressed: () {
-                  _nameController.text = 'Luis Vázquez';
-                  setState(() => _selectedAvatarIndex = 0);
-                },
+                onPressed: _profileBusy || _profile == null
+                    ? null
+                    : () => setState(_restoreProfileFields),
                 style: _secondaryButtonStyle(colorScheme),
                 child: const Text('Descartar'),
               ),
             ],
           ),
+          if (_profileBusy) const LinearProgressIndicator(),
+          if (_profileMessage != null) Text(_profileMessage!),
         ],
       ),
     );
@@ -580,13 +644,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ColorScheme colorScheme,
     AppThemeColors appColors,
   ) {
-    final isSelected = _selectedAvatarIndex == index;
+    final avatar = _avatars[index];
+    final isSelected = _selectedAvatar == avatar.$1;
     return Semantics(
       button: true,
       selected: isSelected,
-      label: 'Avatar ${index + 1}',
+      label: avatar.$2,
       child: GestureDetector(
-        onTap: () => setState(() => _selectedAvatarIndex = index),
+        onTap: _profileBusy || _profile == null
+            ? null
+            : () => setState(() => _selectedAvatar = avatar.$1),
         child: Container(
           width: 48,
           height: 48,
@@ -599,12 +666,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           alignment: Alignment.center,
-          child: Icon(
-            isSelected ? Icons.check : Icons.person_outline,
-            color: isSelected
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
-          ),
+          child: Text(avatar.$3),
         ),
       ),
     );
