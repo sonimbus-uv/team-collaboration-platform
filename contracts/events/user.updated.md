@@ -28,7 +28,7 @@ exchange `sonimbus.events` y clave de ruteo `user.updated`.
 |---|---|
 | `user_id` | Cuenta (`auth.accounts.id`) |
 | `display_name` | Nombre visible vigente |
-| `avatar_id` | Archivo del avatar o `null` |
+| `avatar_id` | Identificador del catálogo de Auth o `null` |
 | `account_status` | `active`, `suspended` o `deleted` |
 | `version` | Entero que sube con cada cambio de la cuenta; empieza en 1 |
 
@@ -40,6 +40,5 @@ exchange `sonimbus.events` y clave de ruteo `user.updated`.
 - **Mensajes inválidos.** Un evento con versión de contrato desconocida, esquema inválido o más de 8 KiB va a la cola de mensajes fallidos, sin reintento infinito.
 - **Cola de Core.** Durable `core.user-updated.v1`, enlazada a `user.updated`, con su cola de mensajes fallidos (propuesta; el nombre sigue el patrón de D-28).
 
-## Pendiente
-
-Auth todavía no publica este evento. Mientras tanto Core mantiene el perfil con `PUT /api/v1/me/profile` (SIM-02).
+Auth registra el evento al guardar el perfil o cambiar el estado de una cuenta
+con perfil. El overlay de eventos activa la publicación y la proyección de Core.

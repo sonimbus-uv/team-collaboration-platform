@@ -204,6 +204,17 @@ Todas las respuestas de tokens y errores: `Cache-Control: no-store`; HTTPS.
 400 entrada inválida, 429 límites públicos (Retry-After), 503 indisponibilidad,
 500 fallo interno. Los errores usan Problem Details; no reutilizar cambios de #14.
 
+## Perfil
+
+`GET /api/v1/auth/profile` consulta el perfil del titular de un access token con
+sesión vigente. Devuelve `user_id`, `display_name`, `avatar_id` y `version`. Un
+perfil todavía sin capturar tiene nombre y avatar nulos, con versión 0.
+
+`PUT /api/v1/auth/profile` recibe un nombre visible de 1–100 caracteres después
+de recortar espacios y un avatar del catálogo `sun`, `mountain`, `wave`, `leaf`,
+`moon`, `star` o `null`. Auth guarda el perfil y encola `user.updated` en una
+transacción. Guardar los mismos valores conserva la versión y el evento previo.
+
 ## Contraseñas
 
 Contrato 0.1.0 con diseño aprobado el 2026-11-03 e implementación local con

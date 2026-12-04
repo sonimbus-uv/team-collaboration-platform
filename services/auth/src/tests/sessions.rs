@@ -860,6 +860,47 @@ async fn http_contract_headers_gate_and_redaction(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn profile_write_uses_the_active_session_and_emits_only_changes(pool: PgPool) {
+    let account = create_account(&pool).await;
+    let service = service(&pool);
+    let tokens = service.login(request(ClientType::Desktop)).await.unwrap();
+    let router = test_router(&pool, true);
+    let update = || {
+        Request::builder()
+            .method("PUT")
+            .uri("/api/v1/auth/profile")
+            .header("authorization", format!("Bearer {}", tokens.access_token))
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"display_name":" Ana ","avatar_id":"sun"}"#))
+            .unwrap()
+    };
+
+    for _ in 0..2 {
+        let response = router.clone().oneshot(update()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["display_name"], "Ana");
+        assert_eq!(body["version"], 1);
+    }
+    let events: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT event FROM auth.profile_outbox")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["type"], "user.updated");
+    assert_eq!(events[0]["payload"]["user_id"], account.to_string());
+    assert_eq!(events[0]["payload"]["avatar_id"], "sun");
+
+    service.logout(&tokens.refresh_token).await.unwrap();
+    assert_eq!(
+        router.oneshot(update()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn google_session_without_contact_refreshes_and_is_authoritative_without_enabling_local_login(
     pool: PgPool,
 ) {
