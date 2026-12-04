@@ -40,7 +40,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
-        let server_addr = optional_string_env("SERVER_ADDR", "0.0.0.0:3001")?;
+        let server_addr = optional_string_env("SERVER_ADDR", "127.0.0.1:3001")?;
 
         let trusted_proxy_ips = match env::var("TRUSTED_PROXY_IPS") {
             Ok(value) => parse_trusted_proxy_ips(&value)?,

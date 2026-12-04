@@ -57,12 +57,31 @@ config :core, Core.Scylla,
   nodes: System.get_env("CORE_SCYLLA_NODES", "localhost:9042") |> String.split(",", trim: true),
   keyspace: System.get_env("CORE_SCYLLA_KEYSPACE", "sonimbus_core")
 
+if System.get_env("CORE_CONSUMERS_ENABLED") == "true" do
+  config :core, Core.Events,
+    consumers: true,
+    amqp_url:
+      System.get_env("CORE_AMQP_URL") ||
+        raise("falta CORE_AMQP_URL para activar los consumidores de eventos")
+end
+
+livekit_api_key = System.get_env("LIVEKIT_API_KEY")
+livekit_api_secret = System.get_env("LIVEKIT_API_SECRET")
+livekit_url = System.get_env("LIVEKIT_URL")
+
+if (config_env() != :test and livekit_api_key) && livekit_api_secret && livekit_url do
+  config :core, Core.Voice,
+    api_key: livekit_api_key,
+    api_secret: livekit_api_secret,
+    url: livekit_url
+end
+
 # Verificación del access JWT de Auth (contracts/token-profile.md). El issuer
 # debe ser igual a AUTH_JWT_ISSUER de Auth; las pruebas usan config/test.exs.
 if config_env() in [:dev, :prod] do
   {default_issuer, default_jwks_url} =
     if config_env() == :dev,
-      do: {"https://auth.example.invalid", "http://localhost:3001/.well-known/jwks.json"},
+      do: {"https://auth.example.invalid", "https://localhost:8443/.well-known/jwks.json"},
       else: {nil, nil}
 
   jwt_issuer =

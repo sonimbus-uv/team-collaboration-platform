@@ -5,7 +5,6 @@
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.ComboBox?>
-<?import javafx.scene.control.DatePicker?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TableColumn?>
@@ -47,7 +46,6 @@
                     <ColumnConstraints/>
                     <ColumnConstraints/>
                     <ColumnConstraints/>
-                    <ColumnConstraints/>
                 </columnConstraints>
 
                 <TextField fx:id="searchField" promptText="Nombre del archivo"
@@ -72,29 +70,22 @@
                 <Label text="Tipo" labelFor="$typeCombo" styleClass="filter-label"
                     GridPane.rowIndex="0" GridPane.columnIndex="1"/>
 
-                <ComboBox fx:id="channelCombo" prefWidth="170" promptText="Todos los canales"
-                    accessibleText="Filtrar por canal" onAction="#onApplyFilters"
-                    GridPane.rowIndex="1" GridPane.columnIndex="2"/>
-                <Label text="Canal" labelFor="$channelCombo" styleClass="filter-label"
-                    GridPane.rowIndex="0" GridPane.columnIndex="2"/>
-
                 <ComboBox fx:id="dateCombo" prefWidth="190" accessibleText="Filtrar por fecha"
-                    onAction="#onDateFilterChanged" GridPane.rowIndex="1" GridPane.columnIndex="3">
+                    onAction="#onApplyFilters" GridPane.rowIndex="1" GridPane.columnIndex="2">
                     <items>
                         <FXCollections fx:factory="observableArrayList">
                             <String fx:value="Cualquier fecha"/>
                             <String fx:value="Últimos 7 días"/>
                             <String fx:value="Últimos 30 días"/>
-                            <String fx:value="Rango personalizado…"/>
                         </FXCollections>
                     </items>
                 </ComboBox>
                 <Label text="Fecha" labelFor="$dateCombo" styleClass="filter-label"
-                    GridPane.rowIndex="0" GridPane.columnIndex="3"/>
+                    GridPane.rowIndex="0" GridPane.columnIndex="2"/>
 
                 <!-- Modo de vista -->
                 <HBox styleClass="segmented" accessibleText="Vista" GridPane.rowIndex="1"
-                    GridPane.columnIndex="4">
+                    GridPane.columnIndex="3">
                     <ToggleButton fx:id="listViewToggle" text="Lista" selected="true"
                         toggleGroup="$viewModeGroup" styleClass="button-secondary, segment-left"
                         accessibleText="Ver como lista" onAction="#onViewModeChanged"/>
@@ -102,20 +93,6 @@
                         toggleGroup="$viewModeGroup" styleClass="button-secondary, segment-right"
                         accessibleText="Ver como cuadrícula" onAction="#onViewModeChanged"/>
                 </HBox>
-            </GridPane>
-
-            <!-- Rango personalizado de fechas, oculto por defecto -->
-            <GridPane fx:id="customRangeBox" hgap="12" vgap="4" visible="false" managed="false">
-                <DatePicker fx:id="startDatePicker" prefWidth="170" promptText="dd/mm/aaaa"
-                    accessibleText="Fecha inicial" onAction="#onApplyFilters"
-                    GridPane.rowIndex="1" GridPane.columnIndex="0"/>
-                <Label text="Desde" labelFor="$startDatePicker" styleClass="filter-label"
-                    GridPane.rowIndex="0" GridPane.columnIndex="0"/>
-                <DatePicker fx:id="endDatePicker" prefWidth="170" promptText="dd/mm/aaaa"
-                    accessibleText="Fecha final" onAction="#onApplyFilters" GridPane.rowIndex="1"
-                    GridPane.columnIndex="1"/>
-                <Label text="Hasta" labelFor="$endDatePicker" styleClass="filter-label"
-                    GridPane.rowIndex="0" GridPane.columnIndex="1"/>
             </GridPane>
         </VBox>
     </top>

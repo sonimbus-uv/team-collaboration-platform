@@ -1,7 +1,13 @@
 package mx.uv.sonimbus.desktop.ui.theme;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import javafx.application.Platform;
@@ -19,6 +25,7 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.WritableImage;
+import javafx.scene.input.Clipboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
@@ -41,7 +48,11 @@ import mx.uv.sonimbus.desktop.ui.auth.common.AuthMessages;
 import mx.uv.sonimbus.desktop.ui.auth.registration.VerifyAccountParams;
 import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.Group;
+import mx.uv.sonimbus.desktop.data.core.Invitation;
+import mx.uv.sonimbus.desktop.data.core.MessagePage;
 import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
@@ -57,11 +68,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
+import org.testfx.util.WaitForAsyncUtils;
 
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -77,6 +91,8 @@ class ThemeIntegrationTest {
     private ViewManager views;
     private Preferences preferences;
     private final AuthApi authApi = mock(AuthApi.class);
+    private final CoreApi core = mock(CoreApi.class);
+    private final RealtimeClient realtime = mock(RealtimeClient.class);
 
     @Start
     void start(Stage stage) throws Exception {
@@ -86,11 +102,10 @@ class ThemeIntegrationTest {
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, themes);
         SessionService session = new SessionService(new HttpAuthenticationGateway(authApi));
-        CoreApi core = mock(CoreApi.class);
         when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         controllers
                 .register(CoreApi.class, core)
-                .register(RealtimeClient.class, mock(RealtimeClient.class))
+                .register(RealtimeClient.class, realtime)
                 .register(VoiceService.class, mock(VoiceService.class))
                 .register(OutboxService.class, new OutboxService(mock(OutboxStore.class), session))
                 .register(GoogleService.class, mock(GoogleService.class))
@@ -166,20 +181,38 @@ class ThemeIntegrationTest {
                         root = stage.getScene().getRoot();
                         root.applyCss();
                         root.layout();
-                        assertEquals(
-                                theme, ((ThemeSelector) root.lookup(".theme-selector")).getValue());
+                        assertNull(root.lookup(".theme-selector"));
+                        assertEquals("Mi perfil", ((Button) root.lookup("#profileButton")).getText());
+                        assertFalse(root.lookup("#groupPanel").isVisible());
                         assertColor(
-                                theme == Theme.LIGHT ? "#F1EBFA" : "#251C33",
-                                background((Region) root.lookup(".channels-column")));
+                                theme == Theme.LIGHT ? "#E3D5F0" : "#15101F",
+                                background((Region) root.lookup(".groups-rail")));
+                        @SuppressWarnings("unchecked")
+                        ListView<Group> groups = (ListView<Group>) root.lookup("#groupsList");
+                        groups.getItems().setAll(
+                                new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null));
+                        groups.getSelectionModel().select(0);
+                        @SuppressWarnings("unchecked")
+                        ListView<Channel> textChannels =
+                                (ListView<Channel>) root.lookup("#textChannelsList");
+                        textChannels.getItems().setAll(
+                                new Channel("c1", "g1", "general", null, "text", "member", null),
+                                new Channel("c2", "g1", "anuncios", null, "text", "member", null));
                         @SuppressWarnings("unchecked")
                         ListView<Channel> channels =
-                                (ListView<Channel>) root.lookup("#textChannelsList");
+                                (ListView<Channel>) root.lookup("#voiceChannelsList");
                         channels.getItems().setAll(
-                                new Channel("c1", "g1", "general", null, "text", "member", null),
-                                new Channel("c2", "g1", "equipo", null, "text", "member", null));
+                                new Channel("c3", "g1", "sala-de-equipo", null, "voice", "member", null));
                         channels.getSelectionModel().select(0);
                         root.applyCss();
                         root.layout();
+                        assertColor(
+                                theme == Theme.LIGHT ? "#F1EBFA" : "#251C33",
+                                background((Region) root.lookup("#groupPanel")));
+                        Label groupName = (Label) root.lookup("#groupNameLabel");
+                        Label groupInitials = (Label) root.lookup("#groupInitialsLabel");
+                        assertEquals("Equipo Aurora", ((Text) groupName.lookup(".text")).getText());
+                        assertEquals("EA", ((Text) groupInitials.lookup(".text")).getText());
                         Region selected = (Region) channels.lookup(".list-cell:selected");
                         assertNotNull(selected);
                         assertColor(
@@ -192,13 +225,21 @@ class ThemeIntegrationTest {
                                                 .getLeftStroke(),
                                 background(selected),
                                 3);
+                        channels.getSelectionModel().clearSelection();
+                        Button sharedFiles = (Button) root.lookup("#sharedFilesButton");
+                        sharedFiles.fire();
+                        root.applyCss();
+                        assertColor(
+                                theme == Theme.LIGHT ? "#EBDDFF" : "#3C2956", background(sharedFiles));
                         snapshot(stage.getScene(), "main-" + theme.name().toLowerCase());
 
                         views.showContent(View.PROFILE);
                         root.applyCss();
+                        assertEquals(theme, ((ThemeSelector) root.lookup(".theme-selector")).getValue());
                         Region confirmation = (Region) root.lookup("#profileSavedBox");
                         Label text = (Label) root.lookup("#profileSavedLabel");
                         assertContrast((Color) text.getTextFill(), background(confirmation), 4.5);
+                        snapshot(stage.getScene(), "profile-" + theme.name().toLowerCase());
                         assertEquals(theme, new ThemeManager(preferences).getTheme());
                     }
                 });
@@ -306,6 +347,238 @@ class ThemeIntegrationTest {
                 });
         if (failure.get() != null) {
             throw new AssertionError("Dialog theme validation failed", failure.get());
+        }
+    }
+
+    @Test
+    void invitationShowsTheGeneratedCodeAndFollowsTheCurrentTheme(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.createInvitation(group.id())).thenReturn(
+                new Invitation("i1", group.id(), "AURORA7", null, null, 0, null));
+
+        for (Theme theme : Theme.values()) {
+            robot.interact(() -> {
+                themes.setTheme(theme);
+                views.show(View.MAIN);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Scene scene = stage.getScene();
+                ListView<?> groups = (ListView<?>) scene.lookup("#groupsList");
+                Button settings = (Button) scene.lookup("#groupSettingsButton");
+                assertFalse(scene.lookup("#groupPanel").isVisible());
+                groups.getSelectionModel().select(0);
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                MenuButton add = (MenuButton) scene.lookup("#addGroupMenuButton");
+                assertTrue(settings.isVisible());
+                assertSame(scene.lookup(".groups-rail"), add.getParent());
+                assertSame(scene.lookup(".channels-column"), settings.getParent());
+                assertTrue(add.localToScene(add.getBoundsInLocal()).getMinY()
+                        > scene.getHeight() - 80);
+                assertTrue(settings.localToScene(settings.getBoundsInLocal()).getMinY()
+                        > scene.getHeight() - 80);
+                ((Button) scene.lookup("#inviteButton")).fire();
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Stage dialog = Window.getWindows().stream()
+                        .filter(Stage.class::isInstance)
+                        .map(Stage.class::cast)
+                        .filter(window -> window.getOwner() == stage && window.isShowing())
+                        .findFirst().orElseThrow();
+                try {
+                    Parent card = dialog.getScene().getRoot();
+                    card.applyCss();
+                    assertColor(theme == Theme.LIGHT ? "#FFFFFF" : "#231B30", background((Region) card));
+                    Hyperlink code = (Hyperlink) card.lookup("#invitationCode");
+                    assertEquals("AURORA7", code.getText());
+                    snapshot(dialog.getScene(), "invitation-" + theme.name().toLowerCase());
+                    code.fire();
+                    assertEquals("AURORA7", Clipboard.getSystemClipboard().getString());
+                    String dismiss = theme == Theme.LIGHT ? "#invitationCloseButton" : "#invitationDoneButton";
+                    ((Button) card.lookup(dismiss)).fire();
+                    assertFalse(dialog.isShowing());
+                } finally {
+                    dialog.close();
+                }
+            });
+        }
+    }
+
+    @Test
+    void joinAndChannelDialogsShareTheTextForm(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.joinGroup("AURORA7")).thenReturn(group);
+        when(core.createChannel(group.id(), "sala-equipo", "text")).thenReturn(
+                new Channel("c1", group.id(), "sala-equipo", null, "text", null, null));
+        when(core.createChannel(group.id(), "sala-equipo", "voice")).thenReturn(
+                new Channel("c2", group.id(), "sala-equipo", null, "voice", null, null));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            Platform.runLater(() -> views.showDialog(View.JOIN_GROUP, "Unirse a un grupo"));
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> submitTextForm("Unirse a un grupo", "https://sonimbus.example/invite/AURORA7/"));
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).joinGroup("AURORA7");
+
+        List<String> channelTypes = List.of("text", "voice");
+        for (String type : channelTypes) {
+            boolean text = type.equals("text");
+            robot.interact(() -> {
+                themes.setTheme(text ? Theme.LIGHT : Theme.DARK);
+                ListView<?> groups = (ListView<?>) stage.getScene().lookup("#groupsList");
+                groups.getSelectionModel().select(0);
+                String selector = text ? "#createTextChannelButton" : "#createVoiceChannelButton";
+                Button create = (Button) stage.getScene().lookup(selector);
+                Platform.runLater(create::fire);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            String title = text ? "Crear canal de texto" : "Crear canal de voz";
+            robot.interact(() -> {
+                Scene dialog = submitTextForm(title, "canal_!");
+                assertTrue(dialog.lookup("#errorBox").isVisible());
+                assertColor(text ? "#FFFFFF" : "#231B30",
+                        background((Region) dialog.getRoot().lookup(".dialog-root")));
+                snapshot(dialog, "create-channel-" + type);
+                Node submit = dialog.lookup("#submitButton");
+                assertTrue(submit.localToScene(submit.getBoundsInLocal()).getMaxY() <= dialog.getHeight());
+                submitTextForm(title, "  Sala Equipo  ");
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            verify(core, never()).createChannel(group.id(), "canal_!", type);
+            verify(core).createChannel(group.id(), "sala-equipo", type);
+        }
+    }
+
+    private Scene submitTextForm(String title, String text) {
+        Stage dialog = Window.getWindows().stream()
+                .filter(Stage.class::isInstance)
+                .map(Stage.class::cast)
+                .filter(window -> window.getOwner() == stage && window.isShowing())
+                .findFirst().orElseThrow();
+        assertEquals(title, dialog.getTitle());
+        Scene scene = dialog.getScene();
+        assertEquals(title, ((Label) scene.lookup("#titleLabel")).getText());
+        ((TextInputControl) scene.lookup("#inputField")).setText(text);
+        ((Button) scene.lookup("#submitButton")).fire();
+        return scene;
+    }
+
+    @Test
+    void firstDisplayNameUsesTheSharedFormAndSavesTheName(FxRobot robot) throws ApiException {
+        when(core.myProfile()).thenReturn(Optional.empty());
+        when(core.saveDisplayName("Ana López"))
+                .thenReturn(new Profile("test", "Ana López", null, null));
+        robot.interact(() -> views.show(View.MAIN));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = submitTextForm("Tu nombre visible", " ");
+            assertTrue(dialog.lookup("#errorBox").isVisible());
+            submitTextForm("Tu nombre visible", " Ana López ");
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core, never()).saveDisplayName("");
+        verify(core).saveDisplayName("Ana López");
+        robot.interact(() -> {
+            Label initials = (Label) stage.getScene().lookup("#profileInitialsLabel");
+            assertEquals("AL", initials.getText());
+        });
+    }
+
+    @Test
+    void returningFromProfileRestoresTheOpenChannelAndDraft(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo Aurora", null, null, null, "member", null, null);
+        Channel channel = new Channel("c1", group.id(), "general", null, "text", null, null);
+        ChannelConnection connection = mock(ChannelConnection.class);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.listChannels(group.id())).thenReturn(List.of(channel));
+        when(core.listMessages(eq(channel.id()), isNull(), anyInt()))
+                .thenReturn(new MessagePage(List.of(), null));
+        when(realtime.channel(eq(channel.id()), any())).thenReturn(connection);
+
+        robot.interact(() -> views.show(View.MAIN));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            ListView<?> groups = (ListView<?>) stage.getScene().lookup("#groupsList");
+            groups.getSelectionModel().select(0);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            TextInputControl draft = (TextInputControl) scene.lookup("#messageField");
+            draft.setText("Mensaje sin enviar");
+            Button profile = (Button) scene.lookup("#profileButton");
+            profile.fire();
+            Node profileView = scene.lookup("#profileScroll");
+            assertNotNull(profileView);
+            profile.fire();
+            assertSame(profileView, scene.lookup("#profileScroll"));
+            assertFalse(scene.lookup("#sectionContentPane").isVisible());
+            assertSame(scene, draft.getScene());
+
+            Button notifications = (Button) scene.lookup("#notificationsButton");
+            notifications.fire();
+            assertFalse(profileView.getParent().isVisible());
+            assertEquals("Notificaciones", ((Label) scene.lookup("#sectionTitleLabel")).getText());
+            ((Button) scene.lookup("#notificationsBackButton")).fire();
+            assertNull(scene.lookup("#notificationsBackButton"));
+            assertTrue(profileView.getParent().isVisible());
+
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            ((ThemeSelector) scene.lookup(".theme-selector")).setValue(Theme.DARK);
+            assertEquals(Theme.DARK, themes.getTheme());
+            ((Button) scene.lookup("#profileBackButton")).fire();
+            assertNull(scene.lookup("#profileScroll"));
+            assertNull(scene.lookup(".theme-selector"));
+            assertTrue(scene.lookup("#sectionContentPane").isVisible());
+            assertSame(draft, scene.lookup("#messageField"));
+            assertEquals("Mensaje sin enviar", draft.getText());
+            assertEquals("# general", ((Label) scene.lookup("#sectionTitleLabel")).getText());
+            ListView<?> channels = (ListView<?>) scene.lookup("#textChannelsList");
+            assertSame(channel, channels.getSelectionModel().getSelectedItem());
+
+            notifications.fire();
+            ((Button) scene.lookup("#notificationsBackButton")).fire();
+            assertSame(draft, scene.lookup("#messageField"));
+            assertEquals("Mensaje sin enviar", draft.getText());
+        });
+        verify(connection, never()).close();
+    }
+
+    @Test
+    void generalGroupSettingsUseAvailableWidthAndHeight(FxRobot robot) {
+        robot.interact(() -> {
+            themes.setTheme(Theme.DARK);
+            views.show(View.GROUP_SETTINGS);
+        });
+
+        for (boolean wide : new boolean[] {false, true}) {
+            robot.interact(() -> {
+                stage.setWidth(wide ? 1360 : 740);
+                stage.setHeight(wide ? 900 : 570);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Scene scene = stage.getScene();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                Region settings = (Region) scene.lookup("#settingsPane");
+                Region name = (Region) scene.lookup("#groupNameField");
+                Region description = (Region) scene.lookup("#groupDescriptionArea");
+                Region dangerZone = (Region) scene.lookup("#dangerZoneBox");
+                assertTrue(settings.getWidth() - name.getWidth() < 80);
+                assertEquals(name.getWidth(), description.getWidth(), 1);
+                assertEquals(name.getWidth(), dangerZone.getWidth(), 1);
+                assertEquals(wide, name.getWidth() > 1000);
+                assertEquals(wide, description.getHeight() > 180);
+                snapshot(scene, wide ? "group-general-wide" : "group-general-compact");
+            });
         }
     }
 

@@ -1,30 +1,106 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:mobile/data/auth/authApiClient.dart';
+import 'package:mobile/data/auth/authRepository.dart';
 import 'package:mobile/main.dart';
 
+class _Repository extends Fake implements AuthRepository {
+  final response = Completer<AuthSession>();
+  int calls = 0;
+  int logoutCalls = 0;
+  @override
+  Future<void> logout() async {
+    logoutCalls++;
+  }
+
+  @override
+  Future<AuthSession> login({required String email, required String password}) {
+    expect(email, 'user@example.com');
+    expect(password, ' password ');
+    calls++;
+    return response.future;
+  }
+}
+
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('confirmed logout removes protected routes', (tester) async {
+    final repository = _Repository();
+    await tester.pumpWidget(SonimbusApp(authRepository: repository));
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushNamed('/main-menu');
+    await tester.pumpAndSettle();
+    navigator.pushNamed('/profile');
+    await tester.pumpAndSettle();
+    final logout = find.text('Cerrar sesión');
+    await tester.ensureVisible(logout);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(repository.logoutCalls, 0);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(AlertDialog), matching: logout),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.logoutCalls, 1);
+    expect(
+      find.widgetWithText(ElevatedButton, 'Iniciar sesión'),
+      findsOneWidget,
+    );
+    expect(navigator.canPop(), isFalse);
   });
+
+  for (final accepted in [false, true]) {
+    testWidgets('Login handles accepted=$accepted', (tester) async {
+      final repository = _Repository();
+      await tester.pumpWidget(SonimbusApp(authRepository: repository));
+      final button = find.widgetWithText(ElevatedButton, 'Iniciar sesión');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pump();
+      expect(find.text('Todos los campos son obligatorios'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        ' user@example.com ',
+      );
+      await tester.enterText(find.byType(TextFormField).last, ' password ');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pump();
+      expect(
+        tester
+            .widget<ElevatedButton>(find.byType(ElevatedButton).first)
+            .onPressed,
+        isNull,
+      );
+      expect(repository.calls, 1);
+      if (accepted) {
+        repository.response.complete(
+          AuthSession(
+            accessToken: 'access',
+            refreshToken: 'refresh',
+            accessExpiresIn: const Duration(minutes: 1),
+            sessionExpiresAt: DateTime.utc(2030),
+            sessionId: 'session',
+            accountId: 'account',
+          ),
+        );
+      } else {
+        repository.response.completeError(
+          const LoginException(LoginFailure.invalidCredentials),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(TextFormField),
+        accepted ? findsNothing : findsNWidgets(2),
+      );
+      if (!accepted)
+        expect(find.text('Correo o contraseña incorrectos'), findsOneWidget);
+    });
+  }
 }

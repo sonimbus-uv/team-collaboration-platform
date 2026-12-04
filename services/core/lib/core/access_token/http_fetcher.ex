@@ -29,12 +29,17 @@ defmodule Core.AccessToken.HTTPFetcher do
   end
 
   defp ssl_options("https://" <> _) do
+    trust =
+      case System.get_env("CORE_JWKS_CA_FILE") do
+        nil -> [cacerts: :public_key.cacerts_get()]
+        path -> [cacertfile: String.to_charlist(path)]
+      end
+
     [
       verify: :verify_peer,
-      cacerts: :public_key.cacerts_get(),
       depth: 4,
       customize_hostname_check: [match_fun: :public_key.pkix_verify_hostname_match_fun(:https)]
-    ]
+    ] ++ trust
   end
 
   defp ssl_options(_url), do: []

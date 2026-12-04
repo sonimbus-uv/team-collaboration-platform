@@ -6,8 +6,12 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
+import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 
-public class NotificationsController {
+public class NotificationsController implements Navigable {
+
+    private ViewManager views;
 
     @FXML private ToggleGroup filterGroup;
     @FXML private ToggleButton allFilterToggle;
@@ -18,6 +22,16 @@ public class NotificationsController {
 
     @FXML
     private void initialize() {
+    }
+
+    @Override
+    public void setViewManager(ViewManager viewManager) {
+        views = viewManager;
+    }
+
+    @FXML
+    private void onBack() {
+        views.closeContent();
     }
 
     @FXML

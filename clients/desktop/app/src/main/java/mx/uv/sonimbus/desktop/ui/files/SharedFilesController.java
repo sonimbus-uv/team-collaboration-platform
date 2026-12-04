@@ -3,7 +3,6 @@ package mx.uv.sonimbus.desktop.ui.files;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableColumn;
@@ -12,7 +11,6 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.image.ImageView;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
@@ -21,14 +19,10 @@ public class SharedFilesController {
 
     @FXML private TextField searchField;
     @FXML private ComboBox<String> typeCombo;
-    @FXML private ComboBox<Object> channelCombo;
     @FXML private ComboBox<String> dateCombo;
     @FXML private ToggleGroup viewModeGroup;
     @FXML private ToggleButton listViewToggle;
     @FXML private ToggleButton gridViewToggle;
-    @FXML private GridPane customRangeBox;
-    @FXML private DatePicker startDatePicker;
-    @FXML private DatePicker endDatePicker;
 
     @FXML private HBox resultsBox;
     @FXML private TableView<Object> filesTable;
@@ -62,10 +56,6 @@ public class SharedFilesController {
 
     @FXML
     private void onApplyFilters() {
-    }
-
-    @FXML
-    private void onDateFilterChanged() {
     }
 
     @FXML

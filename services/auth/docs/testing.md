@@ -7,9 +7,11 @@ resultado actual de CI y no deben usarse como una cantidad fija de pruebas.
 ## Dependencias y aislamiento
 
 La suite completa requiere Rust con rustfmt y Clippy, PostgreSQL de pruebas con
-permiso `CREATEDB`, Redis y Mailpit. Las pruebas TLS requieren OpenSSL; las
-comprobaciones Unix de permisos se ejecutan en Linux. La VM aprovisionada aporta
-el entorno de desarrollo descrito en [desarrollo](development.md).
+permiso `CREATEDB`, Redis y Mailpit. La preparación local de JWT y las pruebas
+TLS del gateway requieren OpenSSL. Las comprobaciones Unix de permisos se
+ejecutan en Linux. El job `Auth image and TLS integration` construye la imagen
+y ejecuta `scripts/auth/tests/test-auth-compose.sh` en un runner aislado con
+Docker. Esta prueba usa certificados efímeros y elimina su stack al finalizar.
 
 `sqlx::test` crea una base migrada por prueba. Los casos Redis usan claves únicas;
 Mailpit usa destinatarios ficticios y únicos. El entorno de pruebas no debe
@@ -75,7 +77,7 @@ cargo test --locked --bin auth-service tests::security_notifications:: -- --incl
 ```
 
 Las pruebas cubren transacciones, carreras de refresh y recuperación, fallos
-persistentes, expiración, restricciones SQL, consultas read-only, TLS real,
+persistentes, expiración, restricciones SQL, consultas read-only, HTTPS interno con confianza explícita,
 rotación de credenciales, límites distribuidos y ausencia de diagnósticos sensibles.
 Los errores de restricciones se comprueban por su código PostgreSQL para evitar
 que un fallo de conexión haga pasar una prueba de integridad.

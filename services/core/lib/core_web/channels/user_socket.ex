@@ -16,24 +16,28 @@ defmodule CoreWeb.UserSocket do
   alias Core.AccessToken
 
   channel "channel:*", CoreWeb.MessageChannel
+  channel "user:*", CoreWeb.UserChannel
+  channel "voice:*", CoreWeb.VoiceChannel
 
   @impl true
   def connect(params, socket, connect_info) do
     token = connect_info[:auth_token] || params["token"]
 
     with token when is_binary(token) <- token,
-         {:ok, claims} <- AccessToken.verify(token) do
+         {:ok, claims} <- AccessToken.verify(token),
+         false <- Core.Sessions.revoked?(claims.session_id) do
       {:ok,
        socket
        |> assign(:current_user_id, claims.user_id)
+       |> assign(:session_id, claims.session_id)
        |> assign(:token_expires_at, claims.expires_at)}
     else
       _ -> {:error, :unauthorized}
     end
   end
 
-  # Permite desconectar todas las conexiones de un usuario con
-  # CoreWeb.Endpoint.broadcast("user_socket:" <> user_id, "disconnect", %{}).
+  # Permite desconectar las conexiones de una sesión con
+  # CoreWeb.Endpoint.broadcast("user_socket:" <> session_id, "disconnect", %{}).
   @impl true
-  def id(socket), do: "user_socket:#{socket.assigns.current_user_id}"
+  def id(socket), do: "user_socket:#{socket.assigns.session_id}"
 end
