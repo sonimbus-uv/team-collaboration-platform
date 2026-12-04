@@ -33,6 +33,7 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 subtle = "2"
 ipnet = "2"
+lapin = { version = "=4.13.0", default-features = false, features = ["tokio", "rustls--ring"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
