@@ -3,10 +3,14 @@ name: Auth
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
+
+permissions:
+  contents: read
 
 jobs:
   test:
+    name: Auth tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -50,8 +54,9 @@ jobs:
       AUTH_TEST_MAILPIT_API_URL: http://127.0.0.1:8025
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.95.0"
           components: rustfmt, clippy
       - name: Prepare test configuration
         run: cp .env.example .env
@@ -64,6 +69,7 @@ jobs:
       - name: Run all tests including Redis tests
         run: cargo test --locked -- --include-ignored
   gateway:
+    name: Auth gateway
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,3 +81,63 @@ jobs:
         run: |
           python3 scripts/auth/tests/test-gateway-tls-setup.py
           python3 scripts/auth/tests/test-auth-jwks-gateway.py --nginx /usr/sbin/nginx --tls
+
+  image:
+    name: Auth image and TLS integration
+    runs-on: ubuntu-latest
+    needs: [test, gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build runtime image
+        run: >-
+          docker build --platform linux/amd64
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          -t sonimbus-auth:ci services/auth
+      - name: Exercise Compose, certificate verification and listener isolation
+        run: bash scripts/auth/tests/test-auth-compose.sh
+      - name: Save tested image
+        if: github.event_name == 'push'
+        run: docker save sonimbus-auth:ci -o auth-image.tar
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: tested-auth-image
+          path: auth-image.tar
+          retention-days: 1
+
+  publish:
+    name: Publish Auth to GHCR
+    if: github.event_name == 'push' && github.ref_type == 'branch' && github.repository_owner == vars.AUTH_PUBLISH_OWNER
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: auth-publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-auth-image
+      - name: Publish immutable commit reference and record digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/auth"
+          ref="$image:sha-$GITHUB_SHA"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load -i auth-image.tar
+          if ! docker manifest inspect "$ref" >/dev/null 2>&1; then
+            docker tag sonimbus-auth:ci "$ref"
+            docker push "$ref"
+          fi
+          digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest.Digest}}' | jq -er '.')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'Auth image: `%s@%s`\n' "$image" "$digest" >>"$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_REF" == refs/heads/main ]] &&
+             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]; then
+            docker buildx imagetools create --prefer-index=false --tag "$image:stable" "$image@$digest"
+          fi

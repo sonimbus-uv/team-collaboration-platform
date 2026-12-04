@@ -426,7 +426,7 @@
                       "type": "object",
                       "properties": {
                         "type": {
-                          "const": "/problems/auth-unavailable"
+                          "const": "/problems/refresh-not-committed"
                         },
                         "status": {
                           "const": 503

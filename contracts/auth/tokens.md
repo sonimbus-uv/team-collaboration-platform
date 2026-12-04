@@ -1,17 +1,15 @@
 # Perfil de tokens y JWKS v1
 
 Diseño de [D-16 / ADR-007](../../docs/decisions/ADR-007-auth-sessions.md), Refs #35.
-El backend implementa emisor/JWKS y sesiones públicas;
-login deshabilitado por defecto por #17. Integración de consumidores pendiente. Ver
-[operación y validación](../../services/auth/docs/operations.md#claves-jwt-y-jwks). Afecta Auth, Core, Files
-y ambos clientes. Los identificadores y tiempos de ejemplo son ficticios;
-no hay firmas ni secretos utilizables.
+Auth emite los tokens de sesión y publica sus claves públicas en JWKS. Consulta la
+[operación de claves](../../services/auth/docs/operations.md#claves-jwt-y-jwks)
+y la [aceptación de la integración con Core](../../services/auth/docs/acceptance-mvp-2026-12-03.md#integración-authcore).
+Los identificadores y tiempos de ejemplo son ficticios.
 
-La [integración Google aprobada](public-api.md#google-y-correo-de-contacto), todavía
-sin implementar, utiliza el ID token de Google únicamente como prueba externa.
-Después Auth emite este mismo perfil de access y refresh Sonimbus. Los consumidores
-no aceptan un token Google en lugar de un access Sonimbus ni deducen la verificación
-de contacto de la validez de la firma. No se añade email al JWT de acceso.
+El [flujo Google](public-api.md#google-y-correo-de-contacto) usa el ID token del
+proveedor como prueba de identidad ante Auth. Auth emite sus propios tokens de
+acceso y refresh. Los consumidores validan el access de Sonimbus. La verificación
+del contacto se resuelve en Auth y el JWT de acceso carece de un campo de correo.
 
 ## Credenciales separadas
 

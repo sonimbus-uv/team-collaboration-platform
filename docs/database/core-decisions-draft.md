@@ -1,7 +1,7 @@
 # Decisiones de datos de Core (borrador)
 
 Borrador del 2026-10-27, previo al ERD del esquema `core`. Las decisiones se
-numeran como D-17 a D-30 y se agruparán en el ADR-009 (modelo de datos de Core).
+numeran como D-17 a D-30; se aceptaron el 2026-11-28 y están en el [ADR-009](../decisions/ADR-009-core-data-model.md) (modelo de datos de Core). Este archivo queda como borrador histórico y tabla de entidades e invariantes.
 D-16 y el ADR-007 son de las sesiones de Auth (#44) y el ADR-008 de los códigos
 de registro (#47), ya fusionados en `main`.
 
@@ -71,6 +71,6 @@ Todas las tablas viven en el esquema `core`. Las horas se guardan en UTC
 - Acordar con @tuzc0 el contenido de `user.updated` (D-20) y `correlation_id` en el sobre (D-25).
 - Registrar la tarea de TLS en AMQP y HTTP interno con fecha posterior a la expo (D-28).
 - ERD del esquema `core` (otra sesión).
-- Pasar las decisiones aprobadas a `docs/decisions/README.md` y al ADR-009.
+- ~~Pasar las decisiones aprobadas a `docs/decisions/README.md` y al ADR-009.~~ Hecho el 2026-11-28: ver [ADR-009](../decisions/ADR-009-core-data-model.md).
 - Sustituir D-29 por `user.updated` (D-20) cuando Auth guarde el nombre visible.
 - Retirar D-30: consultar la sesión en Auth (`contracts/session-checks.md`) y consumir `session.revoked`.

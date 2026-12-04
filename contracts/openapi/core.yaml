@@ -66,6 +66,72 @@ paths:
               schema: { $ref: "#/components/schemas/GroupEnvelope" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateGroup
+      summary: Editar el grupo (CU-09); solo administradores
+      description: >-
+        Requiere el permiso `manage_group`. Solo se envían los campos que
+        cambian. Los miembros reciben [`group.updated`](../events/group.updated.md).
+        No se admite en grupos archivados.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateGroup" }
+      responses:
+        "200":
+          description: Grupo actualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/GroupArchived" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteGroup
+      summary: Eliminar el grupo (CU-09 FA-02); solo administradores
+      description: >-
+        Requiere el permiso `manage_group` y que el cuerpo lleve el nombre
+        exacto del grupo (CU-09 EX-02): si no coincide responde 422 y no se
+        elimina nada. Borrado lógico: el grupo, sus canales y su historial
+        dejan de servirse para todos. Core cierra los temas de los canales del
+        grupo y avisa con [`group.deleted`](../events/group.deleted.md). Se
+        admite en grupos archivados.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteGroup" }
+      responses:
+        "204": { description: Grupo eliminado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/groups/{group_id}/archive:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      operationId: archiveGroup
+      summary: Archivar el grupo (CU-09 FA-01); solo administradores
+      description: >-
+        Requiere el permiso `manage_group`. El grupo queda en solo lectura: se
+        rechazan mensajes, canales nuevos, invitaciones y cambios de roles, y
+        el historial sigue consultable. Los miembros reciben
+        [`group.archived`](../events/group.archived.md). Archivar un grupo ya
+        archivado responde 409.
+      responses:
+        "200":
+          description: Grupo archivado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/GroupArchived" }
   /api/v1/groups/{group_id}/members:
     parameters:
       - $ref: "#/components/parameters/GroupId"
@@ -91,9 +157,247 @@ paths:
                     items: { $ref: "#/components/schemas/Member" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{group_id}/members/me:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    delete:
+      operationId: leaveGroup
+      summary: Abandonar el grupo (CU-12)
+      description: >-
+        El usuario autenticado deja el grupo. Sus mensajes permanecen. Si es el
+        único administrador responde 409 `/problems/last-admin` (CU-12 EX-01):
+        debe transferir el rol de administrador con `changeMemberRole` o
+        eliminar el grupo. La comprobación bloquea las filas de los
+        administradores y es segura ante salidas concurrentes. Se admite en
+        grupos archivados. Core cierra sus temas `channel:<channel_id>` y
+        `voice:<channel_id>` del grupo y avisa a los demás miembros con
+        [`member.left`](../events/member.left.md). La confirmación previa
+        (CU-12 FA-01) es del cliente.
+      responses:
+        "204": { description: El usuario dejó el grupo }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Es el único administrador, `/problems/last-admin`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/groups/{group_id}/members/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/UserId"
+    patch:
+      operationId: changeMemberRole
+      summary: Cambiar el rol de un miembro (CU-14); solo administradores
+      description: >-
+        Requiere el permiso `manage_roles`, exclusivo del rol `admin`. El nuevo
+        rol rige desde la siguiente acción del miembro. Si el cambio dejaría al
+        grupo sin administradores (CU-14 EX-01) responde 409
+        `/problems/last-admin`; la comprobación bloquea las filas de los
+        administradores y es segura ante cambios concurrentes. No se admite en
+        grupos archivados. Core avisa al miembro por el tema
+        `user:<user_id>` con el evento `member.role.changed`
+        ([contrato](../events/member.role.changed.md)).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeMemberRole" }
+      responses:
+        "200":
+          description: Miembro con su nuevo rol
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Member" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            El grupo está archivado (`/problems/group-archived`) o el cambio
+            dejaría al grupo sin administradores (`/problems/last-admin`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/groups/{group_id}/members/{user_id}/expel:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/UserId"
+    post:
+      operationId: expelMember
+      summary: Expulsar a un miembro (CU-15 FA-02)
+      description: >-
+        Requiere el permiso `moderate` y un rol estrictamente superior al del
+        afectado (EX-01); no se puede moderar a uno mismo. Elimina la
+        membresía, cierra sus canales de texto y su participación en la voz del
+        grupo, y deja una fila en el registro de moderación. El afectado puede
+        volver con una invitación nueva. Core le avisa por `user:<user_id>`
+        con `moderation.applied`
+        ([contrato](../events/moderation.applied.md)). Se admite también en
+        grupos archivados.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModerationRequest" }
+      responses:
+        "204": { description: Miembro expulsado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/groups/{group_id}/members/{user_id}/ban:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/UserId"
+    post:
+      operationId: banMember
+      summary: Bloquear a un miembro (CU-15 FA-03)
+      description: >-
+        Igual que la expulsión, y además impide el reingreso: unirse con una
+        invitación responde 403 `/problems/banned` hasta que se retire el
+        bloqueo.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModerationRequest" }
+      responses:
+        "204": { description: Miembro bloqueado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/groups/{group_id}/bans:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listBans
+      summary: Usuarios bloqueados del grupo (CU-15 FA-04, paso 1)
+      description: >-
+        Requiere el permiso `moderate`. Del más reciente al más antiguo. El
+        nombre sale de la copia local `user_profiles`; es nulo si no existe o
+        la cuenta está eliminada.
+      responses:
+        "200":
+          description: Bloqueos vigentes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Ban" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{group_id}/bans/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/UserId"
+    delete:
+      operationId: unbanUser
+      summary: Retirar un bloqueo (CU-15 FA-04)
+      description: >-
+        Requiere el permiso `moderate`. El usuario puede volver con una
+        invitación; no recupera su membresía. Queda registrado en el registro
+        de moderación.
+      responses:
+        "204": { description: Bloqueo retirado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{group_id}/roles:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listRoles
+      summary: Permisos de cada rol del grupo (CU-14)
+      description: >-
+        Solo para miembros del grupo. Devuelve los tres roles, de menor a
+        mayor, con todos los permisos del catálogo cerrado (D-18) y si cada uno
+        está activo. `manage_group` y `manage_roles` son exclusivos de `admin`
+        y siempre están activos para él.
+      responses:
+        "200":
+          description: Roles con sus permisos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RolePermissions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/groups/{group_id}/roles/{role}/permissions:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/RoleName"
+    put:
+      operationId: updateRolePermissions
+      summary: Activar o desactivar permisos de un rol (CU-14 FA-01); solo administradores
+      description: >-
+        Requiere `manage_roles`. Solo se envían los permisos que cambian; los
+        demás se conservan. Se aplican a todos los miembros que tengan ese rol,
+        desde su siguiente acción. Los permisos `manage_group` y
+        `manage_roles` no son ajustables: intentar cambiarlos, o un permiso
+        fuera del catálogo, responde 422. No se admite en grupos archivados.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateRolePermissions" }
+      responses:
+        "200":
+          description: Permisos vigentes del rol
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/RolePermissions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/GroupArchived" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /api/v1/groups/{group_id}/invitations:
     parameters:
       - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listInvitations
+      summary: Listar invitaciones vigentes (CU-10); rol moderator o superior
+      description: >-
+        Requiere el permiso `invite_members`. Devuelve solo las invitaciones
+        que se pueden usar: no revocadas, no caducadas y con usos restantes,
+        de la más reciente a la más antigua. `remaining_uses` es nulo cuando
+        los usos son ilimitados.
+      responses:
+        "200":
+          description: Invitaciones vigentes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Invitation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
       operationId: createInvitation
       summary: Crear invitación (CU-10); rol moderator o superior
@@ -117,6 +421,24 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/GroupArchived" }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/groups/{group_id}/invitations/{invitation_id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/InvitationId"
+    delete:
+      operationId: revokeInvitation
+      summary: Revocar una invitación (CU-10 FA-01); rol moderator o superior
+      description: >-
+        Requiere el permiso `invite_members`. Marca la invitación como
+        revocada: no admite nuevos ingresos (CU-11 EX-01), pero quienes ya se
+        unieron conservan su membresía. Revocar una invitación ya revocada
+        también responde 204.
+      responses:
+        "204": { description: Invitación revocada }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/GroupArchived" }
   /api/v1/invitations/join:
     post:
       operationId: joinGroup
@@ -207,6 +529,387 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/groups/{group_id}/channels/{channel_id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/ChannelId"
+    patch:
+      operationId: updateChannel
+      summary: Editar nombre o descripción de un canal (CU-13 FA-01); rol admin
+      description: >-
+        Requiere el permiso `manage_channels`. Solo se envían los campos que
+        cambian. El tipo y `min_role` no se pueden cambiar. Los miembros que
+        ven el canal reciben [`channel.updated`](../events/channel.updated.md).
+        No se admite en grupos archivados.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateChannel" }
+      responses:
+        "200":
+          description: Canal actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Channel" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Nombre repetido en el grupo (`/problems/conflict`, CU-13 EX-01) o
+            grupo archivado (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteChannel
+      summary: Eliminar un canal (CU-13 FA-02); rol admin
+      description: >-
+        Requiere el permiso `manage_channels`. Borrado lógico: el canal y su
+        historial dejan de servirse y el nombre queda libre. Core cierra los
+        temas `channel:<channel_id>` y `voice:<channel_id>` de todos los
+        conectados y avisa con
+        [`channel.deleted`](../events/channel.deleted.md). Eliminar un canal ya
+        eliminado responde 404. No se admite en grupos archivados.
+      responses:
+        "204": { description: Canal eliminado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/GroupArchived" }
+  /api/v1/groups/{group_id}/projects:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listProjects
+      summary: Proyectos del grupo (CU-25)
+      description: >-
+        Solo para miembros. Devuelve los proyectos activos por nombre; con
+        `archived=true`, los archivados por fecha de archivado.
+      parameters:
+        - name: archived
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Proyectos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createProject
+      summary: Crear proyecto (CU-25); permiso manage_projects
+      description: >-
+        Requiere el permiso `manage_projects`, que por defecto solo tiene
+        `admin`. El nombre es único entre los proyectos no archivados del grupo
+        (CU-25 EX-01). No se admite en grupos archivados.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateProject" }
+      responses:
+        "201":
+          description: Proyecto creado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Nombre repetido (`/problems/conflict`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/projects/{project_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      summary: Proyecto del grupo del usuario (CU-25)
+      description: Solo para miembros del grupo; incluye proyectos archivados.
+      responses:
+        "200":
+          description: Proyecto
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateProject
+      summary: Modificar proyecto (CU-25 FA-01); permiso manage_projects
+      description: >-
+        Solo se envían los campos que cambian. Un proyecto archivado es de solo
+        lectura.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProject" }
+      responses:
+        "200":
+          description: Proyecto actualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Nombre repetido (`/problems/conflict`), proyecto archivado
+            (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/projects/{project_id}/archive:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: archiveProject
+      summary: Archivar proyecto (CU-25 FA-02); permiso manage_projects
+      description: >-
+        El proyecto y sus tareas pasan a solo lectura. Si el proyecto tiene
+        tareas abiertas (estado distinto de `done`) y la petición no lleva
+        `confirm: true`, responde 409 `/problems/open-tasks` con la cantidad en
+        `errors.open_tasks` y no archiva; el cliente repite con `confirm: true`
+        tras la confirmación de la persona. Archivar un proyecto ya archivado
+        responde 409 `/problems/project-archived`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                confirm: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Proyecto archivado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Tareas abiertas sin confirmar (`/problems/open-tasks`), proyecto
+            archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/projects/{project_id}/tasks:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listTasks
+      summary: Tareas del proyecto (CU-26)
+      description: >-
+        Solo para miembros del grupo. Por fecha de creación, de la más antigua
+        a la más reciente. Incluye proyectos archivados (solo lectura).
+      responses:
+        "200":
+          description: Tareas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Task" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createTask
+      summary: Crear tarea (CU-26); cualquier miembro
+      description: >-
+        La tarea nace en estado `pending` con `version` 1 y sin responsable
+        (CU-27 la asigna). No se admite en proyectos ni grupos archivados.
+        Core avisa a los miembros con [`task.created`](../events/task.created.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTask" }
+      responses:
+        "201":
+          description: Tarea creada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Proyecto archivado (`/problems/project-archived`) o grupo
+            archivado (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/tasks/{task_id}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      operationId: getTask
+      summary: Tarea de un grupo del usuario (CU-26)
+      responses:
+        "200":
+          description: Tarea
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateTask
+      summary: Modificar tarea con control de versión (CU-26 FA-01); cualquier miembro
+      description: >-
+        Lleva la `version` que el cliente consultó. Si coincide con la guardada,
+        aplica los cambios e incrementa la versión en una sola sentencia. Si no
+        coincide (CU-26 EX-02), responde 409 `/problems/version-conflict` con la
+        tarea vigente en `current` y no cambia nada; el cliente muestra el
+        estado actual y la persona decide. Responsable y estado no se cambian
+        aquí (CU-27, CU-28). Core avisa con [`task.updated`](../events/task.updated.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateTask" }
+      responses:
+        "200":
+          description: Tarea actualizada, con la versión incrementada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Versión desactualizada (`/problems/version-conflict`, con `current`),
+            proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/TaskConflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      operationId: deleteTask
+      summary: Eliminar tarea (CU-26 FA-02); creador o administrador
+      description: >-
+        Solo quien la creó o un administrador del grupo (CU-26 EX-03). No
+        requiere versión. No se admite en proyectos ni grupos archivados. Core
+        avisa con [`task.deleted`](../events/task.deleted.md).
+      responses:
+        "204": { description: Tarea eliminada }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/tasks/{task_id}/assignee:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    put:
+      operationId: assignTask
+      summary: Asignar o quitar el responsable de una tarea (CU-27); permiso manage_projects
+      description: >-
+        Requiere el permiso `manage_projects`, que por defecto solo tiene
+        `admin`. `assignee_id` debe ser miembro del grupo (CU-27 EX-01); `null`
+        quita el responsable (CU-27 FA-01). Lleva la `version` consultada y se
+        comporta como `updateTask`: éxito incrementa la versión y desactualizada
+        responde 409 `/problems/version-conflict` con `current`. Core avisa con
+        [`task.updated`](../events/task.updated.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignTask" }
+      responses:
+        "200":
+          description: Tarea con el nuevo responsable y la versión incrementada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Versión desactualizada (`/problems/version-conflict`, con `current`),
+            proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/TaskConflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/tasks/{task_id}/status:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    put:
+      operationId: changeTaskStatus
+      summary: Cambiar el estado de una tarea (CU-28); responsable o administrador
+      description: >-
+        Solo el responsable de la tarea o un administrador del grupo (CU-28
+        EX-01). Cualquier estado es válido, también reabrir una tarea `done`
+        (CU-28 FA-01). Si el estado cambia, se guarda `status_changed_at`; si es
+        el mismo, no cambia nada. Lleva la `version` consultada y se comporta
+        como `updateTask`. Core avisa con [`task.updated`](../events/task.updated.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangeTaskStatus" }
+      responses:
+        "200":
+          description: Tarea con el nuevo estado y la versión incrementada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            Versión desactualizada (`/problems/version-conflict`, con `current`),
+            proyecto archivado (`/problems/project-archived`) o grupo archivado
+            (`/problems/group-archived`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/TaskConflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /api/v1/channels/{channel_id}/messages:
     parameters:
       - name: channel_id
@@ -219,11 +922,26 @@ paths:
       description: >-
         Paginación por cursor. El envío va por WebSocket
         (contracts/events/message.created.md).
+
+
+        Con `around` la página se centra en ese mensaje (CU-20 FA-01, "ir al
+        mensaje original"): lo incluye, hasta `limit / 2` mensajes posteriores
+        y el resto anteriores, siempre del más reciente al más antiguo.
+        `next_cursor` sigue siendo el cursor hacia atrás. Cargar páginas más
+        nuevas que la entregada no está en esta versión. `around` y `before` no
+        se combinan.
       parameters:
         - name: before
           in: query
           required: false
           description: Cursor; `next_cursor` de la página anterior
+          schema: { type: string, format: uuid }
+        - name: around
+          in: query
+          required: false
+          description: >-
+            `id` de un mensaje del canal; el mensaje no existe en el canal:
+            404. Con `before` responde 422.
           schema: { type: string, format: uuid }
         - name: limit
           in: query
@@ -249,6 +967,139 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: El canal es de voz, `/problems/not-a-text-channel`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503":
+          description: ScyllaDB no responde, `/problems/messages-unavailable`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/channels/{channel_id}/messages/{message_id}:
+    parameters:
+      - $ref: "#/components/parameters/ChannelId"
+      - $ref: "#/components/parameters/MessageId"
+    patch:
+      operationId: editMessage
+      summary: Editar un mensaje propio (CU-19)
+      description: >-
+        Solo el autor. Guarda el nuevo contenido y marca `edited_at`. El
+        contenido tiene 1–4000 caracteres (D-22); puede ir vacío solo si el
+        mensaje tiene archivo. No se admite en grupos archivados. Core difunde
+        `message.updated` al tema `channel:<channel_id>`
+        ([contrato](../events/message.updated.md)). Equivale al evento
+        `message.update` del WebSocket.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EditMessage" }
+      responses:
+        "200":
+          description: Mensaje editado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/Message" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: El grupo está archivado (`/problems/group-archived`) o el canal es de voz (`/problems/not-a-text-channel`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503":
+          description: ScyllaDB no responde, `/problems/messages-unavailable`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+    delete:
+      operationId: deleteMessage
+      summary: Eliminar un mensaje, propio (CU-19 FA-01) o ajeno por moderación (CU-15 FA-01)
+      description: >-
+        El mensaje no se borra: queda con `deleted = true` y sin `content` ni
+        `file_id`, de modo que el historial muestra el aviso y sus adjuntos
+        dejan de estar disponibles. Equivale al evento `message.delete` del
+        WebSocket. Core difunde `message.deleted`
+        ([contrato](../events/message.deleted.md)).
+
+
+        - **El autor** lo elimina con `deleted_reason = author` ("Mensaje
+        eliminado"). No se admite en grupos archivados.
+
+        - **Moderación:** quien tenga el permiso `moderate` y un rol
+        estrictamente superior al del autor (o el autor ya no sea miembro) lo
+        elimina con `deleted_reason = moderation` ("Mensaje eliminado por
+        moderación"), aunque el grupo esté archivado. Queda en el registro de
+        moderación y Core avisa al autor por `user:<user_id>` con
+        `moderation.applied` ([contrato](../events/moderation.applied.md)).
+        `reason` es opcional y solo se usa en este caso.
+
+        Un rol igual o superior, o sin permiso, responde 403.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModerationRequest" }
+      responses:
+        "204": { description: Mensaje eliminado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: El grupo está archivado (`/problems/group-archived`) o el canal es de voz (`/problems/not-a-text-channel`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503":
+          description: ScyllaDB no responde, `/problems/messages-unavailable`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/channels/{channel_id}/messages/{message_id}/reactions:
+    parameters:
+      - $ref: "#/components/parameters/ChannelId"
+      - $ref: "#/components/parameters/MessageId"
+    post:
+      operationId: toggleReaction
+      summary: Reaccionar a un mensaje o retirar la reacción (CU-18)
+      description: >-
+        Alterna la reacción del usuario con ese emoji: si no la tenía, la
+        agrega; si ya la tenía, la retira (FA-01). Cada usuario tiene como
+        máximo una reacción de cada emoji por mensaje, incluso con peticiones
+        simultáneas. `emoji` es un único emoji (un grafema de hasta 32 bytes,
+        no una letra ni un número). No se admite en grupos archivados ni sobre
+        mensajes eliminados (EX-01). Core difunde `reaction.updated` al tema
+        `channel:<channel_id>` ([contrato](../events/reaction.updated.md)).
+        Equivale al evento `reaction.toggle` del WebSocket.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToggleReaction" }
+      responses:
+        "200":
+          description: Estado de la reacción del usuario y total del emoji
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/ReactionState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: >-
+            El grupo está archivado (`/problems/group-archived`), el mensaje se
+            eliminó (`/problems/message-deleted`) o el canal es de voz
+            (`/problems/not-a-text-channel`)
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -330,6 +1181,83 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/me/notifications:
+    get:
+      operationId: listMyNotifications
+      summary: Bandeja de notificaciones del usuario, de la más reciente a la más antigua (CU-31)
+      description: >-
+        Paginación por cursor. Incluye las notificaciones creadas mientras el
+        usuario estaba desconectado (CU-31 FA-01). `unread_count` es el total de
+        no leídas, no solo el de la página.
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: Cursor; `next_cursor` de la página anterior
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: unread
+          in: query
+          required: false
+          description: Con `true`, solo las no leídas
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Página de la bandeja
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/me/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Marcar todas las notificaciones como leídas (CU-31 FA-02)
+      description: Una sola sentencia sobre las notificaciones no leídas del usuario.
+      responses:
+        "200":
+          description: Cantidad de notificaciones que pasaron a leídas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [updated]
+                    properties:
+                      updated: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me/notifications/{notification_id}/read:
+    parameters:
+      - $ref: "#/components/parameters/NotificationId"
+    post:
+      operationId: markNotificationRead
+      summary: Marcar una notificación como leída (CU-31 paso 7)
+      description: >-
+        `read_at` solo pasa de nulo a una fecha: repetir la operación no la
+        cambia y nunca vuelve a nulo. `available` indica si el elemento
+        relacionado sigue accesible para el usuario; si no (CU-31 EX-01), la
+        notificación igualmente queda leída y el cliente informa que el
+        elemento no está disponible. Solo el destinatario puede marcarla; otro
+        usuario recibe 404.
+      responses:
+        "200":
+          description: Notificación leída
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, available]
+                properties:
+                  data: { $ref: "#/components/schemas/Notification" }
+                  available: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/me/profile:
     get:
       operationId: getMyProfile
@@ -388,11 +1316,47 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    MessageId:
+      name: message_id
+      in: path
+      required: true
+      description: timeuuid del mensaje
+      schema: { type: string, format: uuid }
     GroupId:
       name: group_id
       in: path
       required: true
       schema: { type: string, format: uuid }
+    NotificationId:
+      name: notification_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InvitationId:
+      name: invitation_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RoleName:
+      name: role
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Role" }
   schemas:
     VoiceToken:
       type: object
@@ -436,6 +1400,19 @@ components:
         name: { type: string, minLength: 2, maxLength: 100 }
         description: { type: string, maxLength: 500 }
         image_id: { type: string, format: uuid, description: Archivo del File Service }
+    UpdateGroup:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        description: { type: [string, "null"], maxLength: 500 }
+        image_id: { type: [string, "null"], format: uuid, description: Archivo del File Service }
+    DeleteGroup:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: Nombre exacto del grupo, como confirmación }
     Group:
       type: object
       required: [id, name, created_by, role, created_at]
@@ -465,6 +1442,52 @@ components:
           description: >-
             Nulo si el usuario nunca guardó su nombre o si su cuenta está
             eliminada (se muestra anonimizado)
+        avatar_id:
+          type: [string, "null"]
+          description: Identificador del catálogo de Auth para el miembro.
+    Permission:
+      type: string
+      enum: [invite_members, moderate, manage_channels, manage_projects, manage_group, manage_roles]
+      description: >-
+        Catálogo cerrado (D-18). `manage_group` y `manage_roles` son exclusivos
+        de `admin`.
+    ChangeMemberRole:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+    RolePermissions:
+      type: object
+      required: [role, permissions]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        permissions:
+          type: object
+          description: Un booleano por cada permiso del catálogo
+          propertyNames: { $ref: "#/components/schemas/Permission" }
+          additionalProperties: { type: boolean }
+    UpdateRolePermissions:
+      type: object
+      required: [permissions]
+      properties:
+        permissions:
+          type: object
+          minProperties: 1
+          propertyNames: { $ref: "#/components/schemas/Permission" }
+          additionalProperties: { type: boolean }
+    ModerationRequest:
+      type: object
+      properties:
+        reason: { type: string, maxLength: 500, description: Motivo opcional }
+    Ban:
+      type: object
+      required: [user_id, banned_by, created_at, display_name]
+      properties:
+        user_id: { type: string, format: uuid }
+        banned_by: { type: string, format: uuid }
+        reason: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        display_name: { type: [string, "null"] }
     CreateInvitation:
       type: object
       properties:
@@ -489,6 +1512,9 @@ components:
         expires_at: { type: string, format: date-time }
         max_uses: { type: [integer, "null"] }
         uses: { type: integer }
+        remaining_uses:
+          type: [integer, "null"]
+          description: Solo en el listado; nulo si los usos son ilimitados
         created_at: { type: string, format: date-time }
     CreateChannel:
       type: object
@@ -498,6 +1524,13 @@ components:
         description: { type: string, maxLength: 500 }
         type: { type: string, enum: [text, voice] }
         min_role: { $ref: "#/components/schemas/Role" }
+    UpdateChannel:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, pattern: "^[a-z0-9-]+$" }
+        description: { type: [string, "null"], maxLength: 500 }
     Channel:
       type: object
       required: [id, group_id, name, type, min_role, created_at]
@@ -509,6 +1542,100 @@ components:
         type: { type: string, enum: [text, voice] }
         min_role: { $ref: "#/components/schemas/Role" }
         created_at: { type: string, format: date-time }
+    CreateProject:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        target_date: { type: string, format: date, description: Fecha objetivo opcional }
+    UpdateProject:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        description: { type: [string, "null"], maxLength: 500 }
+        target_date: { type: [string, "null"], format: date }
+    Project:
+      type: object
+      required: [id, group_id, name, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        group_id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        target_date: { type: [string, "null"], format: date }
+        created_by: { type: string, format: uuid }
+        archived_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    ProjectEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Project" }
+    TaskStatus:
+      type: string
+      enum: [pending, in_progress, done]
+    CreateTask:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        due_date: { type: string, format: date, description: Fecha límite opcional }
+    UpdateTask:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: Versión que el cliente consultó }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        due_date: { type: [string, "null"], format: date }
+    Task:
+      type: object
+      required: [id, project_id, title, status, version, created_by, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        assignee_id: { type: [string, "null"], format: uuid }
+        due_date: { type: [string, "null"], format: date }
+        created_by: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status_changed_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AssignTask:
+      type: object
+      required: [version, assignee_id]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        assignee_id: { type: [string, "null"], format: uuid, description: Miembro del grupo; nulo quita al responsable }
+    ChangeTaskStatus:
+      type: object
+      required: [version, status]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+    TaskEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Task" }
+    TaskConflict:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            current:
+              description: Tarea vigente; solo en `/problems/version-conflict`
+              $ref: "#/components/schemas/Task"
     Message:
       type: object
       required: [id, channel_id, author_id, author, client_message_id, created_at, deleted]
@@ -531,10 +1658,109 @@ components:
         client_message_id: { type: string, format: uuid }
         content: { type: [string, "null"], description: Nulo si está eliminado }
         reply_to: { type: [string, "null"], format: uuid }
+        reply_preview:
+          oneOf:
+            - type: "null"
+            - { $ref: "#/components/schemas/ReplyPreview" }
+          description: Nulo si el mensaje no responde a otro (CU-17)
         file_id: { type: [string, "null"], format: uuid }
+        reactions:
+          type: array
+          description: >-
+            Reacciones por emoji, en orden alfabético; vacío en un mensaje
+            eliminado o sin reacciones
+          items: { $ref: "#/components/schemas/ReactionSummary" }
         created_at: { type: string, format: date-time }
         edited_at: { type: [string, "null"], format: date-time }
         deleted: { type: boolean }
+        deleted_reason:
+          type: [string, "null"]
+          enum: [author, moderation, null]
+          description: >-
+            Quién eliminó el mensaje: `author` ("Mensaje eliminado") o
+            `moderation` ("Mensaje eliminado por moderación"). Nulo si no está
+            eliminado.
+    ReplyPreview:
+      type: object
+      required: [id, unavailable]
+      description: >-
+        Vista previa del mensaje al que responde (CU-17). Si el original se
+        eliminó o ya no existe, `unavailable` es `true` y el cliente muestra
+        "Mensaje original no disponible" (EX-01).
+      properties:
+        id: { type: string, format: uuid }
+        unavailable: { type: boolean }
+        author:
+          type: object
+          required: [id, display_name]
+          description: Solo cuando `unavailable` es `false`
+          properties:
+            id: { type: string, format: uuid }
+            display_name: { type: [string, "null"] }
+        content:
+          type: string
+          maxLength: 100
+          description: Primeros 100 caracteres del original; solo cuando `unavailable` es `false`
+    ReactionSummary:
+      type: object
+      required: [emoji, count, reacted_by_me]
+      properties:
+        emoji: { type: string }
+        count: { type: integer, minimum: 1 }
+        reacted_by_me:
+          type: boolean
+          description: Si quien consulta ha reaccionado con ese emoji
+    ToggleReaction:
+      type: object
+      required: [emoji]
+      properties:
+        emoji: { type: string, maxLength: 32 }
+    ReactionState:
+      type: object
+      required: [emoji, count, active]
+      properties:
+        emoji: { type: string }
+        count: { type: integer, minimum: 0, description: Reacciones activas con ese emoji }
+        active: { type: boolean, description: Si el usuario tiene ahora la reacción }
+    EditMessage:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, maxLength: 4000 }
+    NotificationType:
+      type: string
+      enum: [message.reply, task.assigned, role.changed, moderation.applied, voice.activity]
+    Notification:
+      type: object
+      required: [id, type, payload, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/NotificationType" }
+        group_id: { type: [string, "null"], format: uuid }
+        payload:
+          type: object
+          description: |
+            Solo referencias (ids) al elemento relacionado, sin copias de su contenido. Por tipo:
+            `message.reply`: `channel_id`, `message_id`, `reply_to`.
+            `task.assigned`: `project_id`, `task_id`.
+            `role.changed`: `actor_id`, `role`, `previous_role`.
+            `moderation.applied`: `action` y `moderation_action_id`, o `channel_id` y `message_id` si se eliminó un mensaje.
+            `voice.activity`: `channel_id`, `user_id`.
+          additionalProperties: true
+        read_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    NotificationPage:
+      type: object
+      required: [data, next_cursor, unread_count]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        next_cursor:
+          type: [string, "null"]
+          format: uuid
+          description: Nulo cuando no quedan notificaciones
+        unread_count: { type: integer, minimum: 0 }
     ProfileEnvelope:
       type: object
       required: [data]

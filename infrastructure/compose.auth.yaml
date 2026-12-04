@@ -1,0 +1,113 @@
+# Activate together with compose.yaml and compose.auth-tls.yaml.
+services:
+  auth:
+    image: ${AUTH_IMAGE:?Select an explicit Auth image tag or digest}
+    platform: linux/amd64
+    restart: unless-stopped
+    stop_grace_period: 30s
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # Initial runtime estimates, to be measured under load.
+    cpus: 1.0
+    mem_limit: 512m
+    env_file:
+      - ${AUTH_RUNTIME_ENV:?Set AUTH_RUNTIME_ENV to a protected file}
+    environment:
+      SERVER_ADDR: 172.30.250.3:3001
+      TRUSTED_PROXY_IPS: 172.30.250.2
+      REQUIRE_TRUSTED_PROXY: "true"
+      AUTH_PUBLIC_CERT_PATH: /run/auth-pki/auth.crt
+      AUTH_PUBLIC_KEY_PATH: /run/auth-pki/auth.key
+      AUTH_INTERNAL_ADDR: 172.30.250.3:3443
+      AUTH_INTERNAL_ALLOWED_CIDRS: 172.30.250.2/32
+      AUTH_INTERNAL_CERT_PATH: /run/auth-pki/auth.crt
+      AUTH_INTERNAL_KEY_PATH: /run/auth-pki/auth.key
+      AUTH_JWT_PRIVATE_KEY_PATH: /run/auth-material/jwt-private.pem
+      AUTH_JWT_JWKS_PATH: /run/auth-material/jwt-public-jwks.json
+      AUTH_INTERNAL_CREDENTIALS_PATH: /run/auth-material/internal-credentials.json
+      MAILPIT_SMTP_HOST: mailpit
+      MAILPIT_SMTP_PORT: "1025"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Check that the process opened the HTTPS listener after migrations.
+      # The application and dependency probes run from the gateway separately.
+      test:
+        - CMD-SHELL
+        - >-
+          awk '$$2 ~ /:0BB9$$/ && $$4 == "0A" { ready=1 } END { exit !ready }' /proc/net/tcp
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    volumes:
+      - type: bind
+        source: ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/auth
+        target: /run/auth-pki
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${AUTH_MATERIAL_DIR:?Set AUTH_MATERIAL_DIR}
+        target: /run/auth-material
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      backend: {}
+      auth_gateway:
+        ipv4_address: 172.30.250.3
+        aliases: [auth-upstream]
+
+  nginx:
+    volumes:
+      - ../gateway/nginx/tls/auth-container-public.conf:/etc/nginx/auth-public/container.conf:ro
+      - ../gateway/nginx/tls/auth-container-servers.conf:/etc/nginx/auth-servers/container.conf:ro
+      - ../gateway/nginx/tls/auth-upstream.conf:/etc/nginx/auth-upstream-tls.conf:ro
+      - ../gateway/nginx/tls/auth-consumer.conf:/etc/nginx/auth-consumer-tls.conf:ro
+      - type: bind
+        source: ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/nginx
+        target: /etc/nginx/auth-pki
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      auth_gateway:
+        ipv4_address: 172.30.250.2
+      auth_consumers:
+        ipv4_address: 172.30.251.2
+        aliases: [auth-gateway]
+
+  core:
+    environment:
+      CORE_JWKS_URL: https://auth-gateway:8445/.well-known/jwks.json
+      CORE_JWKS_CA_FILE: /run/auth-ca/ca.crt
+    volumes:
+      - type: bind
+        source: ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/public
+        target: /run/auth-ca
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      backend: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.3
+
+networks:
+  auth_consumers:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.251.0/28
+          gateway: 172.30.251.1

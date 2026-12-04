@@ -1,6 +1,69 @@
 use crate::protection::rate_limit::BucketPolicy;
 use anyhow::Context;
-use std::{env, net::IpAddr};
+use std::{env, net::IpAddr, time::Duration};
+
+pub(crate) mod service_policy {
+    use std::time::Duration;
+
+    pub const EMAIL_LOCALE: &str = "es-MX";
+    pub const EMAIL_DELIVERY_TIMEOUT: Duration = Duration::from_secs(12);
+    pub const CLEANUP_INTERVAL: Duration = Duration::from_secs(3600);
+    pub const SECURITY_NOTIFICATION_POLL_INTERVAL: Duration = Duration::from_secs(5);
+    pub const SECURITY_NOTIFICATION_BATCH_SIZE: usize = 20;
+    pub const CONTACT_EMAIL_CONCURRENCY: usize = 16;
+    pub const CONTACT_CODE_MAX_REPLACEMENTS: i32 = 3;
+    pub const CONTACT_REPLACEMENT_RETRY_SECONDS: u64 = 600;
+    pub const RECOVERY_EMAIL_CONCURRENCY: usize = 32;
+    pub const RECOVERY_EMAIL_TIMEOUT: Duration = Duration::from_secs(10);
+    pub const RECOVERY_ADMISSION_DURATION: Duration = Duration::from_secs(11);
+    pub const GOOGLE_CALLBACK_CONCURRENCY: usize = 16;
+    pub const MAX_DEVICE_NAME_CHARACTERS: usize = 120;
+    pub const REGISTRATION_RECIPIENT_RETRY_SECONDS: u64 = 600;
+}
+
+pub(crate) struct EventPublisherConfig {
+    pub broker_url: String,
+    pub operation_timeout: Duration,
+    pub reconnect_delay: Duration,
+    pub idle_poll_interval: Duration,
+}
+
+impl EventPublisherConfig {
+    pub(crate) fn from_env() -> anyhow::Result<Option<Self>> {
+        let Some(configured_broker_url) = env::var_os("AUTH_AMQP_URL") else {
+            return Ok(None);
+        };
+
+        let broker_url = configured_broker_url
+            .to_str()
+            .context("AUTH_AMQP_URL must contain valid Unicode")?;
+        let parsed_url = reqwest::Url::parse(broker_url).context("Parse AUTH_AMQP_URL")?;
+        anyhow::ensure!(
+            matches!(parsed_url.scheme(), "amqp" | "amqps") && parsed_url.host_str().is_some(),
+            "AUTH_AMQP_URL must have an amqp or amqps scheme and a host"
+        );
+
+        let operation_timeout_ms = optional_u32_env("AUTH_AMQP_OPERATION_TIMEOUT_MS", 3_000)?;
+        let reconnect_delay_ms = optional_u32_env("AUTH_AMQP_RECONNECT_DELAY_MS", 2_000)?;
+        let idle_poll_interval_ms = optional_u32_env("AUTH_AMQP_IDLE_POLL_INTERVAL_MS", 250)?;
+
+        anyhow::ensure!(
+            (1..=5_000).contains(&operation_timeout_ms),
+            "AUTH_AMQP_OPERATION_TIMEOUT_MS must be between 1 and 5000"
+        );
+        anyhow::ensure!(
+            reconnect_delay_ms > 0 && idle_poll_interval_ms > 0,
+            "AUTH_AMQP_RECONNECT_DELAY_MS and AUTH_AMQP_IDLE_POLL_INTERVAL_MS must be positive"
+        );
+
+        Ok(Some(Self {
+            broker_url: broker_url.to_owned(),
+            operation_timeout: Duration::from_millis(operation_timeout_ms.into()),
+            reconnect_delay: Duration::from_millis(reconnect_delay_ms.into()),
+            idle_poll_interval: Duration::from_millis(idle_poll_interval_ms.into()),
+        }))
+    }
+}
 
 pub enum EmailProvider {
     Resend { api_key: String },
@@ -40,7 +103,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
-        let server_addr = optional_string_env("SERVER_ADDR", "0.0.0.0:3001")?;
+        let server_addr = optional_string_env("SERVER_ADDR", "127.0.0.1:3001")?;
 
         let trusted_proxy_ips = match env::var("TRUSTED_PROXY_IPS") {
             Ok(value) => parse_trusted_proxy_ips(&value)?,

@@ -1,7 +1,9 @@
 package mx.uv.sonimbus.desktop.domain.session;
 
+import mx.uv.sonimbus.desktop.data.logging.AuthLog;
 import mx.uv.sonimbus.desktop.domain.registration.RegistrationValidator;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
@@ -9,6 +11,7 @@ import java.util.Optional;
 public final class SessionService implements AutoCloseable {
     private final AuthenticationGateway gateway;
     private final Clock clock;
+    private final RefreshTokenStore tokenStore;
     private final Object operationLock = new Object();
     private final Object stateLock = new Object();
     private volatile SignedInSession session;
@@ -26,8 +29,41 @@ public final class SessionService implements AutoCloseable {
     }
 
     public SessionService(AuthenticationGateway gateway, Clock clock) {
+        this(gateway, clock, RefreshTokenStore.NONE);
+    }
+
+    public SessionService(AuthenticationGateway gateway, Clock clock, RefreshTokenStore tokenStore) {
         this.gateway = Objects.requireNonNull(gateway);
         this.clock = Objects.requireNonNull(clock);
+        this.tokenStore = Objects.requireNonNull(tokenStore);
+    }
+
+    public boolean restore() throws AuthenticationException {
+        synchronized (operationLock) {
+            if (isAuthenticated()) {
+                return true;
+            }
+            Optional<String> stored;
+            try {
+                stored = tokenStore.read();
+            } catch (IOException failure) {
+                AuthLog.unexpectedFailure("session-storage-read", failure);
+                return false;
+            }
+            if (stored.isEmpty()) {
+                return false;
+            }
+
+            try {
+                installSession(new SignedInSession(null, exchangeRefresh(stored.get())));
+                return true;
+            } catch (AuthenticationException failure) {
+                if (failure.kind() == AuthenticationError.NO_SESSION) {
+                    return false;
+                }
+                throw failure;
+            }
+        }
     }
 
     public void login(LoginCredentials credentials) throws AuthenticationException {
@@ -51,7 +87,7 @@ public final class SessionService implements AutoCloseable {
                 return;
             }
             gateway.logout(current.tokens().refreshToken());
-            session = null;
+            invalidate();
         }
     }
 
@@ -63,6 +99,13 @@ public final class SessionService implements AutoCloseable {
     public Optional<String> email() {
         SignedInSession current = session;
         return current == null ? Optional.empty() : Optional.ofNullable(current.email());
+    }
+
+    public Optional<String> accountId() {
+        SignedInSession current = session;
+        return current == null
+                ? Optional.empty()
+                : Optional.of(current.tokens().identity().accountId().toString());
     }
 
     public String accessToken() throws AuthenticationException {
@@ -99,7 +142,7 @@ public final class SessionService implements AutoCloseable {
 
     private String refreshSession(SignedInSession current) throws AuthenticationException {
         try {
-            SessionTokens renewed = gateway.refresh(current.tokens().refreshToken());
+            SessionTokens renewed = exchangeRefresh(current.tokens().refreshToken());
             if (!renewed.identity().equals(current.tokens().identity())
                     || !renewed.expiresAt().equals(current.tokens().expiresAt())) {
                 throw new AuthenticationException(AuthenticationError.UNEXPECTED);
@@ -107,10 +150,28 @@ public final class SessionService implements AutoCloseable {
             installSession(new SignedInSession(current.email(), renewed));
             return renewed.access().value();
         } catch (AuthenticationException failure) {
-            // A lost refresh response may have consumed the token; it must never be reused.
             if (failure.kind() != AuthenticationError.UNAVAILABLE
                     && failure.kind() != AuthenticationError.RATE_LIMITED) {
-                session = null;
+                invalidate();
+            }
+            throw failure;
+        }
+    }
+
+    private SessionTokens exchangeRefresh(String token) throws AuthenticationException {
+        // A crash or lost response after the request may have consumed this token.
+        try {
+            tokenStore.clear();
+        } catch (IOException failure) {
+            throw new AuthenticationException(AuthenticationError.UNEXPECTED, null, failure);
+        }
+
+        try {
+            return gateway.refresh(token);
+        } catch (AuthenticationException failure) {
+            if (failure.kind() == AuthenticationError.UNAVAILABLE
+                    || failure.kind() == AuthenticationError.RATE_LIMITED) {
+                remember(token);
             }
             throw failure;
         }
@@ -118,8 +179,11 @@ public final class SessionService implements AutoCloseable {
 
     private SignedInSession requireSession() throws AuthenticationException {
         SignedInSession current = session;
-        if (current == null || !clock.instant().isBefore(current.tokens().expiresAt())) {
-            session = null;
+        if (current == null) {
+            throw new AuthenticationException(AuthenticationError.NO_SESSION);
+        }
+        if (!clock.instant().isBefore(current.tokens().expiresAt())) {
+            invalidate();
             throw new AuthenticationException(AuthenticationError.NO_SESSION);
         }
         return current;
@@ -133,6 +197,15 @@ public final class SessionService implements AutoCloseable {
                 throw new AuthenticationException(AuthenticationError.NO_SESSION);
             }
             session = signedIn;
+            remember(signedIn.tokens().refreshToken());
+        }
+    }
+
+    private void remember(String token) {
+        try {
+            tokenStore.write(token);
+        } catch (IOException failure) {
+            AuthLog.unexpectedFailure("session-storage-write", failure);
         }
     }
 
@@ -152,8 +225,15 @@ public final class SessionService implements AutoCloseable {
     }
 
     public void invalidate() {
-        synchronized (stateLock) {
-            session = null;
+        synchronized (operationLock) {
+            synchronized (stateLock) {
+                session = null;
+                try {
+                    tokenStore.clear();
+                } catch (IOException failure) {
+                    AuthLog.unexpectedFailure("session-storage-clear", failure);
+                }
+            }
         }
     }
 

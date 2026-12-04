@@ -1,11 +1,9 @@
-use std::time::Duration;
+use crate::{config::service_policy::CLEANUP_INTERVAL, db::log_database_error};
 
 use super::{
     contact_email_service::ContactEmailService, google_auth_service::GoogleAuthService,
     password_service::PasswordService,
 };
-
-const CLEANUP_INTERVAL: Duration = Duration::from_secs(3600);
 
 pub struct CleanupServices {
     pub passwords: Option<PasswordService>,
@@ -13,32 +11,41 @@ pub struct CleanupServices {
     pub contact_email: Option<ContactEmailService>,
 }
 
-pub fn spawn_cleanup(services: CleanupServices) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            interval.tick().await;
-            services.cleanup_once().await;
+pub async fn run_cleanup(
+    services: CleanupServices,
+    mut shutdown_signal: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()> {
+    let mut cleanup_interval = tokio::time::interval(CLEANUP_INTERVAL);
+    cleanup_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    loop {
+        tokio::select! {
+            biased;
+            _ = shutdown_signal.wait_for(|stopping| *stopping) => return Ok(()),
+            _ = cleanup_interval.tick() => {}
         }
-    })
+
+        services.cleanup_expired_attempts().await;
+    }
 }
 
 impl CleanupServices {
-    async fn cleanup_once(&self) {
+    async fn cleanup_expired_attempts(&self) {
         if let Some(service) = &self.passwords {
-            if service.cleanup().await.is_err() {
-                tracing::warn!("Password recovery cleanup unavailable");
+            if let Err(error) = service.cleanup_expired_attempts().await {
+                log_database_error("Clean up password recovery attempts", &error);
             }
         }
+
         if let Some(service) = &self.google {
-            if service.cleanup().await.is_err() {
-                tracing::warn!("Google attempt cleanup unavailable");
+            if let Err(error) = service.cleanup_expired_attempts().await {
+                log_database_error("Clean up Google attempts", &error);
             }
         }
+
         if let Some(service) = &self.contact_email {
-            if service.cleanup().await.is_err() {
-                tracing::warn!("Contact verification cleanup unavailable");
+            if let Err(error) = service.cleanup_expired_attempts().await {
+                log_database_error("Clean up contact verification attempts", &error);
             }
         }
     }

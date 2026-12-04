@@ -57,12 +57,58 @@ config :core, Core.Scylla,
   nodes: System.get_env("CORE_SCYLLA_NODES", "localhost:9042") |> String.split(",", trim: true),
   keyspace: System.get_env("CORE_SCYLLA_KEYSPACE", "sonimbus_core")
 
+if System.get_env("CORE_CONSUMERS_ENABLED") == "true" do
+  config :core, Core.Events,
+    consumers: true,
+    amqp_url:
+      System.get_env("CORE_AMQP_URL") ||
+        raise("falta CORE_AMQP_URL para activar los consumidores de eventos")
+end
+
+config :core, Core.Profiles, auth_managed: System.get_env("CORE_PROFILE_AUTH_MANAGED") == "true"
+
+if url = System.get_env("CORE_SESSION_CHECK_URL") do
+  uri = URI.parse(url)
+
+  unless uri.scheme == "https" and is_binary(uri.host) and uri.userinfo == nil and
+           uri.path == "/internal/v1/sessions/check" and uri.query == nil and uri.fragment == nil do
+    raise "CORE_SESSION_CHECK_URL debe apuntar a la API interna HTTPS de Auth"
+  end
+
+  credential =
+    (System.get_env("CORE_SESSION_CHECK_TOKEN_FILE") ||
+       raise("falta CORE_SESSION_CHECK_TOKEN_FILE"))
+    |> File.read!()
+    |> String.trim()
+
+  unless Regex.match?(~r/\Asvc_[A-Za-z0-9_-]{43}\z/, credential) do
+    raise "credencial no válida en CORE_SESSION_CHECK_TOKEN_FILE"
+  end
+
+  config :core, Core.Sessions.Authority, %{
+    url: url,
+    credential: credential,
+    ca_file: System.get_env("CORE_JWKS_CA_FILE")
+  }
+end
+
+livekit_api_key = System.get_env("LIVEKIT_API_KEY")
+livekit_api_secret = System.get_env("LIVEKIT_API_SECRET")
+livekit_url = System.get_env("LIVEKIT_URL")
+
+if (config_env() != :test and livekit_api_key) && livekit_api_secret && livekit_url do
+  config :core, Core.Voice,
+    api_key: livekit_api_key,
+    api_secret: livekit_api_secret,
+    url: livekit_url
+end
+
 # Verificación del access JWT de Auth (contracts/token-profile.md). El issuer
 # debe ser igual a AUTH_JWT_ISSUER de Auth; las pruebas usan config/test.exs.
 if config_env() in [:dev, :prod] do
   {default_issuer, default_jwks_url} =
     if config_env() == :dev,
-      do: {"https://auth.example.invalid", "http://localhost:3001/.well-known/jwks.json"},
+      do: {"https://auth.example.invalid", "https://localhost:8443/.well-known/jwks.json"},
       else: {nil, nil}
 
   jwt_issuer =

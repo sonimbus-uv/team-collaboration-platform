@@ -16,6 +16,14 @@ defmodule Core.Profiles do
   `{:error, :managed_by_auth}` sin cambiar nada.
   """
   def put_display_name(user_id, attrs) do
+    if Application.get_env(:core, __MODULE__, [])[:auth_managed] do
+      {:error, :managed_by_auth}
+    else
+      put_legacy_display_name(user_id, attrs)
+    end
+  end
+
+  defp put_legacy_display_name(user_id, attrs) do
     changeset = UserProfile.display_name_changeset(%UserProfile{user_id: user_id}, attrs)
 
     with {:ok, profile} <- Ecto.Changeset.apply_action(changeset, :update) do
@@ -57,6 +65,29 @@ defmodule Core.Profiles do
       |> Map.new()
 
     Map.new(user_ids, &{&1, Map.get(found, &1)})
+  end
+
+  def apply_remote(%{version: version} = attrs) do
+    now = DateTime.utc_now()
+
+    on_conflict =
+      from(p in UserProfile,
+        where: p.version < ^version,
+        update: [
+          set: [
+            display_name: ^attrs.display_name,
+            avatar_id: ^attrs.avatar_id,
+            account_status: ^attrs.account_status,
+            version: ^version,
+            updated_at: ^now
+          ]
+        ]
+      )
+
+    row = Map.put(attrs, :updated_at, now)
+
+    Repo.insert_all(UserProfile, [row], on_conflict: on_conflict, conflict_target: :user_id)
+    :ok
   end
 
   @doc "Perfil local del usuario o `nil`."

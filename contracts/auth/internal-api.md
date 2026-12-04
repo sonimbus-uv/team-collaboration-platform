@@ -1,13 +1,14 @@
 # Comprobación interna de sesiones v1
 
-Auth es la autoridad de sesiones en PostgreSQL. Core y Files consultan mediante
-HTTPS y JSON por red privada, sin pasar por Nginx público ni acceder al esquema
-`auth`. El cliente verifica la cadena TLS y el hostname del destino.
+Auth es la autoridad de sesiones en PostgreSQL. Core, Files y Reports consultan mediante
+JSON sobre HTTPS verificado en Nginx interno. Nginx verifica CA y nombre en
+un segundo tramo HTTPS hacia el listener separado de Auth por una red Docker
+restringida. El gateway público queda fuera de este recorrido.
 
 El [OpenAPI interno](../openapi/auth-internal.yaml) define rutas, estructuras y errores.
 La implementación requiere activación explícita y no acredita despliegue ni
 interoperabilidad. La [arquitectura](../../services/auth/docs/architecture.md#consulta-autoritativa-de-sesiones)
-describe la consulta de dominio; la [operación](../../services/auth/docs/operations.md#api-interna-https),
+describe la consulta de dominio; la [operación](../../services/auth/docs/operations.md#api-interna),
 los procedimientos de red y credenciales.
 
 El [diseño Google/contacto aprobado](public-api.md#google-y-correo-de-contacto)
@@ -20,7 +21,7 @@ respuesta se conserva y el login Google requiere activación explícita e indepe
 
 `Authorization: Bearer svc_<secreto>` contiene un token opaco de 32 bytes aleatorios
 codificados en base64url sin padding, prefijado por `svc_`. Tiene 47 caracteres y
-se asocia a `core` o `files` con permiso `sessions:check`. No es JWT, refresh ni
+se asocia a `core`, `files` o `reports` con permiso `sessions:check`. No es JWT, refresh ni
 credencial AMQP. La identidad no procede del cuerpo. La rotación admite una
 credencial anterior durante hasta 15 minutos y requiere reinicio de todas las
 réplicas; la distribución corresponde al canal protegido de secretos.
@@ -39,7 +40,7 @@ Los límites iniciales requieren medición antes de atribuirles capacidad produc
 | Solicitud HTTP | Local, incluye autenticación, Redis, SQL y liberación | 1 s |
 | Adquisición y consulta SQL | Local | 500 ms |
 | Redis conexión / operación | Local | 200 / 100 ms |
-| TLS / cabeceras | Por conexión | 300 / 1000 ms |
+| TLS / lectura de cabeceras | Por conexión | 300 / 1000 ms |
 
 La cuota cuenta pares, no lotes. Los token buckets admiten ráfagas hasta su
 capacidad; no son máximos de ventana deslizante. Las cuotas son independientes
@@ -93,47 +94,14 @@ Errores `application/problem+json`: 400 `/problems/malformed-request`,
 Respuestas HTTP internas `Cache-Control: no-store`; la microcaché es explícita
 en el consumidor, no una caché HTTP intermediaria.
 
-## Propuestas pendientes para consumidores
+## Uso desde los consumidores
 
-Las reglas siguientes describen el diseño previsto de microcaché, difusión y
-WebSocket en Core/Files. No acreditan una implementación de esos consumidores.
-El circuit breaker propuesto abre cinco segundos tras cinco fallos consecutivos
-de transporte, timeout o 5xx; permite una prueba en half-open y vuelve a abrir
-ante fallo. Los errores 401/403 requieren revisión de credenciales, y 429 respeta
-Retry-After; ninguno equivale a revocación de usuario.
+La comprobación recibe el `sid` y el `account_id` de un JWT ya validado por el
+consumidor. El `session_expires_at` de Auth acota la sesión y el `exp` acota cada
+JWT. Un resultado `active: false` identifica una sesión inutilizable. Los fallos
+de transporte, cuotas y credenciales se tratan como errores de la comprobación.
 
-### Semántica temporal y carreras
-
-
-Al iniciar consulta, capturar `t0` monotónico y generación local por sid. Al
-recibir positivo a `t1`, deadline monotónico como máximo `t0 + 10 s`, acotado
-también al vencimiento absoluto devuelto. Convertir el vencimiento UTC con reloj
-sincronizado y margen conservador para desfase (propuesta 30 s); si no puede
-garantizarse el límite absoluto, rechazar. Si `t1 >= deadline`, descartar resultado.
-Consultar una entrada no cambia deadline. Cada JWT conserva su propio `exp`:
-una entrada nunca autoriza un JWT expirado, de otra cuenta o inválido.
-En lote t0 es el inicio del lote para todos los pares, no el final de cada consulta.
-
-Revocación conocida incrementa generación e invalida positivo y sockets en una
-sección atómica por sid. La respuesta solo se instala/usa si la generación sigue
-igual y no existe tombstone de revocación. Conservar tombstone al menos hasta
-expiración de sesión más margen; si evento llegó antes de iniciar consulta,
-tampoco aceptar positivo posterior. No reutilizar sid para nuevas sesiones.
-Al reiniciar consumidor se descartan positivos; recuperar consumo antes de
-restaurar sockets. Una partición PubSub exige revalidación y estado cerrado al
-vencer deadline; la difusión no es garantía instantánea durante particiones.
-
-Ejemplo: consulta tarda 0.8 s; quedan como máximo 9.2 s, no diez segundos nuevos.
-Evento durante consulta impide instalar respuesta favorable tardía. Si hay un
-timeout y quedan dos segundos del positivo anterior puede usarse durante esos
-dos segundos; después, nueva comprobación o 503. Ni fallo ni 503 borra refresh.
-Negativo autoritativo se traduce a 401 de sesión no utilizable en API protegida.
-
-WebSocket mantiene deadlines independientes JWT/comprobación, compara ambos
-antes de cada acción y entrega; programa renovación de comprobación antes de
-vencer (propuesta 5 s con jitter). Sin positivo vigente se suspenden entregas y
-acciones; notificar indisponibilidad por protocolo y cerrar si no se recupera.
-Expiración JWT exige reautenticación por protocolo aún por definir o reconexión;
-no se amplía por tener socket abierto. Revocación conocida cierra inmediatamente.
-No se cancela retroactivamente trabajo autorizado. Files debe definir límites
-para transferencias largas antes de implementar, sin prometer corte inmediato.
+La [integración con Core](../../services/auth/docs/operations.md#publicación-de-eventos-y-transición-de-perfiles)
+describe el uso de la consulta junto con los eventos de revocación y la
+revalidación de WebSocket. Los resultados de latencia y reinicio están en la
+[aceptación del MVP](../../services/auth/docs/acceptance-mvp-2026-12-03.md#integración-authcore).

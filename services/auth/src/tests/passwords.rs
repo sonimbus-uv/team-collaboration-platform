@@ -95,7 +95,9 @@ fn fixture(pool: &PgPool) -> (AppState, Arc<Mail>) {
     );
     let service = PasswordService::new(
         crate::services::password_service::PasswordServiceDependencies {
-            pool: pool.clone(),
+            repository: crate::repositories::passwords_repository::PasswordsRepository::new(
+                pool.clone(),
+            ),
             passwords: auth.password_processor(),
             sender: mail.clone(),
             limiter: limiter.clone(),
@@ -318,7 +320,7 @@ async fn recovery_replaces_old_code_but_cooldown_preserves_it(pool: PgPool) {
                 "short"
             ))
             .await,
-        Err(PasswordError::InvalidPassword)
+        Err(PasswordError::InvalidPassword(_))
     ));
     assert!(matches!(
         service
@@ -537,7 +539,7 @@ async fn expired_and_stale_credential_attempts_are_rejected_and_cleaned(pool: Pg
             .await,
         Err(PasswordError::InvalidCode)
     ));
-    assert_eq!(service.cleanup().await.unwrap(), 1);
+    assert_eq!(service.cleanup_expired_attempts().await.unwrap(), 1);
 }
 
 #[test]
@@ -592,7 +594,7 @@ async fn reset_rollback_preserves_code_password_and_sessions(pool: PgPool) {
                 "NewPassword456!"
             ))
             .await,
-        Err(PasswordError::Internal)
+        Err(PasswordError::Database(_))
     ));
     assert!(
         crate::repositories::passwords_repository::recovery(&pool, attempt.recovery_attempt_id)
@@ -692,7 +694,9 @@ async fn redis_failure_is_closed_for_all_password_operations(pool: PgPool) {
     state.password_service = Some(
         PasswordService::new(
             crate::services::password_service::PasswordServiceDependencies {
-                pool: pool.clone(),
+                repository: crate::repositories::passwords_repository::PasswordsRepository::new(
+                    pool.clone(),
+                ),
                 passwords: state.auth_service.password_processor(),
                 sender: mail,
                 limiter: limiter.clone(),
@@ -799,7 +803,9 @@ async fn recovery_mailpit_delivery_uses_approved_template_and_completes_reset(po
     .unwrap();
     let service = PasswordService::new(
         crate::services::password_service::PasswordServiceDependencies {
-            pool: pool.clone(),
+            repository: crate::repositories::passwords_repository::PasswordsRepository::new(
+                pool.clone(),
+            ),
             passwords: state.auth_service.password_processor(),
             sender: Arc::new(sender),
             limiter: state.auth_rate_limiter,

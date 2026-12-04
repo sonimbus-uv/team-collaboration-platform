@@ -24,14 +24,14 @@ pub enum RegisterError {
     PasswordHashing(PasswordHashingError),
     CreateAccount(CreateAccountError),
     Verification(VerificationError),
-    Busy,
+    Busy(tokio::sync::TryAcquireError),
     Worker(tokio::task::JoinError),
 }
 
 impl From<PasswordProcessingError> for RegisterError {
     fn from(error: PasswordProcessingError) -> Self {
         match error {
-            PasswordProcessingError::Busy => Self::Busy,
+            PasswordProcessingError::Busy(error) => Self::Busy(error),
             PasswordProcessingError::Hashing(error) => Self::PasswordHashing(error),
             PasswordProcessingError::Worker(error) => Self::Worker(error),
         }
@@ -191,7 +191,7 @@ mod tests {
                     &crate::ports::email_verification::TestBudget
                 )
                 .await,
-            Err(RegisterError::Busy)
+            Err(RegisterError::Busy(_))
         ));
         release_tx.send(()).unwrap();
         assert!(matches!(

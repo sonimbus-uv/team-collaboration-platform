@@ -7,8 +7,6 @@
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Hyperlink?>
 <?import javafx.scene.control.Label?>
-<?import javafx.scene.control.ListView?>
-<?import javafx.scene.control.RadioButton?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Tab?>
@@ -17,7 +15,6 @@
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.control.TextArea?>
 <?import javafx.scene.control.TextField?>
-<?import javafx.scene.control.ToggleGroup?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
@@ -27,15 +24,9 @@
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.shape.SVGPath?>
 
-<!-- El prototipo navega con la columna de canales; aquí las secciones son pestañas
-y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. -->
 <StackPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
     fx:controller="mx.uv.sonimbus.desktop.ui.groups.GroupSettingsController"
     styleClass="content-view" stylesheets="@../../css/theme.css">
-
-    <fx:define>
-        <ToggleGroup fx:id="channelTypeGroup"/>
-    </fx:define>
 
     <BorderPane fx:id="settingsPane">
         <!-- ================= Barra de la vista ================= -->
@@ -63,9 +54,9 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                     <!-- ================= General (CU-09) ================= -->
                     <Tab fx:id="generalTab" text="General">
                         <content>
-                            <ScrollPane fitToWidth="true" hbarPolicy="NEVER"
+                            <ScrollPane fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER"
                                 styleClass="plain-scroll">
-                                <VBox spacing="20" maxWidth="760">
+                                <VBox spacing="20" minHeight="-Infinity">
                                     <padding>
                                         <Insets top="24" right="28" bottom="24" left="28"/>
                                     </padding>
@@ -84,7 +75,7 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                             maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
                                     </HBox>
 
-                                    <GridPane vgap="6">
+                                    <GridPane vgap="6" maxHeight="320" VBox.vgrow="ALWAYS">
                                         <columnConstraints>
                                             <ColumnConstraints hgrow="ALWAYS"/>
                                         </columnConstraints>
@@ -97,7 +88,8 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                         <TextArea fx:id="groupDescriptionArea" prefRowCount="3"
                                             wrapText="true" accessibleText="Descripción del grupo"
                                             accessibleHelp="Máximo 200 caracteres."
-                                            GridPane.rowIndex="3"/>
+                                            minHeight="-Infinity" GridPane.rowIndex="3"
+                                            GridPane.vgrow="ALWAYS"/>
                                         <Label text="Descripción" labelFor="$groupDescriptionArea"
                                             styleClass="field-label" GridPane.rowIndex="2">
                                             <GridPane.margin>
@@ -126,7 +118,7 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                             <Insets top="16" right="18" bottom="16" left="18"/>
                                         </padding>
                                         <Label text="Zona de riesgo · solo administradores"
-                                            styleClass="panel-title"/>
+                                            styleClass="panel-title" wrapText="true"/>
                                         <HBox alignment="CENTER_LEFT" spacing="16">
                                             <VBox spacing="2" HBox.hgrow="ALWAYS">
                                                 <Label text="Archivar grupo"
@@ -237,72 +229,6 @@ y "Volver al grupo" / "Abandonar grupo" van en la barra superior de la vista. --
                                             prefWidth="190" sortable="false"/>
                                     </columns>
                                 </TableView>
-                            </VBox>
-                        </content>
-                    </Tab>
-
-                    <!-- ================= Canales (CU-13) ================= -->
-                    <Tab fx:id="channelsTab" text="Canales">
-                        <content>
-                            <VBox spacing="12">
-                                <padding>
-                                    <Insets top="22" right="28" bottom="22" left="28"/>
-                                </padding>
-
-                                <!-- Nuevo canal -->
-                                <GridPane styleClass="info-card" hgap="14" vgap="6"
-                                    minHeight="-Infinity">
-                                    <padding>
-                                        <Insets top="14" right="16" bottom="14" left="16"/>
-                                    </padding>
-                                    <columnConstraints>
-                                        <ColumnConstraints hgrow="ALWAYS"/>
-                                        <ColumnConstraints/>
-                                        <ColumnConstraints/>
-                                    </columnConstraints>
-                                    <TextField fx:id="newChannelNameField"
-                                        promptText="ej. entregas"
-                                        accessibleText="Nombre del nuevo canal"
-                                        GridPane.rowIndex="1" GridPane.columnIndex="0"/>
-                                    <Label text="Nombre del nuevo canal"
-                                        labelFor="$newChannelNameField" styleClass="field-label"
-                                        GridPane.rowIndex="0" GridPane.columnIndex="0"/>
-                                    <HBox fx:id="channelTypeBox" spacing="14"
-                                        alignment="CENTER_LEFT" accessibleText="Tipo de canal"
-                                        GridPane.rowIndex="1" GridPane.columnIndex="1">
-                                        <RadioButton fx:id="textTypeRadio" text="Texto"
-                                            selected="true" toggleGroup="$channelTypeGroup"/>
-                                        <RadioButton fx:id="voiceTypeRadio" text="Voz"
-                                            toggleGroup="$channelTypeGroup"/>
-                                    </HBox>
-                                    <Label text="Tipo" labelFor="$channelTypeBox"
-                                        styleClass="field-label" GridPane.rowIndex="0"
-                                        GridPane.columnIndex="1"/>
-                                    <Button fx:id="createChannelButton" text="Crear canal"
-                                        styleClass="button-primary, button-compact"
-                                        onAction="#onCreateChannel" GridPane.rowIndex="1"
-                                        GridPane.columnIndex="2"/>
-                                </GridPane>
-
-                                <Label fx:id="textChannelsCountLabel" text="CANALES DE TEXTO (0)"
-                                    styleClass="section-heading">
-                                    <VBox.margin>
-                                        <Insets top="6"/>
-                                    </VBox.margin>
-                                </Label>
-                                <ListView fx:id="textChannelsList" styleClass="row-list"
-                                    accessibleText="Canales de texto" VBox.vgrow="ALWAYS"
-                                    minHeight="96" prefHeight="150"/>
-
-                                <Label fx:id="voiceChannelsCountLabel" text="CANALES DE VOZ (0)"
-                                    styleClass="section-heading">
-                                    <VBox.margin>
-                                        <Insets top="6"/>
-                                    </VBox.margin>
-                                </Label>
-                                <ListView fx:id="voiceChannelsList" styleClass="row-list"
-                                    accessibleText="Canales de voz" VBox.vgrow="ALWAYS"
-                                    minHeight="96" prefHeight="150"/>
                             </VBox>
                         </content>
                     </Tab>

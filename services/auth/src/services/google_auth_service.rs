@@ -2,10 +2,10 @@ use std::{collections::HashMap, sync::Arc};
 
 use auth_service::{
     federated_identity::{
-        AuthorizationCode, AuthorizationRequest, EmailOwnership, FederatedIdentityProvider,
-        VerifiedIdentity,
+        AuthorizationCode, AuthorizationRequest, EmailOwnership, FederatedIdentityError,
+        FederatedIdentityProvider, VerifiedIdentity,
     },
-    google_oidc::GoogleOidcProvider,
+    google_oidc::{GoogleOidcProvider, ISSUER as GOOGLE_ISSUER},
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::{rngs::OsRng, RngCore};
@@ -20,6 +20,7 @@ use super::{
     session_service::{SessionError, SessionService},
 };
 use crate::{
+    config::service_policy::{GOOGLE_CALLBACK_CONCURRENCY, MAX_DEVICE_NAME_CHARACTERS},
     dto::{
         google::{
             CreateGoogleAttempt, ExchangeGoogleAttempt, GoogleAttemptResponse, GoogleConnection,
@@ -36,10 +37,9 @@ use crate::{
         session_authentication_repository::SessionActor,
         sessions_repository::SessionsRepository,
     },
+    security::{ENCODED_RANDOM_TOKEN_CHARACTERS, RANDOM_TOKEN_BYTES},
     validators::auth_validator::is_valid_email_format,
 };
-
-const MAX_CONCURRENT_CALLBACKS: usize = 16;
 
 pub enum GoogleAuthError {
     Malformed,
@@ -52,7 +52,11 @@ pub enum GoogleAuthError {
     AccountBlocked,
     LinkRequired,
     Unavailable,
-    CommitUncertain,
+    CommitUncertain(sqlx::Error),
+    Provider(FederatedIdentityError),
+    CallbackCapacity(tokio::sync::TryAcquireError),
+    InvalidNonceHashLength(usize),
+    Entropy(rand::Error),
     Database(sqlx::Error),
     Session(SessionError),
 }
@@ -106,7 +110,7 @@ impl GoogleAuthService {
             provider: Arc::new(GoogleOidcProvider::new(config.provider)?),
             authorization_url: config.authorization_url,
             targets: Arc::new(config.targets),
-            callback_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_CALLBACKS)),
+            callback_slots: Arc::new(Semaphore::new(GOOGLE_CALLBACK_CONCURRENCY)),
         })
     }
 
@@ -155,20 +159,21 @@ impl GoogleAuthService {
             .ok_or(GoogleAuthError::Malformed)?;
         if target.client_type.as_str() != request.client_type.as_str()
             || request.device_name.as_ref().is_some_and(|name| {
-                name.chars().count() > 120 || name.chars().any(char::is_control)
+                name.chars().count() > MAX_DEVICE_NAME_CHARACTERS
+                    || name.chars().any(char::is_control)
             })
         {
             return Err(GoogleAuthError::Malformed);
         }
 
         let challenge = decode_secret(&request.code_challenge).ok_or(GoogleAuthError::Malformed)?;
-        let id = Uuid::new_v4();
-        let secret = random_secret()?;
-        let ticket = random_secret()?;
-        let state = derive(&ticket, b"google-state");
-        let nonce = derive(&ticket, b"google-nonce");
+        let attempt_id = Uuid::new_v4();
+        let secret = generate_oauth_secret()?;
+        let ticket = generate_oauth_secret()?;
+        let state = derive_oidc_challenge(&ticket, b"google-state");
+        let nonce = derive_oidc_challenge(&ticket, b"google-nonce");
         let prepared = NewFederatedAttempt {
-            id,
+            id: attempt_id,
             client_type: request.client_type.as_str(),
             device_name: request.device_name.as_deref(),
             redirect_target: &request.redirect_target,
@@ -187,7 +192,7 @@ impl GoogleAuthService {
         let mut url = self.authorization_url.clone();
         url.query_pairs_mut().append_pair("ticket", &ticket);
         Ok(GoogleAttemptResponse {
-            attempt_id: id,
+            attempt_id,
             attempt_secret: secret,
             authorization_url: url.into(),
             expires_at,
@@ -199,7 +204,7 @@ impl GoogleAuthService {
         actor: SessionActor,
         attempt: NewFederatedAttempt<'_>,
     ) -> Result<String, GoogleAuthError> {
-        match GoogleConnectionsRepository::create(&self.repository.pool, actor, attempt).await? {
+        match self.repository.create_link_attempt(actor, attempt).await? {
             LinkAdmission::Created(expires_at) => Ok(expires_at),
             LinkAdmission::InvalidSession => Err(GoogleAuthError::InvalidAccess),
             LinkAdmission::StaleEvidence => Err(GoogleAuthError::ReauthenticationRequired),
@@ -209,15 +214,16 @@ impl GoogleAuthService {
 
     pub async fn authorize(&self, ticket: &str) -> Result<BrowserAuthorization, GoogleAuthError> {
         decode_secret(ticket).ok_or(GoogleAuthError::InvalidProof)?;
-        let state = derive(ticket, b"google-state");
-        let nonce = derive(ticket, b"google-nonce");
+        let state = derive_oidc_challenge(ticket, b"google-state");
+        let nonce = derive_oidc_challenge(ticket, b"google-nonce");
         let url = self
             .provider
             .authorization_url(AuthorizationRequest {
                 state: &state,
                 nonce: &nonce,
             })
-            .map_err(|_| GoogleAuthError::Unavailable)?;
+            .map_err(GoogleAuthError::Provider)?;
+
         if self.repository.authorize(&hash(ticket)).await?.is_none() {
             return Err(GoogleAuthError::InvalidProof);
         }
@@ -238,16 +244,16 @@ impl GoogleAuthService {
             return Err(GoogleAuthError::InvalidProof);
         }
 
-        let _slot = self
+        let _callback_permit = self
             .callback_slots
             .try_acquire()
-            .map_err(|_| GoogleAuthError::Unavailable)?;
-        let id = self
+            .map_err(GoogleAuthError::CallbackCapacity)?;
+        let attempt_id = self
             .repository
             .claim_callback(&hash(request.state))
             .await?
             .ok_or(GoogleAuthError::InvalidProof)?;
-        let attempt = self.repository.find(id).await?;
+        let attempt = self.repository.find(attempt_id).await?;
         let mut redirect = self
             .targets
             .get(&attempt.redirect_target)
@@ -256,15 +262,17 @@ impl GoogleAuthService {
             .clone();
         redirect
             .query_pairs_mut()
-            .append_pair("attempt_id", &id.to_string());
+            .append_pair("attempt_id", &attempt_id.to_string());
         let Some(code) = request.code else {
-            return self.failed_callback(id, request.denied, redirect).await;
+            return self
+                .failed_callback(attempt_id, request.denied, redirect)
+                .await;
         };
 
         let nonce_hash: [u8; 32] = attempt
             .oidc_nonce_hash
             .try_into()
-            .map_err(|_| GoogleAuthError::Unavailable)?;
+            .map_err(|bytes: Vec<u8>| GoogleAuthError::InvalidNonceHashLength(bytes.len()))?;
         let identity = match self
             .provider
             .exchange_code(AuthorizationCode {
@@ -280,21 +288,21 @@ impl GoogleAuthService {
                     reason = ?error,
                     "Google identity verification did not complete"
                 );
-                return self.failed_callback(id, false, redirect).await;
+                return self.failed_callback(attempt_id, false, redirect).await;
             }
         };
-        if identity.issuer != "https://accounts.google.com"
+        if identity.issuer != GOOGLE_ISSUER
             || identity.subject.is_empty()
             || identity
                 .email
                 .as_ref()
                 .is_some_and(|email| !is_valid_email_format(&email.address.to_lowercase()))
         {
-            self.repository.fail(id, false).await?;
+            self.repository.fail(attempt_id, false).await?;
             return Err(GoogleAuthError::InvalidProof);
         }
 
-        let completion = self.record_identity_proof(id, &identity).await?;
+        let completion = self.record_identity_proof(attempt_id, &identity).await?;
         redirect
             .query_pairs_mut()
             .append_pair("completion_code", &completion);
@@ -318,7 +326,7 @@ impl GoogleAuthService {
         attempt_id: Uuid,
         identity: &VerifiedIdentity,
     ) -> Result<String, GoogleAuthError> {
-        let completion = random_secret()?;
+        let completion = generate_oauth_secret()?;
         let valid_until = i64::try_from(identity.expires_at)
             .ok()
             .and_then(|seconds| sqlx::types::chrono::DateTime::from_timestamp(seconds, 0))
@@ -384,9 +392,9 @@ impl GoogleAuthService {
         &self,
         attempt: &FederatedAttempt,
     ) -> Result<GoogleExchangeResult, GoogleAuthError> {
-        let mut tx = self.repository.pool.begin().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
         let (account_id, identity_id) =
-            match FederatedAuthRepository::resolve_identity(&mut tx, attempt).await? {
+            match FederatedAuthRepository::resolve_identity(&mut transaction, attempt).await? {
                 IdentityResolution::Allowed {
                     account_id,
                     identity_id,
@@ -395,12 +403,16 @@ impl GoogleAuthService {
                 IdentityResolution::AccountBlocked => return Err(GoogleAuthError::AccountBlocked),
             };
 
-        let session_id =
-            FederatedAuthRepository::open_session(&mut tx, attempt, account_id, identity_id)
-                .await?;
-        let session = SessionsRepository::lock(&mut tx, session_id).await?;
+        let session_id = FederatedAuthRepository::open_session(
+            &mut transaction,
+            attempt,
+            account_id,
+            identity_id,
+        )
+        .await?;
+        let session = SessionsRepository::lock(&mut transaction, session_id).await?;
         if !FederatedAuthRepository::consume(
-            &mut tx,
+            &mut transaction,
             attempt.id,
             CompletedGoogleLogin {
                 account_id,
@@ -415,12 +427,13 @@ impl GoogleAuthService {
 
         let tokens = self
             .sessions
-            .issue_tokens(&mut tx, &session)
+            .issue_tokens(&mut transaction, &session)
             .await
             .map_err(GoogleAuthError::Session)?;
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| GoogleAuthError::CommitUncertain)?;
+            .map_err(GoogleAuthError::CommitUncertain)?;
         Ok(GoogleExchangeResult::Tokens(tokens))
     }
 
@@ -428,8 +441,8 @@ impl GoogleAuthService {
         &self,
         attempt: &FederatedAttempt,
     ) -> Result<GoogleExchangeResult, GoogleAuthError> {
-        let mut tx = self.repository.pool.begin().await?;
-        match GoogleConnectionsRepository::link(&mut tx, attempt).await? {
+        let mut transaction = self.repository.begin_transaction().await?;
+        match GoogleConnectionsRepository::link(&mut transaction, attempt).await? {
             LinkResult::Linked => {}
             LinkResult::InvalidSession => return Err(GoogleAuthError::InvalidAccess),
             LinkResult::StaleEvidence => return Err(GoogleAuthError::ReauthenticationRequired),
@@ -438,9 +451,10 @@ impl GoogleAuthService {
             LinkResult::ProviderConflict => return Err(GoogleAuthError::ProviderLinked),
             LinkResult::ContactConflict => return Err(GoogleAuthError::LinkConflict),
         }
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| GoogleAuthError::CommitUncertain)?;
+            .map_err(GoogleAuthError::CommitUncertain)?;
         Ok(GoogleExchangeResult::Linked)
     }
 
@@ -448,7 +462,7 @@ impl GoogleAuthService {
         &self,
         actor: SessionActor,
     ) -> Result<GoogleConnections, GoogleAuthError> {
-        let rows = GoogleConnectionsRepository::list(&self.repository.pool, actor).await?;
+        let rows = self.repository.list_connections(actor).await?;
         if rows.is_empty() {
             return Err(GoogleAuthError::InvalidAccess);
         }
@@ -466,8 +480,8 @@ impl GoogleAuthService {
         })
     }
 
-    pub async fn cleanup(&self) -> Result<(), GoogleAuthError> {
-        self.repository.cleanup().await.map_err(Into::into)
+    pub(crate) async fn cleanup_expired_attempts(&self) -> Result<(), sqlx::Error> {
+        self.repository.cleanup().await
     }
 }
 
@@ -502,15 +516,15 @@ pub(crate) fn hash(value: &str) -> [u8; 32] {
     Sha256::digest(value.as_bytes()).into()
 }
 
-fn random_secret() -> Result<String, GoogleAuthError> {
-    let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+fn generate_oauth_secret() -> Result<String, GoogleAuthError> {
+    let mut bytes = zeroize::Zeroizing::new([0u8; RANDOM_TOKEN_BYTES]);
     OsRng
         .try_fill_bytes(bytes.as_mut())
-        .map_err(|_| GoogleAuthError::Unavailable)?;
+        .map_err(GoogleAuthError::Entropy)?;
     Ok(URL_SAFE_NO_PAD.encode(bytes.as_ref()))
 }
 
-fn derive(ticket: &str, purpose: &[u8]) -> String {
+fn derive_oidc_challenge(ticket: &str, purpose: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update(purpose);
     digest.update([0]);
@@ -519,7 +533,7 @@ fn derive(ticket: &str, purpose: &[u8]) -> String {
 }
 
 fn decode_secret(value: &str) -> Option<[u8; 32]> {
-    if value.len() != 43 {
+    if value.len() != ENCODED_RANDOM_TOKEN_CHARACTERS {
         return None;
     }
     URL_SAFE_NO_PAD.decode(value).ok()?.try_into().ok()

@@ -16,9 +16,12 @@ mod services;
 mod state;
 #[cfg(test)]
 mod tests;
+mod transport;
 mod validators;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+use tokio::{sync::watch, task::JoinSet};
 
 use repositories::{
     accounts_repository::AccountsRepository, sessions_repository::SessionsRepository,
@@ -27,8 +30,42 @@ use security::password_hasher::Argon2PasswordHasher;
 use services::account_service::AuthService;
 use state::AppState;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(run());
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    result
+}
+
+async fn run() -> anyhow::Result<()> {
+    #[cfg(unix)]
+    let signal = {
+        use tokio::signal::unix::{signal, SignalKind};
+
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        async move {
+            tokio::select! {
+                _ = terminate.recv() => (),
+                _ = interrupt.recv() => (),
+            }
+            Ok::<(), std::io::Error>(())
+        }
+    };
+    #[cfg(not(unix))]
+    let signal = tokio::signal::ctrl_c();
+
+    tokio::pin!(signal);
+    let started = tokio::select! {
+        result = &mut signal => return Ok(result?),
+        result = start() => result?,
+    };
+    drain_on_shutdown(started.0, started.1, signal).await
+}
+
+async fn start() -> anyhow::Result<(watch::Sender<bool>, JoinSet<anyhow::Result<()>>)> {
     match dotenvy::dotenv() {
         Ok(_) => {}
         Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -47,7 +84,27 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = config::Config::from_env()?;
-    // Validate files/TLS and bind the private socket before starting either listener.
+    let event_publisher_config = config::EventPublisherConfig::from_env()?;
+    anyhow::ensure!(
+        !config.trusted_proxy_ips.is_empty(),
+        "Configure the authorized Nginx peer"
+    );
+    let public_addr = transport::public_addr(&config.server_addr)?;
+    let public_cert = std::env::var_os("AUTH_PUBLIC_CERT_PATH")
+        .ok_or_else(|| anyhow::anyhow!("AUTH_PUBLIC_CERT_PATH is required"))?;
+    let public_key = std::env::var_os("AUTH_PUBLIC_KEY_PATH")
+        .ok_or_else(|| anyhow::anyhow!("AUTH_PUBLIC_KEY_PATH is required"))?;
+    let public_tls = transport::load_tls(
+        std::path::Path::new(&public_cert),
+        std::path::Path::new(&public_key),
+    )?;
+    let public_peers = config
+        .trusted_proxy_ips
+        .iter()
+        .copied()
+        .map(ipnet::IpNet::from)
+        .collect();
+    // Validate credentials and bind the private socket before starting either listener.
     let internal = match config.internal.clone() {
         Some(internal) => Some(
             internal::server::InternalServer::prepare(
@@ -76,8 +133,7 @@ async fn main() -> anyhow::Result<()> {
         .await
         .map_err(|_| anyhow::anyhow!("Database migrations failed; check schema and permissions"))?;
 
-    let server_addr = config.server_addr.clone();
-    let state = build_state(config, pool, token_issuer, auth_rate_limiter)?;
+    let state = build_state(config, pool.clone(), token_issuer, auth_rate_limiter)?;
     let cleanup_services = services::maintenance::CleanupServices {
         passwords: state.password_service.clone(),
         google: state.google_service.clone(),
@@ -85,28 +141,88 @@ async fn main() -> anyhow::Result<()> {
     };
     let notification_service = state.security_notifications.clone();
     let app = routes::router(state);
-    let listener = tokio::net::TcpListener::bind(server_addr).await?;
-    let public = axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    );
-    let cleanup_task = services::maintenance::spawn_cleanup(cleanup_services);
-    let notification_task = notification_service.map(|service| service.spawn());
-    let result = if let Some(internal) = internal {
-        tokio::select! {
-            result = public => result.map_err(anyhow::Error::from),
-            result = internal.run() => result,
-        }
-    } else {
-        public.await.map_err(anyhow::Error::from)
+    let listener = tokio::net::TcpListener::bind(public_addr).await?;
+    let mut public = transport::TlsServer::new(listener, public_tls, app);
+    public.allowed_peers = public_peers;
+    let (shutdown, public_shutdown) = watch::channel(false);
+    let mut tasks = JoinSet::new();
+    tasks.spawn(public.run(public_shutdown));
+    if let Some(publisher_config) = event_publisher_config {
+        tasks.spawn(services::event_publisher::run_event_publisher(
+            repositories::event_outbox_repository::EventOutboxRepository::new(pool),
+            publisher_config,
+            shutdown.subscribe(),
+        ));
+    }
+    if let Some(internal) = internal {
+        let stop = shutdown.subscribe();
+        tasks.spawn(internal.run(stop));
+    }
+    tasks.spawn(services::maintenance::run_cleanup(
+        cleanup_services,
+        shutdown.subscribe(),
+    ));
+    if let Some(service) = notification_service {
+        let stop = shutdown.subscribe();
+        tasks.spawn(service.run(stop));
+    }
+    Ok((shutdown, tasks))
+}
+
+async fn drain_on_shutdown(
+    shutdown: watch::Sender<bool>,
+    mut tasks: JoinSet<anyhow::Result<()>>,
+    signal: impl std::future::Future<Output = std::io::Result<()>>,
+) -> anyhow::Result<()> {
+    let mut result = tokio::select! {
+        received = signal => received.map_err(anyhow::Error::from),
+        exited = tasks.join_next() => match exited.expect("public listener is running") {
+            Ok(result) => result,
+            Err(error) => Err(error.into()),
+        },
     };
-    cleanup_task.abort();
-    let _ = cleanup_task.await;
-    if let Some(task) = notification_task {
-        task.abort();
-        let _ = task.await;
+    shutdown.send_replace(true);
+    if tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(exited) = tasks.join_next().await {
+            if result.is_ok() {
+                result = exited
+                    .map_err(anyhow::Error::from)
+                    .and_then(|result| result);
+            }
+        }
+    })
+    .await
+    .is_err()
+    {
+        tracing::warn!("Auth shutdown grace period elapsed");
     }
     result
+}
+
+#[tokio::test]
+async fn shutdown_waits_for_both_listeners() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (shutdown, _) = watch::channel(false);
+    let mut tasks = JoinSet::new();
+    let drained = Arc::new(AtomicUsize::new(0));
+    for _ in 0..2 {
+        let mut stop = shutdown.subscribe();
+        let drained = drained.clone();
+        tasks.spawn(async move {
+            stop.wait_for(|stopping| *stopping).await?;
+            drained.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        });
+    }
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        drain_on_shutdown(shutdown, tasks, async { Ok(()) }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(drained.load(Ordering::Relaxed), 2);
 }
 
 fn build_state(
@@ -151,7 +267,9 @@ fn build_state(
         .map(|secret| {
             services::password_service::PasswordService::new(
                 crate::services::password_service::PasswordServiceDependencies {
-                    pool: pool.clone(),
+                    repository: crate::repositories::passwords_repository::PasswordsRepository::new(
+                        pool.clone(),
+                    ),
                     passwords: password_processor.clone(),
                     sender: sender.clone(),
                     limiter: auth_rate_limiter.clone(),
@@ -164,9 +282,7 @@ fn build_state(
         .google
         .map(|google| {
             services::google_auth_service::GoogleAuthService::new(
-                repositories::federated_auth_repository::FederatedAuthRepository {
-                    pool: pool.clone(),
-                },
+                repositories::federated_auth_repository::FederatedAuthRepository::new(pool.clone()),
                 services::session_service::SessionService::new(
                     SessionsRepository::new(pool.clone()),
                     password_processor.clone(),
@@ -181,9 +297,7 @@ fn build_state(
         .as_ref()
         .map(|secret| {
             services::contact_email_service::ContactEmailService::new(
-                repositories::contact_email_repository::ContactEmailRepository {
-                    pool: pool.clone(),
-                },
+                repositories::contact_email_repository::ContactEmailRepository::new(pool.clone()),
                 sender.clone(),
                 auth_rate_limiter.clone(),
                 secret.as_bytes(),

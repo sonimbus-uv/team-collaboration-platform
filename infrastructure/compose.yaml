@@ -101,8 +101,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     volumes:
       - type: bind
         source: ../gateway/nginx/nginx.conf
@@ -130,6 +128,7 @@ services:
     image: scylladb/scylla:${SCYLLA_VERSION:-2026.3.4}
     profiles:
       - messaging
+      - core
     restart: unless-stopped
     command:
       - --smp
@@ -156,6 +155,31 @@ services:
       retries: 20
       start_period: 60s
     mem_limit: ${SCYLLA_MEM_LIMIT:-1200m}
+    networks:
+      - backend
+
+  scylla-init:
+    image: scylladb/scylla:${SCYLLA_VERSION:-2026.3.4}
+    profiles:
+      - messaging
+      - core
+    restart: "no"
+    depends_on:
+      scylladb:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ../database/scylla
+        target: /cql
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        for f in /cql/0*.cql; do
+        echo "Aplicando $$f" && cqlsh scylladb 9042 -f "$$f" || exit 1;
+        done
     networks:
       - backend
 
@@ -203,6 +227,66 @@ services:
     networks:
       - backend
 
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    profiles:
+      - broker
+    restart: unless-stopped
+    hostname: rabbitmq
+    mem_limit: 512m
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - type: bind
+        source: ./rabbitmq/rabbitmq.conf
+        target: /etc/rabbitmq/conf.d/20-sonimbus.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+    networks:
+      - backend
+
+  rabbitmq-init:
+    image: curlimages/curl:8.14.1
+    profiles:
+      - broker
+    restart: "no"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+      RABBITMQ_AUTH_PASSWORD: ${RABBITMQ_AUTH_PASSWORD:?Define RABBITMQ_AUTH_PASSWORD en infrastructure/.env}
+      RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:?Define RABBITMQ_CORE_PASSWORD en infrastructure/.env}
+    entrypoint: ["sh", "/init/init.sh"]
+    volumes:
+      - type: bind
+        source: ./rabbitmq/init.sh
+        target: /init/init.sh
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./rabbitmq/definitions.json
+        target: /init/definitions.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - backend
+
   livekit:
     image: livekit/livekit-server:${LIVEKIT_VERSION:-v1.13.7}
     profiles:
@@ -226,6 +310,41 @@ services:
         bind:
           create_host_path: false
 
+  core:
+    build:
+      context: ../services/core
+    image: sonimbus-core:local
+    profiles:
+      - core
+    restart: unless-stopped
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      scylla-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: ecto://core_service:${CORE_DB_PASSWORD:?Define CORE_DB_PASSWORD en infrastructure/.env}@postgres:5432/${POSTGRES_DB:-team_collaboration}
+      SECRET_KEY_BASE: ${CORE_SECRET_KEY_BASE:?Define CORE_SECRET_KEY_BASE en infrastructure/.env}
+      CORE_JWT_ISSUER: ${CORE_JWT_ISSUER:?Define CORE_JWT_ISSUER en infrastructure/.env}
+      CORE_JWKS_URL: ${CORE_JWKS_URL:-https://auth-gateway:8445/.well-known/jwks.json}
+      CORE_SCYLLA_NODES: scylladb:9042
+      CORE_WS_ALLOWED_ORIGINS: ${CORE_WS_ALLOWED_ORIGINS:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${CORE_PORT:-3002}:3002"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - backend
+
 networks:
   backend:
     driver: bridge
@@ -244,3 +363,4 @@ volumes:
   redis_data:
   scylla_data:
   minio_data:
+  rabbitmq_data:

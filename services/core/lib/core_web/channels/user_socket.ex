@@ -12,28 +12,51 @@ defmodule CoreWeb.UserSocket do
   nuevo.
   """
   use Phoenix.Socket
+  defoverridable init: 1
 
-  alias Core.AccessToken
+  alias Core.{AccessToken, Sessions}
 
   channel "channel:*", CoreWeb.MessageChannel
+  channel "user:*", CoreWeb.UserChannel
+  channel "voice:*", CoreWeb.VoiceChannel
 
   @impl true
   def connect(params, socket, connect_info) do
     token = connect_info[:auth_token] || params["token"]
 
     with token when is_binary(token) <- token,
-         {:ok, claims} <- AccessToken.verify(token) do
+         {:ok, claims} <- AccessToken.verify(token),
+         :ok <- Sessions.authorize(claims) do
       {:ok,
        socket
        |> assign(:current_user_id, claims.user_id)
+       |> assign(:session_id, claims.session_id)
        |> assign(:token_expires_at, claims.expires_at)}
     else
       _ -> {:error, :unauthorized}
     end
   end
 
-  # Permite desconectar todas las conexiones de un usuario con
-  # CoreWeb.Endpoint.broadcast("user_socket:" <> user_id, "disconnect", %{}).
+  @impl Phoenix.Socket.Transport
+  def init(state) do
+    {:ok, {_transport_state, socket} = initialized} = super(state)
+
+    claims = %{
+      session_id: socket.assigns.session_id,
+      user_id: socket.assigns.current_user_id,
+      expires_at: socket.assigns.token_expires_at
+    }
+
+    case Sessions.watch_socket(claims, socket.transport_pid) do
+      :ok -> :ok
+      {:error, :unavailable} -> send(socket.transport_pid, :socket_drain)
+    end
+
+    {:ok, initialized}
+  end
+
+  # Permite desconectar las conexiones de una sesión con
+  # CoreWeb.Endpoint.broadcast("user_socket:" <> session_id, "disconnect", %{}).
   @impl true
-  def id(socket), do: "user_socket:#{socket.assigns.current_user_id}"
+  def id(socket), do: "user_socket:#{socket.assigns.session_id}"
 end

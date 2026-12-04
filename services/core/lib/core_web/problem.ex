@@ -14,6 +14,7 @@ defmodule CoreWeb.Problem do
       %{type: "/problems/#{name}", title: title, status: status}
       |> maybe_put(:detail, opts[:detail])
       |> maybe_put(:errors, opts[:errors])
+      |> maybe_put(:current, opts[:current])
 
     conn
     |> put_resp_content_type("application/problem+json")

@@ -24,7 +24,7 @@ class ApiConfigTest {
 
     @Test
     void vagrantVmIsTheDefault() {
-        assertEquals(URI.create("http://192.168.33.30:3001"), ApiConfig.resolveAuthUrl(null, null));
+        assertEquals(URI.create("https://auth-pruebas.sonimbus.app"), ApiConfig.resolveAuthUrl(null, null));
     }
 
     @Test

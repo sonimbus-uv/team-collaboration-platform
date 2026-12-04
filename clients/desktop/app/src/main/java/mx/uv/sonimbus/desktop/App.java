@@ -3,6 +3,9 @@ package mx.uv.sonimbus.desktop;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
+import javafx.scene.Scene;
+import javafx.scene.control.Label;
+import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 
 import mx.uv.sonimbus.desktop.data.api.ApiConfig;
@@ -57,7 +60,19 @@ public class App extends Application {
         if (demoView.isEmpty() && !args.isEmpty() && !args.get(0).isBlank()) {
             System.err.println(DemoNavigation.usage(args.get(0)));
         }
-        show(stage, context.viewManager(), demoView.orElse(View.LOGIN), demoView.isPresent());
+        if (demoView.isPresent()) {
+            show(stage, context.viewManager(), demoView.get(), true);
+        } else {
+            stage.setTitle("Sonimbus");
+            stage.setScene(new Scene(new StackPane(new Label("Comprobando sesión…")), 1280, 800));
+            stage.setFullScreen(true);
+            stage.show();
+            context.restoreSession(restored -> {
+                if (stage.isShowing()) {
+                    show(stage, context.viewManager(), restored ? View.MAIN : View.LOGIN, false);
+                }
+            });
+        }
     }
 
     @Override
@@ -93,12 +108,10 @@ public class App extends Application {
         stage.setTitle(demo ? DemoNavigation.windowTitle(view) : "Sonimbus");
         stage.show();
         if (DemoNavigation.placementOf(view) == DemoNavigation.Placement.DIALOG) {
-            // Después de mostrar la ventana, para que el diálogo quede encima del shell.
             Platform.runLater(() -> viewManager.showDialog(view, DemoNavigation.dialogTitle(view)));
         }
     }
 
-    /** Índice de {@code siguiente}; avanza el contador guardado para la próxima ejecución. */
     private static int nextDemoIndex() {
         Preferences prefs = Preferences.userNodeForPackage(App.class);
         int index = Math.floorMod(prefs.getInt(DEMO_INDEX_KEY, 0), View.values().length);

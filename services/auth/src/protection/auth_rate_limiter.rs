@@ -293,17 +293,8 @@ impl AuthRateLimiter {
 
 #[async_trait::async_trait]
 impl crate::ports::email_verification::RecipientBudget for AuthRateLimiter {
-    async fn consume(&self, email: &str) -> Result<bool, ()> {
-        match self.check_recipient(email).await {
-            Ok(RateLimitDecision::Allowed) => Ok(true),
-            Ok(RateLimitDecision::Limited { .. }) => Ok(false),
-            Err(error) => {
-                tracing::warn!(
-                    error_kind = ?error,
-                    "Recipient budget check unavailable"
-                );
-                Err(())
-            }
-        }
+    async fn consume(&self, email: &str) -> anyhow::Result<bool> {
+        let decision = self.check_recipient(email).await?;
+        Ok(matches!(decision, RateLimitDecision::Allowed))
     }
 }
