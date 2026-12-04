@@ -1,16 +1,23 @@
 package mx.uv.sonimbus.desktop.ui.voice;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.SVGPath;
+import mx.uv.sonimbus.desktop.domain.voice.VideoImage;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceError;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceException;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceListener;
@@ -29,6 +36,8 @@ public class VoiceChannelController
     private final VoiceService voice;
     private final BackgroundTasks tasks;
     private final VoiceListener listener = new RoomListener();
+    private final Map<String, VideoImage> pendingFrames = new ConcurrentHashMap<>();
+    private final Map<String, ImageView> videos = new HashMap<>();
     private VoiceChannelParams params;
     private ViewManager viewManager;
     private boolean closed;
@@ -45,6 +54,7 @@ public class VoiceChannelController
 
     @FXML private ToggleButton muteToggle;
     @FXML private SVGPath muteIcon;
+    @FXML private ToggleButton cameraToggle;
     @FXML private Button leaveButton;
 
     public VoiceChannelController(VoiceService voice, BackgroundTasks tasks) {
@@ -55,6 +65,7 @@ public class VoiceChannelController
     @FXML
     private void initialize() {
         muteToggle.setDisable(true);
+        cameraToggle.setDisable(true);
         participantsPane.sceneProperty().addListener((obs, old, scene) -> {
             if (old != null && scene == null) {
                 close();
@@ -91,6 +102,27 @@ public class VoiceChannelController
     }
 
     @FXML
+    private void onToggleCamera() {
+        boolean enabled = cameraToggle.isSelected();
+        showCameraState(enabled);
+        cameraToggle.setDisable(true);
+        tasks.run(() -> {
+            voice.setCameraEnabled(enabled);
+            return null;
+        }, ignored -> {
+            if (!closed) {
+                refresh();
+            }
+        }, error -> {
+            if (!closed) {
+                showCameraState(!enabled);
+                cameraToggle.setDisable(voice.state() != VoiceState.CONNECTED);
+                showFailure(error instanceof VoiceException e ? e.error() : VoiceError.UNEXPECTED);
+            }
+        });
+    }
+
+    @FXML
     private void onLeave() {
         close();
         if (viewManager != null) {
@@ -109,6 +141,9 @@ public class VoiceChannelController
         }
         hideNotices();
         muteToggle.setDisable(true);
+        cameraToggle.setDisable(true);
+        showCameraState(false);
+        videos.clear();
         String channelId = params.channel().id();
         tasks.run(() -> {
             voice.join(channelId);
@@ -134,13 +169,18 @@ public class VoiceChannelController
             case CONNECTED -> {
                 hideNotices();
                 muteToggle.setDisable(false);
+                cameraToggle.setDisable(false);
             }
             case LISTEN_ONLY -> {
                 showNotice(listenOnlyBox);
                 muteToggle.setDisable(true);
+                cameraToggle.setDisable(true);
             }
             case UNAVAILABLE -> showUnavailable(VoiceMessages.UNAVAILABLE);
-            case CONNECTING, RECONNECTING -> muteToggle.setDisable(true);
+            case CONNECTING, RECONNECTING -> {
+                muteToggle.setDisable(true);
+                cameraToggle.setDisable(true);
+            }
             case DISCONNECTED -> { }
         }
     }
@@ -156,6 +196,7 @@ public class VoiceChannelController
     private void showUnavailable(String message) {
         unavailableLabel.setText(message);
         muteToggle.setDisable(true);
+        cameraToggle.setDisable(true);
         showNotice(unavailableBox);
     }
 
@@ -177,12 +218,54 @@ public class VoiceChannelController
     }
 
     private void renderParticipants(List<VoiceParticipant> participants) {
-        participantsPane.getChildren().setAll(participants.stream().map(ParticipantCard::of).toList());
+        videos.keySet().retainAll(participants.stream()
+                .filter(VoiceParticipant::cameraEnabled)
+                .map(VoiceParticipant::id)
+                .toList());
+        participantsPane.getChildren().setAll(participants.stream()
+                .map(participant -> ParticipantCard.of(participant, videos.get(participant.id())))
+                .toList());
         participantsCountLabel.setText("PARTICIPANTES (" + participants.size() + ")");
         participants.stream()
                 .filter(VoiceParticipant::local)
                 .findFirst()
-                .ifPresent(local -> showMuteState(local.microphoneMuted()));
+                .ifPresent(local -> {
+                    showMuteState(local.microphoneMuted());
+                    showCameraState(local.cameraEnabled());
+                });
+    }
+
+    private void showCameraState(boolean enabled) {
+        cameraToggle.setSelected(enabled);
+        cameraToggle.setText(enabled ? VoiceMessages.CAMERA_OFF : VoiceMessages.CAMERA_ON);
+    }
+
+    private void drawFrame(String participantId) {
+        VideoImage frame = pendingFrames.remove(participantId);
+        if (closed || frame == null || voice.participants().stream()
+                .noneMatch(p -> p.id().equals(participantId) && p.cameraEnabled())) {
+            return;
+        }
+        ImageView view = videos.get(participantId);
+        boolean added = view == null;
+        if (added) {
+            view = new ImageView();
+            view.setFitWidth(ParticipantCard.VIDEO_WIDTH);
+            view.setFitHeight(ParticipantCard.VIDEO_HEIGHT);
+            view.setPreserveRatio(true);
+            videos.put(participantId, view);
+        }
+        WritableImage image = view.getImage() instanceof WritableImage current
+                && (int) current.getWidth() == frame.width()
+                && (int) current.getHeight() == frame.height()
+                ? current
+                : new WritableImage(frame.width(), frame.height());
+        image.getPixelWriter().setPixels(0, 0, frame.width(), frame.height(),
+                PixelFormat.getByteBgraInstance(), frame.bgra(), 0, frame.width() * 4);
+        view.setImage(image);
+        if (added) {
+            renderParticipants(voice.participants());
+        }
     }
 
     private void showMuteState(boolean muted) {
@@ -224,6 +307,18 @@ public class VoiceChannelController
         @Override
         public void participantMuted(String participantId, boolean muted) {
             refreshOnUi();
+        }
+
+        @Override
+        public void participantCameraChanged(String participantId, boolean enabled) {
+            refreshOnUi();
+        }
+
+        @Override
+        public void videoFrame(String participantId, VideoImage image) {
+            if (pendingFrames.put(participantId, image) == null) {
+                tasks.onUi(() -> drawFrame(participantId));
+            }
         }
 
         private void refreshOnUi() {

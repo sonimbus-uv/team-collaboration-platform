@@ -22,6 +22,7 @@ import javafx.stage.Stage;
 import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.voice.FakeVoiceClient;
+import mx.uv.sonimbus.desktop.domain.voice.VideoImage;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceError;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceException;
@@ -135,6 +136,59 @@ class VoiceChannelControllerTest {
         robot.interact(() -> client.simulateLeave("demo-1"));
         assertEquals(List.of("Tú", "Luis Ortega", "Marta"), cardNames());
         assertEquals("PARTICIPANTES (3)", label("participantsCountLabel").getText());
+    }
+
+    @Test
+    void remoteVideoReplacesTheAvatarUntilTheCameraIsTurnedOff(FxRobot robot) {
+        join(robot);
+
+        robot.interact(() -> {
+            client.simulateCamera("demo-1", true);
+            client.simulateFrame("demo-1", solidFrame());
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertTrue(card(1).lookup(".avatar-large") == null);
+        assertTrue(card(1).lookup(".image-view") != null);
+        assertTrue(card(2).lookup(".image-view") == null);
+
+        robot.interact(() -> client.simulateCamera("demo-1", false));
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertTrue(card(1).lookup(".image-view") == null);
+        assertTrue(card(1).lookup(".avatar-large") != null);
+    }
+
+    @Test
+    void cameraToggleDrivesTheClient(FxRobot robot) {
+        join(robot);
+        ToggleButton camera = (ToggleButton) root.lookup("#cameraToggle");
+
+        robot.interact(camera::fire);
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertTrue(client.localCameraEnabled());
+        assertEquals("Apagar cámara", camera.getText());
+
+        robot.interact(camera::fire);
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertFalse(client.localCameraEnabled());
+        assertEquals("Activar cámara", camera.getText());
+    }
+
+    private Pane card(int index) {
+        TilePane cards = (TilePane) root.lookup("#participantsPane");
+        return (Pane) cards.getChildren().get(index);
+    }
+
+    private static VideoImage solidFrame() {
+        byte[] pixels = new byte[64 * 48 * 4];
+        for (int i = 0; i < pixels.length; i += 4) {
+            pixels[i + 1] = (byte) 160;
+            pixels[i + 3] = (byte) 255;
+        }
+        return new VideoImage(64, 48, pixels);
     }
 
     @Test

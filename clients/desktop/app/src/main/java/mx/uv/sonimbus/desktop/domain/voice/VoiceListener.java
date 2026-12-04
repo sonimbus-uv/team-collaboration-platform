@@ -16,4 +16,7 @@ public interface VoiceListener {
 
     default void participantCameraChanged(String participantId, boolean enabled) {
     }
+
+    default void videoFrame(String participantId, VideoImage image) {
+    }
 }

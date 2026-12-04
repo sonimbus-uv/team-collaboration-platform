@@ -10,7 +10,7 @@ public interface VoiceClient {
 
     void setMicrophoneMuted(boolean muted);
 
-    void setCameraEnabled(boolean enabled);
+    void setCameraEnabled(boolean enabled) throws VoiceException;
 
     VoiceState state();
 

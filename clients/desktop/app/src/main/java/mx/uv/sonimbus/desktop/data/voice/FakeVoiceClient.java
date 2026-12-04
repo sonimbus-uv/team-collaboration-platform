@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.UnaryOperator;
+import mx.uv.sonimbus.desktop.domain.voice.VideoImage;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceException;
@@ -126,6 +127,15 @@ public final class FakeVoiceClient implements VoiceClient {
     public void simulateMuted(String participantId, boolean muted) {
         update(participantId, p -> p.withMicrophoneMuted(muted));
         listeners.forEach(l -> l.participantMuted(participantId, muted));
+    }
+
+    public void simulateCamera(String participantId, boolean enabled) {
+        update(participantId, p -> p.withCameraEnabled(enabled));
+        listeners.forEach(l -> l.participantCameraChanged(participantId, enabled));
+    }
+
+    public void simulateFrame(String participantId, VideoImage image) {
+        listeners.forEach(l -> l.videoFrame(participantId, image));
     }
 
     public void simulateState(VoiceState newState) {

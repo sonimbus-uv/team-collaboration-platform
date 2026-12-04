@@ -32,7 +32,7 @@ public final class VoiceService {
         client.setMicrophoneMuted(muted);
     }
 
-    public void setCameraEnabled(boolean enabled) {
+    public void setCameraEnabled(boolean enabled) throws VoiceException {
         if (client.state() == VoiceState.LISTEN_ONLY) {
             return;
         }

@@ -7,13 +7,16 @@ import io.livekit.sdk.Room;
 import io.livekit.sdk.RoomListener;
 import io.livekit.sdk.TrackPublication;
 import io.livekit.sdk.TrackSource;
+import io.livekit.sdk.Track;
 import io.livekit.sdk.TrackType;
 import io.livekit.sdk.rtc.LocalAudioTrack;
+import io.livekit.sdk.rtc.LocalVideoTrack;
+import io.livekit.sdk.rtc.RemoteVideoTrack;
 import io.livekit.sdk.rtc.RtcClient;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -21,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
-import livekit.LivekitRtc;
+import mx.uv.sonimbus.desktop.domain.voice.VideoImage;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceError;
@@ -33,6 +36,10 @@ import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
 public final class LiveKitVoiceClient implements VoiceClient {
 
     private static final long CONNECT_TIMEOUT_SECONDS = 15;
+    private static final String CAMERA_TRACK = "camera";
+    private static final int CAMERA_WIDTH = 640;
+    private static final int CAMERA_HEIGHT = 480;
+    private static final int CAMERA_FRAME_RATE = 30;
 
     private final Supplier<RtcClient> clients;
     private final List<VoiceListener> listeners = new CopyOnWriteArrayList<>();
@@ -72,7 +79,7 @@ public final class LiveKitVoiceClient implements VoiceClient {
             throw new VoiceException(VoiceError.UNAVAILABLE, e);
         }
         publishMicrophone(opened);
-        opened.client.getRoom().getRemoteParticipants().values().forEach(opened::declineVideo);
+        opened.client.getRoom().getRemoteParticipants().values().forEach(opened::showPublishedVideo);
         if (opened.closed.get()) {
             throw new VoiceException(VoiceError.UNAVAILABLE);
         }
@@ -103,7 +110,23 @@ public final class LiveKitVoiceClient implements VoiceClient {
     }
 
     @Override
-    public void setCameraEnabled(boolean enabled) {
+    public synchronized void setCameraEnabled(boolean enabled) throws VoiceException {
+        Session current = session;
+        if (current == null || current.listenOnly || current.closed.get() || current.cameraEnabled == enabled) {
+            return;
+        }
+        try {
+            if (current.camera == null) {
+                current.publishCamera();
+            } else {
+                current.client.setCameraEnabled(enabled);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            throw new VoiceException(VoiceError.CAMERA_UNAVAILABLE, e);
+        }
+        current.cameraEnabled = enabled;
+        String identity = localIdentity(current);
+        notifyListeners(l -> l.participantCameraChanged(identity, enabled));
     }
 
     @Override
@@ -174,7 +197,9 @@ public final class LiveKitVoiceClient implements VoiceClient {
         boolean microphoneMuted = local
                 ? localSession.listenOnly || localSession.microphoneMuted
                 : !hasActive(participant, TrackSource.MICROPHONE);
-        boolean cameraEnabled = hasActive(participant, TrackSource.CAMERA);
+        boolean cameraEnabled = local
+                ? localSession.cameraEnabled
+                : hasActive(participant, TrackSource.CAMERA);
         return new VoiceParticipant(
                 identity, name == null || name.isBlank() ? identity : name, local, microphoneMuted, cameraEnabled);
     }
@@ -198,13 +223,19 @@ public final class LiveKitVoiceClient implements VoiceClient {
         }
     }
 
+    private record Attachment(String identity, VideoFrameForwarder forwarder) {
+    }
+
     private final class Session {
 
         final RtcClient client;
         final AtomicBoolean closed = new AtomicBoolean();
         volatile boolean listenOnly;
         volatile boolean microphoneMuted;
-        private final Set<String> declinedVideo = ConcurrentHashMap.newKeySet();
+        volatile boolean cameraEnabled;
+        private LocalVideoTrack camera;
+        private VideoFrameForwarder preview;
+        private final Map<RemoteVideoTrack, Attachment> remoteVideo = new ConcurrentHashMap<>();
         private final RoomListener roomListener = new Events(this);
 
         Session(RtcClient client) {
@@ -212,31 +243,65 @@ public final class LiveKitVoiceClient implements VoiceClient {
             client.getRoom().addListener(roomListener);
         }
 
-        void declineVideo(Participant participant) {
-            declineVideo(participant, null);
+        void publishCamera() {
+            LocalVideoTrack track = client.createVideoTrack(
+                    null, CAMERA_TRACK, CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FRAME_RATE);
+            if (track == null) {
+                throw new IllegalStateException("no camera track");
+            }
+            VideoFrameForwarder forwarder = new VideoFrameForwarder(image -> forward(localIdentity(this), image));
+            if (track.getNativeTrack() != null) {
+                track.getNativeTrack().addSink(forwarder);
+            }
+            client.publishVideoTrack(track);
+            camera = track;
+            preview = forwarder;
         }
 
-        void declineVideo(Participant participant, TrackPublication extra) {
-            List<String> sids = new ArrayList<>();
+        void showPublishedVideo(RemoteParticipant participant) {
             for (TrackPublication publication : participant.getTrackPublications().values()) {
-                collectVideo(publication, sids);
+                showVideo(publication.getTrack(), participant);
             }
-            collectVideo(extra, sids);
-            if (sids.isEmpty() || closed.get()) {
+        }
+
+        void showVideo(Track track, Participant participant) {
+            if (!(track instanceof RemoteVideoTrack video) || closed.get() || remoteVideo.containsKey(video)) {
                 return;
             }
-            client.getSignalClient().sendUpdateSubscription(LivekitRtc.UpdateSubscription.newBuilder()
-                    .addAllTrackSids(sids)
-                    .setSubscribe(false)
-                    .build());
+            String identity = participant.getIdentity();
+            hideVideoOf(identity);
+            VideoFrameForwarder forwarder = new VideoFrameForwarder(image -> forward(identity, image));
+            remoteVideo.put(video, new Attachment(identity, forwarder));
+            video.addSink(forwarder);
         }
 
-        private void collectVideo(TrackPublication publication, List<String> sids) {
-            if (publication != null
-                    && publication.getType() == TrackType.VIDEO
-                    && publication.getSid() != null
-                    && declinedVideo.add(publication.getSid())) {
-                sids.add(publication.getSid());
+        void hideVideo(Track track) {
+            if (track instanceof RemoteVideoTrack video) {
+                Attachment attachment = remoteVideo.remove(video);
+                if (attachment != null) {
+                    video.removeSink(attachment.forwarder());
+                }
+            }
+        }
+
+        void hideVideoOf(String identity) {
+            remoteVideo.entrySet().stream()
+                    .filter(entry -> entry.getValue().identity().equals(identity))
+                    .map(Map.Entry::getKey)
+                    .toList()
+                    .forEach(this::hideVideo);
+        }
+
+        private void forward(String identity, VideoImage image) {
+            if (!closed.get() && session == this) {
+                notifyListeners(l -> l.videoFrame(identity, image));
+            }
+        }
+
+        private void releaseSinks() {
+            List.copyOf(remoteVideo.keySet()).forEach(this::hideVideo);
+            if (camera != null && camera.getNativeTrack() != null) {
+                camera.getNativeTrack().removeSink(preview);
             }
         }
 
@@ -246,6 +311,7 @@ public final class LiveKitVoiceClient implements VoiceClient {
             }
             try {
                 client.getRoom().removeListener(roomListener);
+                releaseSinks();
             } finally {
                 client.shutdown();
             }
@@ -295,7 +361,6 @@ public final class LiveKitVoiceClient implements VoiceClient {
         @Override
         public void onParticipantConnected(Room room, RemoteParticipant participant) {
             if (active()) {
-                owner.declineVideo(participant);
                 VoiceParticipant joined = toParticipant(participant, null);
                 notifyListeners(l -> l.participantJoined(joined));
             }
@@ -305,16 +370,32 @@ public final class LiveKitVoiceClient implements VoiceClient {
         public void onParticipantDisconnected(Room room, RemoteParticipant participant) {
             if (active()) {
                 String id = participant.getIdentity();
+                owner.hideVideoOf(id);
                 notifyListeners(l -> l.participantLeft(id));
             }
         }
 
         @Override
         public void onTrackPublished(Room room, TrackPublication publication, Participant participant) {
-            if (active() && participant instanceof RemoteParticipant) {
-                owner.declineVideo(participant, publication);
-            }
             publicationChanged(publication, participant);
+        }
+
+        @Override
+        public void onTrackSubscribed(
+                Room room, Track track, TrackPublication publication, RemoteParticipant participant) {
+            if (active()) {
+                owner.showVideo(track, participant);
+                publicationChanged(publication, participant);
+            }
+        }
+
+        @Override
+        public void onTrackUnsubscribed(
+                Room room, Track track, TrackPublication publication, RemoteParticipant participant) {
+            if (active()) {
+                owner.hideVideo(track);
+                publicationChanged(publication, participant);
+            }
         }
 
         @Override
