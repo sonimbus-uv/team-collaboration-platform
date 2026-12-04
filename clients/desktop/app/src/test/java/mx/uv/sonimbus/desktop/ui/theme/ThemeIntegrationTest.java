@@ -23,6 +23,8 @@ import javafx.scene.control.Labeled;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.Clipboard;
@@ -555,6 +557,9 @@ class ThemeIntegrationTest {
             themes.setTheme(Theme.DARK);
             views.show(View.GROUP_SETTINGS);
         });
+            TabPane tabs = (TabPane) stage.getScene().lookup("#settingsTabs");
+            assertEquals(List.of("General", "Invitaciones", "Miembros y roles", "Moderación"),
+                    tabs.getTabs().stream().map(Tab::getText).toList());
 
         for (boolean wide : new boolean[] {false, true}) {
             robot.interact(() -> {
