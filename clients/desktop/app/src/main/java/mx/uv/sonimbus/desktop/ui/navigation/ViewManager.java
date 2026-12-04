@@ -7,12 +7,14 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.Callback;
 
+import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URL;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 public final class ViewManager {
@@ -100,7 +102,23 @@ public final class ViewManager {
             show(View.LOGIN);
             return;
         }
-        Scene scene = new Scene(load(view, parameters).getRoot());
+        showModal(load(view, parameters).getRoot(), title);
+    }
+
+    public void showTextForm(TextFormDialogController.Copy copy,
+            BiConsumer<TextFormDialogController, String> onSubmit) {
+        if (!authenticated.getAsBoolean()) {
+            show(View.LOGIN);
+            return;
+        }
+        FXMLLoader loader = loadFxml("common/text-form-dialog.fxml");
+        TextFormDialogController form = loader.getController();
+        form.configure(copy, input -> onSubmit.accept(form, input));
+        showModal(loader.getRoot(), copy.title());
+    }
+
+    private void showModal(Parent root, String title) {
+        Scene scene = new Scene(root);
         scene.getStylesheets().add(resource(THEME).toExternalForm());
         Stage dialog = new Stage();
         dialog.initOwner(stage);
@@ -125,18 +143,8 @@ public final class ViewManager {
     }
 
     private FXMLLoader load(View view, Object parameters) {
-        FXMLLoader loader = new FXMLLoader(resource(UI_ROOT + view.fxml()));
-        loader.setControllerFactory(controllerFactory);
-
-        try {
-            loader.load();
-
-        } catch (IOException e) {
-            throw new UncheckedIOException("No se pudo cargar la vista " + view, e);
-        }
-
+        FXMLLoader loader = loadFxml(view.fxml());
         Object controller = loader.getController();
-        themeManager.register(loader.getRoot());
 
         if (controller instanceof Navigable navigable) {
             navigable.setViewManager(this);
@@ -144,6 +152,18 @@ public final class ViewManager {
 
         deliverParameters(view, controller, parameters);
 
+        return loader;
+    }
+
+    private FXMLLoader loadFxml(String path) {
+        FXMLLoader loader = new FXMLLoader(resource(UI_ROOT + path));
+        loader.setControllerFactory(controllerFactory);
+        try {
+            loader.load();
+        } catch (IOException e) {
+            throw new UncheckedIOException("No se pudo cargar la vista " + path, e);
+        }
+        themeManager.register(loader.getRoot());
         return loader;
     }
 

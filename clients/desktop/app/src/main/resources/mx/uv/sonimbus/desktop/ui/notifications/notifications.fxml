@@ -10,6 +10,7 @@
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
 
 <!-- El prototipo lo dibuja como panel flotante bajo la campana; aquí es una vista
      completa que se carga en contentPane (el título lo pone el shell). -->
@@ -23,26 +24,30 @@
     </fx:define>
 
     <top>
-        <HBox styleClass="filter-bar" alignment="CENTER_LEFT" spacing="12">
+        <VBox styleClass="filter-bar" spacing="10">
             <padding>
                 <Insets top="10" right="24" bottom="10" left="24"/>
             </padding>
-            <HBox accessibleText="Filtro de notificaciones">
-                <ToggleButton fx:id="allFilterToggle" text="Todas" selected="true"
-                              toggleGroup="$filterGroup"
-                              styleClass="button-secondary, segment-left"
-                              accessibleText="Mostrar todas las notificaciones"
-                              onAction="#onFilterChanged"/>
-                <ToggleButton fx:id="unreadFilterToggle" text="No leídas (0)"
-                              toggleGroup="$filterGroup"
-                              styleClass="button-secondary, segment-right"
-                              accessibleText="Mostrar solo las notificaciones no leídas"
-                              onAction="#onFilterChanged"/>
+            <Button id="notificationsBackButton" text="Volver" styleClass="button-secondary"
+                    onAction="#onBack"/>
+            <HBox alignment="CENTER_LEFT" spacing="12">
+                <HBox accessibleText="Filtro de notificaciones">
+                    <ToggleButton fx:id="allFilterToggle" text="Todas" selected="true"
+                                  toggleGroup="$filterGroup"
+                                  styleClass="button-secondary, segment-left"
+                                  accessibleText="Mostrar todas las notificaciones"
+                                  onAction="#onFilterChanged"/>
+                    <ToggleButton fx:id="unreadFilterToggle" text="No leídas (0)"
+                                  toggleGroup="$filterGroup"
+                                  styleClass="button-secondary, segment-right"
+                                  accessibleText="Mostrar solo las notificaciones no leídas"
+                                  onAction="#onFilterChanged"/>
+                </HBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button fx:id="markAllReadButton" text="Marcar todas como leídas"
+                        styleClass="button-secondary" onAction="#onMarkAllRead"/>
             </HBox>
-            <Region HBox.hgrow="ALWAYS"/>
-            <Button fx:id="markAllReadButton" text="Marcar todas como leídas"
-                    styleClass="button-secondary" onAction="#onMarkAllRead"/>
-        </HBox>
+        </VBox>
     </top>
 
     <center>

@@ -7,13 +7,16 @@ import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToggleGroup;
-import javafx.scene.image.ImageView;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.TilePane;
+import javafx.scene.layout.VBox;
 
+import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.logging.AuthLog;
 import mx.uv.sonimbus.desktop.domain.password.ChangePasswordRequest;
 import mx.uv.sonimbus.desktop.domain.password.PasswordError;
@@ -27,14 +30,21 @@ import mx.uv.sonimbus.desktop.ui.auth.login.LoginNotice;
 import mx.uv.sonimbus.desktop.ui.common.AlertBox;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.BusyButton;
+import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
+import mx.uv.sonimbus.desktop.ui.common.Initials;
 import mx.uv.sonimbus.desktop.ui.common.PasswordVisibility;
+import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 
 import java.util.Objects;
 
-public class ProfileController {
+public class ProfileController implements Parameterized<ProfileParams> {
 
+    private static final int DISPLAY_NAME_MAX = 100;
+    private static final double TWO_COLUMN_WIDTH = 780;
+
+    private final CoreApi core;
     private final SessionService sessions;
     private final PasswordService passwords;
     private boolean changingPassword;
@@ -42,8 +52,14 @@ public class ProfileController {
     private final ViewManager viewManager;
     private boolean loggingOut;
     private boolean active = true;
+    private boolean savingProfile;
+    private String displayName = "";
+    private ProfileParams params = new ProfileParams(profile -> { });
 
     @FXML private ScrollPane profileScroll;
+    @FXML private GridPane profileSections;
+    @FXML private VBox profileDetails;
+    @FXML private VBox profilePreferences;
     @FXML private javafx.scene.Node googleLink;
     @FXML private GoogleLinkController googleLinkController;
 
@@ -52,12 +68,11 @@ public class ProfileController {
     @FXML private HBox profileErrorBox;
     @FXML private Label profileErrorLabel;
     @FXML private Label avatarInitialsLabel;
-    @FXML private ImageView currentAvatarView;
     @FXML private Label displayNameLabel;
     @FXML private Label emailLabel;
     @FXML private TextField nameField;
-    @FXML private ToggleGroup avatarGroup;
-    @FXML private TilePane avatarsPane;
+    @FXML private Button editProfileButton;
+    @FXML private FlowPane profileEditActions;
     @FXML private Button saveProfileButton;
     @FXML private Button discardProfileButton;
 
@@ -77,6 +92,9 @@ public class ProfileController {
     @FXML private HBox confirmPasswordErrorBox;
     @FXML private Label confirmPasswordErrorLabel;
     @FXML private Button updatePasswordButton;
+    @FXML private TitledPane accountSessionPane;
+    @FXML private ToggleButton passwordFormToggle;
+    @FXML private VBox passwordForm;
 
     @FXML private Button logoutButton;
     @FXML private StackPane logoutConfirmOverlay;
@@ -87,14 +105,26 @@ public class ProfileController {
     @FXML private Label logoutErrorLabel;
 
     public ProfileController(
+            CoreApi core,
             SessionService sessions,
             PasswordService passwords,
             BackgroundTasks backgroundTasks,
             ViewManager viewManager) {
+        this.core = Objects.requireNonNull(core);
         this.sessions = Objects.requireNonNull(sessions);
         this.passwords = Objects.requireNonNull(passwords);
         this.backgroundTasks = Objects.requireNonNull(backgroundTasks);
         this.viewManager = Objects.requireNonNull(viewManager);
+    }
+
+    @Override
+    public Class<ProfileParams> parametersType() {
+        return ProfileParams.class;
+    }
+
+    @Override
+    public void setParameters(ProfileParams parameters) {
+        params = Objects.requireNonNull(parameters);
     }
 
     @FXML
@@ -102,19 +132,52 @@ public class ProfileController {
         PasswordVisibility.bind(currentPasswordField, currentPasswordVisibleField);
         PasswordVisibility.bind(newPasswordField, newPasswordVisibleField);
         PasswordVisibility.bind(confirmPasswordField, confirmPasswordVisibleField);
-        emailLabel.setText("Cuenta autenticada con Google");
         sessions.email().ifPresentOrElse(
-                email -> {
-                    emailLabel.setText(email);
-                    displayNameLabel.setText(email);
-                },
+                emailLabel::setText,
                 () -> {
                     var linkedEmail = googleLinkController.linkedEmailProperty();
-                    displayNameLabel.textProperty().bind(
+                    emailLabel.textProperty().bind(
                             Bindings.when(linkedEmail.isEmpty())
-                                    .then("Cuenta Google")
+                                    .then("Correo no disponible")
                                     .otherwise(linkedEmail));
                 });
+        showDisplayName("");
+        editProfileButton.setDisable(true);
+        if (sessions.isAuthenticated()) {
+            backgroundTasks.run(core::myProfile, profile -> {
+                if (active) {
+                    profile.ifPresent(value -> showDisplayName(value.displayName()));
+                    editProfileButton.setDisable(false);
+                }
+            }, failure -> {
+                if (active) {
+                    showProfileError(CoreMessages.forError(failure));
+                    editProfileButton.setDisable(!sessions.isAuthenticated());
+                }
+            });
+        }
+        profileScroll.viewportBoundsProperty().addListener((obs, before, after) -> {
+            if ((before.getWidth() < TWO_COLUMN_WIDTH) != (after.getWidth() < TWO_COLUMN_WIDTH)) {
+                layoutSections(after.getWidth() < TWO_COLUMN_WIDTH);
+            }
+        });
+        layoutSections(profileScroll.getViewportBounds().getWidth() < TWO_COLUMN_WIDTH);
+        nameField.textProperty().addListener((obs, previous, current) -> {
+            nameField.getStyleClass().remove("field-invalid");
+            AlertBox.hide(profileErrorBox);
+        });
+        nameField.focusedProperty().addListener((obs, previous, focused) -> {
+            if (focused) {
+                saveProfileButton.setDefaultButton(true);
+                updatePasswordButton.setDefaultButton(false);
+            }
+        });
+        accountSessionPane.expandedProperty().addListener((obs, previous, expanded) -> {
+            if (!expanded) {
+                passwordFormToggle.setSelected(false);
+                onTogglePasswordForm();
+            }
+        });
         logoutButton.setDisable(!sessions.isAuthenticated());
         profileScroll
                 .sceneProperty()
@@ -168,12 +231,111 @@ public class ProfileController {
                 googleLinkController.isBusy() || !sessions.isAuthenticated());
     }
 
+    private void layoutSections(boolean stacked) {
+        GridPane.setColumnSpan(profileDetails, stacked ? 2 : 1);
+        GridPane.setColumnSpan(profilePreferences, stacked ? 2 : 1);
+        GridPane.setColumnIndex(profilePreferences, stacked ? 0 : 1);
+        GridPane.setRowIndex(profilePreferences, stacked ? 1 : 0);
+    }
+
+    private void showDisplayName(String name) {
+        displayName = Objects.requireNonNullElse(name, "");
+        displayNameLabel.setText(displayName.isBlank() ? "Sin nombre visible" : displayName);
+        avatarInitialsLabel.setText(Initials.of(displayName));
+    }
+
+    @FXML
+    private void onBack() {
+        viewManager.closeContent();
+    }
+
+    @FXML
+    private void onEditProfile() {
+        nameField.setText(displayName);
+        AlertBox.hide(profileSavedBox);
+        setEditingProfile(true);
+        nameField.requestFocus();
+    }
+
     @FXML
     private void onSaveProfile() {
+        if (!nameField.isVisible() || savingProfile || !sessions.isAuthenticated()) {
+            return;
+        }
+        String name = nameField.getText().strip();
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > DISPLAY_NAME_MAX) {
+            if (!nameField.getStyleClass().contains("field-invalid")) {
+                nameField.getStyleClass().add("field-invalid");
+            }
+            showProfileError("El nombre visible debe tener entre 1 y 100 caracteres.");
+            nameField.requestFocus();
+            return;
+        }
+        if (name.equals(displayName)) {
+            setEditingProfile(false);
+            editProfileButton.requestFocus();
+            return;
+        }
+        setSavingProfile(true);
+        backgroundTasks.run(() -> core.saveDisplayName(name), this::onProfileSaved, failure -> {
+            if (active) {
+                setSavingProfile(false);
+                showProfileError(CoreMessages.forError(failure));
+            }
+        });
     }
 
     @FXML
     private void onDiscardProfile() {
+        if (!savingProfile) {
+            nameField.setText(displayName);
+            AlertBox.hide(profileErrorBox);
+            setEditingProfile(false);
+            editProfileButton.requestFocus();
+        }
+    }
+
+    private void onProfileSaved(Profile profile) {
+        params.onProfileUpdated().accept(profile);
+        if (active) {
+            setSavingProfile(false);
+            showDisplayName(profile.displayName());
+            setEditingProfile(false);
+            AlertBox.setShown(profileSavedBox, true);
+            editProfileButton.requestFocus();
+        }
+    }
+
+    private void showProfileError(String message) {
+        profileErrorLabel.setText(message);
+        AlertBox.setShown(profileErrorBox, true);
+    }
+
+    private void setEditingProfile(boolean editing) {
+        AlertBox.setShown(nameField, editing);
+        AlertBox.setShown(displayNameLabel, !editing);
+        AlertBox.setShown(editProfileButton, !editing);
+        AlertBox.setShown(profileEditActions, editing);
+        saveProfileButton.setDefaultButton(editing);
+    }
+
+    private void setSavingProfile(boolean busy) {
+        savingProfile = busy;
+        nameField.setEditable(!busy);
+        discardProfileButton.setDisable(busy);
+        BusyButton.setBusy(saveProfileButton, busy, "Guardando…");
+    }
+
+    @FXML
+    private void onTogglePasswordForm() {
+        boolean visible = passwordFormToggle.isSelected();
+        AlertBox.setShown(passwordForm, visible);
+        if (visible) {
+            currentPasswordField.requestFocus();
+        } else {
+            updatePasswordButton.setDefaultButton(false);
+            clearPasswordFields();
+        }
     }
 
     @FXML
@@ -317,7 +479,7 @@ public class ProfileController {
         AlertBox.setShown(logoutConfirmOverlay, false);
         profileScroll.setDisable(false);
         confirmLogoutButton.setDefaultButton(false);
-        saveProfileButton.setDefaultButton(true);
+        saveProfileButton.setDefaultButton(nameField.isVisible());
         logoutButton.requestFocus();
     }
 

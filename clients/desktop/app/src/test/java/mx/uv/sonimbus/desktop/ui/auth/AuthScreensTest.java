@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
@@ -45,6 +47,7 @@ import mx.uv.sonimbus.desktop.ui.auth.common.AuthMessages;
 import mx.uv.sonimbus.desktop.ui.auth.common.PasswordMessages;
 import mx.uv.sonimbus.desktop.ui.auth.registration.VerifyAccountParams;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
@@ -62,6 +65,7 @@ import org.testfx.util.WaitForAsyncUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @ExtendWith(ApplicationExtension.class)
@@ -71,6 +75,7 @@ class AuthScreensTest {
     private static final String PASSWORD = "ValidPass123!";
 
     private final AuthApi authApi = mock(AuthApi.class);
+    private final CoreApi core = mock(CoreApi.class);
     private Stage stage;
     private ViewManager viewManager;
     private final SessionService sessions =
@@ -90,7 +95,6 @@ class AuthScreensTest {
         ControllerFactory controllers = new ControllerFactory();
         viewManager =
                 new ViewManager(stage, controllers, new ThemeManager(), sessions::isAuthenticated);
-        CoreApi core = mock(CoreApi.class);
         when(core.myProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         controllers
                 .register(CoreApi.class, core)
@@ -221,7 +225,8 @@ class AuthScreensTest {
             assertTrue(sessions.email().isEmpty());
             assertTrue(robot.lookup("#groupsList").tryQuery().isPresent());
             open(robot, View.PROFILE, null);
-            assertEquals("reference@gmail.com", label(robot, "#displayNameLabel").getText());
+            assertEquals("Ana", label(robot, "#displayNameLabel").getText());
+            assertEquals("reference@gmail.com", label(robot, "#emailLabel").getText());
         }
         verify(authApi, org.mockito.Mockito.never()).register(any(), any());
         verify(authApi, org.mockito.Mockito.never()).verifyEmail(any(), any());
@@ -422,6 +427,8 @@ class AuthScreensTest {
     @Test
     void loginAndConfirmedLogoutNavigateAndClearTheSession(FxRobot robot) throws Exception {
         when(authApi.login(EMAIL, PASSWORD)).thenReturn(tokenResponse());
+        Group group = new Group("g1", "Equipo", null, null, null, "member", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
         open(robot, View.LOGIN, null);
         robot.interact(
                 () -> {
@@ -431,11 +438,30 @@ class AuthScreensTest {
                 });
         WaitForAsyncUtils.waitForFxEvents();
         assertTrue(sessions.isAuthenticated());
-        assertTrue(robot.lookup("#groupsList").tryQuery().isPresent());
+        ListView<?> groups = robot.lookup("#groupsList").queryAs(ListView.class);
+        Node groupPanel = node(robot, "#groupPanel");
+        assertEquals(List.of(group), groups.getItems());
+        assertTrue(groups.getSelectionModel().isEmpty());
+        assertFalse(groupPanel.isVisible());
+        assertFalse(groupPanel.isManaged());
+        assertEquals("Selecciona un grupo para empezar", label(robot, "#emptyStateLabel").getText());
+        verify(core).listGroups();
+        verify(core, never()).listChannels(any());
         verify(authApi).login(EMAIL, PASSWORD);
+
+        robot.interact(() -> groups.getSelectionModel().select(0));
+        WaitForAsyncUtils.waitForFxEvents();
+        assertTrue(groupPanel.isVisible());
+        assertTrue(groupPanel.isManaged());
+        Label initials = label(robot, "#groupInitialsLabel");
+        assertTrue(initials.isVisible());
+        assertEquals("E", initials.getText());
+        assertEquals("Selecciona un canal para empezar", label(robot, "#emptyStateLabel").getText());
+        verify(core).listChannels(group.id());
 
         robot.clickOn("#profileButton");
         WaitForAsyncUtils.waitForFxEvents();
+        expandAccountActions(robot);
         robot.interact(() -> robot.lookup("#logoutButton").queryButton().fire());
         assertTrue(node(robot, "#logoutConfirmOverlay").isVisible());
         robot.interact(() -> robot.lookup("#cancelLogoutButton").queryButton().fire());
@@ -454,6 +480,43 @@ class AuthScreensTest {
     }
 
     @Test
+    void profileEditsOnlyTheDisplayNameAndUpdatesTheToolbar(FxRobot robot) throws Exception {
+        when(authApi.login(EMAIL, PASSWORD)).thenReturn(tokenResponse());
+        sessions.login(new mx.uv.sonimbus.desktop.domain.session.LoginCredentials(EMAIL, PASSWORD));
+        Profile updated = new Profile("test", "Ana López", null, null);
+        when(core.saveDisplayName("Ana López")).thenReturn(updated);
+        open(robot, View.MAIN, null);
+        robot.interact(() -> robot.lookup("#profileButton").queryButton().fire());
+        WaitForAsyncUtils.waitForFxEvents();
+        assertEquals("Ana", label(robot, "#displayNameLabel").getText());
+        assertEquals(EMAIL, label(robot, "#emailLabel").getText());
+        assertFalse(node(robot, "#nameField").isVisible());
+
+        robot.interact(() -> {
+            robot.lookup("#editProfileButton").queryButton().fire();
+            field(robot, "#nameField").setText("Borrador");
+            robot.lookup("#discardProfileButton").queryButton().fire();
+            assertFalse(node(robot, "#nameField").isVisible());
+            assertEquals("Ana", label(robot, "#displayNameLabel").getText());
+
+            robot.lookup("#editProfileButton").queryButton().fire();
+            field(robot, "#nameField").setText(" ");
+            robot.lookup("#saveProfileButton").queryButton().fire();
+            assertTrue(node(robot, "#profileErrorBox").isVisible());
+            field(robot, "#nameField").setText(" Ana López ");
+            robot.lookup("#saveProfileButton").queryButton().fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core, never()).saveDisplayName("");
+        verify(core).saveDisplayName("Ana López");
+        assertFalse(node(robot, "#nameField").isVisible());
+        assertTrue(node(robot, "#profileSavedBox").isVisible());
+        assertEquals("Ana López", label(robot, "#displayNameLabel").getText());
+        assertEquals(EMAIL, label(robot, "#emailLabel").getText());
+        assertEquals("AL", label(robot, "#profileInitialsLabel").getText());
+    }
+
+    @Test
     void failedLogoutKeepsTheSessionAndAllowsRetry(FxRobot robot) throws Exception {
         when(authApi.login(EMAIL, PASSWORD)).thenReturn(tokenResponse());
         sessions.login(new mx.uv.sonimbus.desktop.domain.session.LoginCredentials(EMAIL, PASSWORD));
@@ -462,6 +525,7 @@ class AuthScreensTest {
                 .when(authApi)
                 .logout("private-refresh-token");
         open(robot, View.PROFILE, null);
+        expandAccountActions(robot);
         robot.interact(
                 () -> {
                     robot.lookup("#logoutButton").queryButton().fire();
@@ -701,8 +765,10 @@ class AuthScreensTest {
     }
 
     private void fillPasswordChange(FxRobot robot) {
+        expandAccountActions(robot);
         robot.interact(
                 () -> {
+                    robot.lookup("#passwordFormToggle").queryAs(javafx.scene.control.ToggleButton.class).fire();
                     field(robot, "#currentPasswordField").setText(PASSWORD);
                     robot.lookup("#showCurrentPasswordToggle")
                             .queryAs(javafx.scene.control.ToggleButton.class)
@@ -719,6 +785,12 @@ class AuthScreensTest {
                     field(robot, "#newPasswordVisibleField").setText("DifferentPass456!");
                     field(robot, "#confirmPasswordVisibleField").setText("DifferentPass456!");
                 });
+    }
+
+    private void expandAccountActions(FxRobot robot) {
+        robot.interact(() -> robot.lookup("#accountSessionPane")
+                .queryAs(javafx.scene.control.TitledPane.class).setExpanded(true));
+        WaitForAsyncUtils.waitForFxEvents();
     }
 
     private GoogleAttemptResponse linkAttempt() {
@@ -817,7 +889,8 @@ class AuthScreensTest {
         signInForLink();
         when(authApi.googleConnections(any())).thenReturn(linkedGoogleResponse());
         open(robot, View.PROFILE, null);
-        assertEquals(EMAIL, label(robot, "#displayNameLabel").getText());
+        assertEquals("Ana", label(robot, "#displayNameLabel").getText());
+        assertEquals(EMAIL, label(robot, "#emailLabel").getText());
         assertTrue(robot.lookup("#linkGoogleButton").queryButton().isDisabled());
         assertTrue(
                 label(robot, "#googleConnectionLabel").getText().contains("reference@gmail.com"));

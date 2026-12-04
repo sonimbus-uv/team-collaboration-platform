@@ -1,11 +1,14 @@
 package mx.uv.sonimbus.desktop.ui.shell;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -15,9 +18,9 @@ import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
-import javafx.scene.image.ImageView;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.Channel;
@@ -29,15 +32,18 @@ import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
 import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.Initials;
+import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.groups.GroupDialogParams;
 import mx.uv.sonimbus.desktop.ui.navigation.ContentHost;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
+import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
 
 public class MainController implements Navigable, ContentHost {
 
     private static final String SELECTED = "selected";
+    private static final int MAX_VISIBLE_CHANNELS = 4;
     static final Pattern CHANNEL_NAME = Pattern.compile("^[a-z0-9-]{1,80}$");
     static final int DISPLAY_NAME_MAX = 100;
 
@@ -45,13 +51,17 @@ public class MainController implements Navigable, ContentHost {
     private final BackgroundTasks tasks;
     private ViewManager viewManager;
     private Group currentGroup;
+    private final LinkedHashMap<View, Parent> overlays = new LinkedHashMap<>();
+    private String sectionTitle = "";
+    private String sectionSubtitle = "";
 
     @FXML private ListView<Group> groupsList;
     @FXML private MenuButton addGroupMenuButton;
     @FXML private MenuItem createGroupMenuItem;
     @FXML private MenuItem joinGroupMenuItem;
 
-    @FXML private VBox channelsColumn;
+    @FXML private BorderPane groupPanel;
+    @FXML private Label groupInitialsLabel;
     @FXML private Label groupNameLabel;
     @FXML private Button inviteButton;
     @FXML private Button groupSettingsButton;
@@ -70,9 +80,9 @@ public class MainController implements Navigable, ContentHost {
     @FXML private Label notificationsBadgeLabel;
     @FXML private Button profileButton;
     @FXML private Label profileInitialsLabel;
-    @FXML private ImageView profileAvatarView;
 
     @FXML private StackPane contentPane;
+    @FXML private StackPane sectionContentPane;
     @FXML private Label emptyStateLabel;
 
     public MainController(CoreApi core, BackgroundTasks tasks) {
@@ -83,8 +93,8 @@ public class MainController implements Navigable, ContentHost {
     @FXML
     private void initialize() {
         groupsList.setCellFactory(list -> new GroupCell());
-        textChannelsList.setCellFactory(list -> new ChannelCell("# "));
-        voiceChannelsList.setCellFactory(list -> new ChannelCell("🔊 "));
+        configureChannelList(textChannelsList, true);
+        configureChannelList(voiceChannelsList, false);
         groupsList.getSelectionModel().selectedItemProperty().addListener((obs, old, group) -> {
             if (group != null && (currentGroup == null || !group.id().equals(currentGroup.id()))) {
                 selectGroup(group, null);
@@ -102,12 +112,29 @@ public class MainController implements Navigable, ContentHost {
         }, this::showError);
     }
 
+    private void configureChannelList(ListView<Channel> list, boolean textChannel) {
+        list.setCellFactory(view -> new ChannelCell(textChannel));
+        list.managedProperty().bind(Bindings.isNotEmpty(list.getItems()));
+        list.visibleProperty().bind(list.managedProperty());
+        list.prefHeightProperty().bind(Bindings.createDoubleBinding(
+                () -> list.getFixedCellSize() * Math.min(list.getItems().size(), MAX_VISIBLE_CHANNELS),
+                list.getItems(), list.fixedCellSizeProperty()));
+    }
+
 
     private void askDisplayName() {
-        Dialogs.askText(groupsList, "Tu nombre visible",
-                        "¿Cómo quieres que te vean los demás en los grupos?", "")
-                .filter(name -> !name.isEmpty() && name.length() <= DISPLAY_NAME_MAX)
-                .ifPresent(name -> tasks.run(() -> core.saveDisplayName(name), this::showProfile, this::showError));
+        TextFormDialogController.Copy copy = new TextFormDialogController.Copy(
+                "Tu nombre visible", "¿Cómo quieres que te vean los demás en los grupos?",
+                "Nombre visible", "", "Guardar");
+        viewManager.showTextForm(copy, (form, input) -> {
+            String name = input.strip();
+            if (name.isEmpty() || name.codePointCount(0, name.length()) > DISPLAY_NAME_MAX) {
+                form.showError("El nombre visible debe tener entre 1 y 100 caracteres.");
+                return;
+            }
+            form.runSubmission("Guardando…", () -> core.saveDisplayName(name),
+                    this::showProfile, this::formError);
+        });
     }
 
     private void showProfile(Profile profile) {
@@ -120,22 +147,25 @@ public class MainController implements Navigable, ContentHost {
     private void loadGroups(String selectId) {
         tasks.run(core::listGroups, groups -> {
             groupsList.getItems().setAll(groups);
+            if (selectId == null) {
+                return;
+            }
             groups.stream()
-                    .filter(g -> selectId == null ? currentGroup == null : g.id().equals(selectId))
+                    .filter(g -> g.id().equals(selectId))
                     .findFirst()
-                    .or(() -> groups.stream().findFirst())
-                    .ifPresent(g -> {
-                        currentGroup = null;
-                        groupsList.getSelectionModel().select(g);
-                    });
+                    .ifPresent(groupsList.getSelectionModel()::select);
         }, this::showError);
     }
 
     private void selectGroup(Group group, String selectChannelId) {
         currentGroup = group;
         groupNameLabel.setText(group.name());
+        groupNameLabel.setTooltip(new Tooltip(group.name()));
+        groupInitialsLabel.setText(Initials.of(group.name()));
+        textChannelsList.getItems().clear();
+        voiceChannelsList.getItems().clear();
         showGroupActions(group);
-        clearContent();
+        resetContent();
         loadChannels(group, selectChannelId);
     }
 
@@ -147,6 +177,9 @@ public class MainController implements Navigable, ContentHost {
             List<Channel> text = channels.stream().filter(Channel::isText).toList();
             textChannelsList.getItems().setAll(text);
             voiceChannelsList.getItems().setAll(channels.stream().filter(c -> !c.isText()).toList());
+            if (!overlays.isEmpty()) {
+                return;
+            }
             text.stream()
                     .filter(c -> selectChannelId == null ? "general".equals(c.name()) : c.id().equals(selectChannelId))
                     .findFirst()
@@ -157,15 +190,12 @@ public class MainController implements Navigable, ContentHost {
 
     private void showGroupActions(Group group) {
         boolean selected = group != null;
+        groupPanel.setVisible(selected);
+        groupPanel.setManaged(selected);
         inviteButton.setDisable(!selected || !group.canInvite());
         createTextChannelButton.setDisable(!selected || !group.isAdmin());
         createVoiceChannelButton.setDisable(!selected || !group.isAdmin());
         groupSettingsButton.setDisable(!selected);
-        if (!selected) {
-            groupNameLabel.setText("Selecciona un grupo");
-            textChannelsList.getItems().clear();
-            voiceChannelsList.getItems().clear();
-        }
     }
 
     @FXML
@@ -179,23 +209,26 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void groupAdded(Group group) {
-        currentGroup = null;
         loadGroups(group.id());
     }
 
     @FXML
     private void onInvite() {
         Group group = currentGroup;
-        if (group == null) {
+        if (group == null || !group.canInvite()) {
             return;
         }
         inviteButton.setDisable(true);
         tasks.run(() -> core.createInvitation(group.id()), invitation -> {
-            inviteButton.setDisable(false);
-            Dialogs.showInvitationCode(groupsList, group.name(), invitation.code());
+            if (currentGroup == group && inviteButton.getScene() != null) {
+                inviteButton.setDisable(false);
+                Dialogs.showInvitationCode(inviteButton, invitation.code());
+            }
         }, error -> {
-            inviteButton.setDisable(false);
-            showError(error);
+            if (currentGroup == group && inviteButton.getScene() != null) {
+                inviteButton.setDisable(false);
+                showError(error);
+            }
         });
     }
 
@@ -217,22 +250,26 @@ public class MainController implements Navigable, ContentHost {
 
     private void createChannel(String type) {
         Group group = currentGroup;
-        if (group == null) {
+        if (group == null || !group.isAdmin()) {
             return;
         }
         String kind = "text".equals(type) ? "de texto" : "de voz";
-        Dialogs.askText(groupsList, "Crear canal " + kind,
-                        "Nombre del canal: minúsculas, números y guiones", "")
-                .map(name -> name.toLowerCase(Locale.ROOT).replace(' ', '-'))
-                .ifPresent(name -> {
-                    if (!CHANNEL_NAME.matcher(name).matches()) {
-                        Dialogs.showError(groupsList, "Usa solo minúsculas, números y guiones (máximo 80).");
-                        return;
-                    }
-                    tasks.run(() -> core.createChannel(group.id(), name, type),
-                            channel -> loadChannels(group, channel.isText() ? channel.id() : null),
-                            this::showError);
-                });
+        TextFormDialogController.Copy copy = new TextFormDialogController.Copy(
+                "Crear canal " + kind,
+                "Usa minúsculas, números y guiones. Máximo 80 caracteres.",
+                "Nombre del canal",
+                "",
+                "Crear canal");
+        viewManager.showTextForm(copy, (form, input) -> {
+            String name = input.strip().toLowerCase(Locale.ROOT).replace(' ', '-');
+            if (!CHANNEL_NAME.matcher(name).matches()) {
+                form.showError("Usa solo minúsculas, números y guiones (máximo 80).");
+                return;
+            }
+            form.runSubmission("Creando…", () -> core.createChannel(group.id(), name, type),
+                    channel -> loadChannels(group, channel.isText() ? channel.id() : null),
+                    this::formError);
+        });
     }
 
     private void openTextChannel(Channel channel) {
@@ -262,12 +299,16 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onShowNotifications() {
-        viewManager.showContent(View.NOTIFICATIONS);
+        if (!returnToOpenOverlay(View.NOTIFICATIONS)) {
+            viewManager.showContent(View.NOTIFICATIONS);
+        }
     }
 
     @FXML
     private void onShowProfile() {
-        viewManager.showContent(View.PROFILE);
+        if (!returnToOpenOverlay(View.PROFILE)) {
+            viewManager.showContent(View.PROFILE, new ProfileParams(this::showProfile));
+        }
     }
 
     @Override
@@ -277,7 +318,17 @@ public class MainController implements Navigable, ContentHost {
 
     @Override
     public void setContent(View view, Parent content) {
-        contentPane.getChildren().setAll(content);
+        if (view == View.PROFILE || view == View.NOTIFICATIONS) {
+            if (!returnToOpenOverlay(view)) {
+                setContentVisible(contentPane.getChildren().getLast(), false);
+                overlays.putLast(view, content);
+                contentPane.getChildren().add(content);
+                updateSectionHeader();
+            }
+            return;
+        }
+        closeOverlays();
+        sectionContentPane.getChildren().setAll(content);
         if (view != View.TEXT_CHANNEL) {
             textChannelsList.getSelectionModel().clearSelection();
         }
@@ -289,23 +340,66 @@ public class MainController implements Navigable, ContentHost {
             case GROUP_SETTINGS -> showSectionHeader("Configuración del grupo", "", null);
             case PROJECTS -> showSectionHeader("Proyectos y tareas", "", projectsButton);
             case REPORTS -> showSectionHeader("Reportes", "", reportsButton);
-            case NOTIFICATIONS -> showSectionHeader("Notificaciones", "", null);
-            case PROFILE -> showSectionHeader("Mi perfil", "", null);
             default -> showSectionHeader("", "", null);
         }
     }
 
     @Override
     public void clearContent() {
-        contentPane.getChildren().setAll(emptyStateLabel);
+        if (overlays.isEmpty()) {
+            resetContent();
+        } else {
+            View closing = overlays.lastEntry().getKey();
+            closeOverlay();
+            (closing == View.PROFILE ? profileButton : notificationsButton).requestFocus();
+        }
+    }
+
+    private boolean returnToOpenOverlay(View view) {
+        if (!overlays.containsKey(view)) {
+            return false;
+        }
+        while (overlays.lastEntry().getKey() != view) {
+            closeOverlay();
+        }
+        return true;
+    }
+
+    private void closeOverlay() {
+        contentPane.getChildren().remove(overlays.pollLastEntry().getValue());
+        setContentVisible(contentPane.getChildren().getLast(), true);
+        updateSectionHeader();
+    }
+
+    private void closeOverlays() {
+        contentPane.getChildren().removeAll(overlays.values());
+        overlays.clear();
+        setContentVisible(sectionContentPane, true);
+    }
+
+    private static void setContentVisible(Node content, boolean visible) {
+        content.setVisible(visible);
+        content.setManaged(visible);
+    }
+
+    private void resetContent() {
+        closeOverlays();
+        emptyStateLabel.setText(currentGroup == null
+                ? "Selecciona un grupo para empezar"
+                : "Selecciona un canal para empezar");
+        sectionContentPane.getChildren().setAll(emptyStateLabel);
         showSectionHeader("", "", null);
     }
 
     private void showError(Throwable error) {
+        formError(error).ifPresent(message -> Dialogs.showError(groupsList, message));
+    }
+
+    private Optional<String> formError(Throwable error) {
         if (error instanceof ApiException e && e.kind() == ApiErrorKind.UNAUTHORIZED) {
-            return;
+            return Optional.empty();
         }
-        Dialogs.showError(groupsList, CoreMessages.forError(error));
+        return Optional.of(CoreMessages.forError(error));
     }
 
     private void showSectionHeader(String title, String subtitle, Button navItem) {
@@ -314,7 +408,17 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void setSectionHeader(String title, String subtitle) {
+        sectionTitle = title;
+        sectionSubtitle = subtitle;
+        updateSectionHeader();
+    }
+
+    private void updateSectionHeader() {
+        String title = overlays.isEmpty() ? sectionTitle
+                : overlays.lastEntry().getKey() == View.NOTIFICATIONS ? "Notificaciones" : "";
+        String subtitle = overlays.isEmpty() ? sectionSubtitle : "";
         sectionTitleLabel.setText(title);
+        setContentVisible(sectionTitleLabel, !title.isEmpty());
         sectionSubtitleLabel.setText(subtitle);
         boolean hasSubtitle = !subtitle.isEmpty();
         sectionTitleSeparator.setVisible(hasSubtitle);
@@ -364,16 +468,28 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private static final class ChannelCell extends ListCell<Channel> {
-        private final String prefix;
+        private final StackPane icon = new StackPane();
 
-        ChannelCell(String prefix) {
-            this.prefix = prefix;
+        ChannelCell(boolean textChannel) {
+            icon.getStyleClass().add("sidebar-channel-icon");
+            if (textChannel) {
+                Label hash = new Label("#");
+                hash.getStyleClass().add("sidebar-channel-hash");
+                icon.getChildren().add(hash);
+            } else {
+                SVGPath rings = new SVGPath();
+                rings.setContent("M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z M8 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8z");
+                rings.getStyleClass().add("sidebar-resource-icon");
+                icon.getChildren().add(rings);
+            }
         }
 
         @Override
         protected void updateItem(Channel channel, boolean empty) {
             super.updateItem(channel, empty);
-            setText(empty || channel == null ? null : prefix + channel.name());
+            boolean hasChannel = !empty && channel != null;
+            setText(hasChannel ? channel.name() : null);
+            setGraphic(hasChannel ? icon : null);
         }
     }
 }
