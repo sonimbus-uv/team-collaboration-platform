@@ -119,6 +119,9 @@ El túnel permanece abierto durante la ejecución. El cliente utiliza
 La confianza del sistema para el navegador no sustituye la configuración de
 certificados de la JVM, que también debe confiar en la CA.
 Mailpit queda accesible por el túnel en `http://localhost:18025`.
+Para Google, Desktop abre el navegador predeterminado de Windows. Google puede
+reutilizar la sesión iniciada en ese perfil. Al volver a Sonimbus, cierra la
+pestaña del navegador manualmente.
 La verificación y la recuperación utilizan códigos de ocho dígitos, no enlaces
 de activación. La configuración y los secretos del proveedor Google permanecen
 en el backend.
