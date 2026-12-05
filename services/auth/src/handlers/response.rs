@@ -84,6 +84,8 @@ pub(crate) fn rate_limited(retry_after_secs: u64) -> Response {
 }
 
 pub(crate) fn database_error(error: sqlx::Error) -> Response {
+    crate::db::log_database_error("Handle Auth request", &error);
+
     match error {
         sqlx::Error::PoolTimedOut
         | sqlx::Error::PoolClosed
@@ -91,6 +93,11 @@ pub(crate) fn database_error(error: sqlx::Error) -> Response {
         | sqlx::Error::Tls(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable"),
         _ => problem(StatusCode::INTERNAL_SERVER_ERROR, "internal-error"),
     }
+}
+
+pub(crate) fn uncertain_commit(error: &sqlx::Error) -> Response {
+    crate::db::log_database_error("Confirm Auth transaction", error);
+    problem(StatusCode::INTERNAL_SERVER_ERROR, "internal-error")
 }
 
 pub async fn secure_headers(

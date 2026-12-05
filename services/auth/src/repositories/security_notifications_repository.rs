@@ -3,6 +3,13 @@ use uuid::Uuid;
 
 use super::sessions_repository::Tx;
 
+pub(crate) const MAX_NOTIFICATION_DELIVERY_ATTEMPTS: i32 = 10;
+
+pub(crate) enum NotificationDeliveryFailure {
+    ProviderFailed,
+    TimedOut,
+}
+
 #[derive(sqlx::FromRow)]
 pub struct SecurityNotification {
     pub id: Uuid,
@@ -43,7 +50,7 @@ impl SecurityNotificationsRepository {
                 SELECT n.id FROM auth.security_notification_outbox n
                 JOIN auth.account_security_events e ON e.id = n.event_id
                 JOIN auth.accounts a ON a.id = e.account_id
-                WHERE n.delivered_at IS NULL AND n.attempt_count < 10 AND n.next_attempt_at <= clock_timestamp()
+                WHERE n.delivered_at IS NULL AND n.attempt_count < $1 AND n.next_attempt_at <= clock_timestamp()
                     AND a.email = n.recipient_email AND a.email_verified_at IS NOT NULL
                     AND e.event_type = 'google_identity_linked'
                 ORDER BY n.next_attempt_at, n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED
@@ -54,6 +61,7 @@ impl SecurityNotificationsRepository {
             FROM candidate WHERE n.id = candidate.id RETURNING n.id, n.recipient_email::text, n.attempt_count
             "#,
         )
+        .bind(MAX_NOTIFICATION_DELIVERY_ATTEMPTS)
         .fetch_optional(&self.pool)
         .await
     }
@@ -79,8 +87,12 @@ impl SecurityNotificationsRepository {
     pub async fn retry(
         &self,
         notification: &SecurityNotification,
-        error_kind: &str,
+        failure: NotificationDeliveryFailure,
     ) -> Result<bool, sqlx::Error> {
+        let error_kind = match failure {
+            NotificationDeliveryFailure::ProviderFailed => "provider_failed",
+            NotificationDeliveryFailure::TimedOut => "timeout",
+        };
         let delay_seconds = retry_delay_seconds(notification.attempt_count);
         let result = sqlx::query(
             r#"

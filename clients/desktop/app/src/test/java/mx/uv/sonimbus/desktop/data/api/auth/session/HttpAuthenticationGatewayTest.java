@@ -65,10 +65,14 @@ class HttpAuthenticationGatewayTest {
                     .refresh("refresh");
             AuthenticationException failure =
                     assertThrows(AuthenticationException.class, () -> gateway.refresh("refresh"));
-            assertEquals(
-                    status == 503 ? AuthenticationError.UNAVAILABLE : AuthenticationError.NETWORK,
-                    failure.kind());
+            assertEquals(AuthenticationError.NETWORK, failure.kind());
         }
+        doThrow(new ApiException(new ApiException.ResponseDetails(503, null,
+                "/problems/refresh-not-committed"), ApiErrorKind.UNAVAILABLE, "refresh"))
+                .when(api)
+                .refresh("refresh");
+        assertEquals(AuthenticationError.UNAVAILABLE,
+                assertThrows(AuthenticationException.class, () -> gateway.refresh("refresh")).kind());
         doThrow(new ApiException(ApiErrorKind.RATE_LIMITED, "refresh", 429, Duration.ofSeconds(30)))
                 .when(api)
                 .refresh("refresh");

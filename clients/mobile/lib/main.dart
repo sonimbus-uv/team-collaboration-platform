@@ -1,47 +1,105 @@
 import 'package:flutter/material.dart';
 
+import 'package:http/http.dart' as http;
+
+import 'data/auth/authApiClient.dart';
+import 'data/auth/authRepository.dart';
+import 'data/files/channel_files_api.dart';
 import 'ui/auth/login.dart';
-import 'ui/auth/register.dart';
-import 'ui/auth/verify-account.dart';
 import 'ui/auth/recover-password.dart';
-import 'ui/shell/main-menu.dart';
+import 'ui/auth/register.dart';
+import 'ui/groups/group-settings.dart';
 import 'ui/notifications/notifications.dart';
 import 'ui/profile/profile.dart';
-import 'ui/groups/group-settings.dart';
+import 'ui/shell/main-menu.dart';
+import 'ui/theme/app-theme.dart';
+import 'ui/theme/theme-controller.dart';
+import 'ui/theme/theme-scope.dart';
 import 'ui/voice/voice-channel.dart';
-import 'ui/text/text-channel.dart'; // <-- Nueva importación
 
 void main() {
   runApp(const SonimbusApp());
 }
 
-class SonimbusApp extends StatelessWidget {
-  const SonimbusApp({super.key});
+class SonimbusApp extends StatefulWidget {
+  const SonimbusApp({super.key, this.authRepository});
+  final AuthRepository? authRepository;
+
+  @override
+  State<SonimbusApp> createState() => _SonimbusAppState();
+}
+
+class _SonimbusAppState extends State<SonimbusApp> {
+  static const _authBase = String.fromEnvironment(
+    'AUTH_BASE_URL',
+    defaultValue: 'https://localhost:8443',
+  );
+  static const _coreBase = String.fromEnvironment(
+    'CORE_BASE_URL',
+    defaultValue: _authBase,
+  );
+  final _client = http.Client();
+  late final _auth =
+      widget.authRepository ??
+      AuthRepository(
+        AuthApiClient(baseUrl: Uri.parse(_authBase), client: _client),
+      );
+  late final _files = ChannelFilesApi(
+    _auth,
+    _client,
+    Uri.parse(_authBase),
+    Uri.parse(_coreBase),
+  );
+  final ThemeController _themeController = ThemeController();
+  late final Future<AuthSession?> _restoredSession = _auth.restoreSession();
+
+  @override
+  void dispose() {
+    _client.close();
+    _themeController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Sonimbus',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-        scaffoldBackgroundColor: Colors.white,
-        useMaterial3: true,
+    return ThemeScope(
+      controller: _themeController,
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: _themeController,
+        builder: (context, currentMode, _) {
+          return MaterialApp(
+            title: 'Sonimbus',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: currentMode,
+            home: FutureBuilder<AuthSession?>(
+              future: _restoredSession,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snapshot.data != null)
+                  return MainShellScreen(files: _files);
+                return LoginScreen(repository: _auth);
+              },
+            ),
+            routes: {
+              '/login': (context) => LoginScreen(repository: _auth),
+              '/register': (context) => RegisterScreen(repository: _auth),
+              '/recover-password': (context) =>
+                  RecoverPasswordScreen(repository: _auth),
+              '/voice-channel': (context) => const VoiceChannelView(),
+              '/main-menu': (context) => MainShellScreen(files: _files),
+              '/notifications': (context) => const NotificationsScreen(),
+              '/profile': (context) => ProfileScreen(repository: _auth),
+              '/group-settings': (context) => const GroupSettingsScreen(),
+            },
+          );
+        },
       ),
-      initialRoute: '/login',
-      routes: {
-        '/login': (context) => const LoginScreen(),
-        '/register': (context) => const RegisterScreen(),
-        '/verify-account': (context) => const VerifyAccountScreen(),
-        '/recover-password': (context) => const RecoverPasswordScreen(),
-        '/voice-channel': (context) => const VoiceChannelView(),
-        '/text-channel': (context) =>
-            const TextChannelView(), // <-- Nueva ruta para el canal de texto
-        '/main-menu': (context) => const MainShellScreen(),
-        '/notifications': (context) => const NotificationsScreen(),
-        '/profile': (context) => const ProfileScreen(),
-        '/group-settings': (context) => const GroupSettingsScreen(),
-      },
     );
   }
 }

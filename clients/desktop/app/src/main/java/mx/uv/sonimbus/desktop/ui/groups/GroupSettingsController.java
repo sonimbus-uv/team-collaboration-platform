@@ -5,15 +5,12 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
-import javafx.scene.control.RadioButton;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
@@ -53,18 +50,6 @@ public class GroupSettingsController implements Navigable {
     @FXML private TableColumn<Object, Object> inviteExpirationColumn;
     @FXML private TableColumn<Object, Object> inviteStatusColumn;
     @FXML private TableColumn<Object, Object> inviteActionsColumn;
-
-    @FXML private Tab channelsTab;
-    @FXML private TextField newChannelNameField;
-    @FXML private HBox channelTypeBox;
-    @FXML private ToggleGroup channelTypeGroup;
-    @FXML private RadioButton textTypeRadio;
-    @FXML private RadioButton voiceTypeRadio;
-    @FXML private Button createChannelButton;
-    @FXML private Label textChannelsCountLabel;
-    @FXML private ListView<Object> textChannelsList;
-    @FXML private Label voiceChannelsCountLabel;
-    @FXML private ListView<Object> voiceChannelsList;
 
     @FXML private Tab membersTab;
     @FXML private Label membersCountLabel;
@@ -134,10 +119,6 @@ public class GroupSettingsController implements Navigable {
     }
 
     @FXML
-    private void onCreateChannel() {
-    }
-
-    @FXML
     private void onSearchMember() {
     }
 
@@ -150,12 +131,6 @@ public class GroupSettingsController implements Navigable {
     }
 
     private void revokeInvite(Object invitation) {
-    }
-
-    private void renameChannel(Object channel) {
-    }
-
-    private void deleteChannel(Object channel) {
     }
 
     private void changeMemberRole(Object member, String role) {

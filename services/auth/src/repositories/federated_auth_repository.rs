@@ -4,7 +4,11 @@ use sqlx::{
 };
 use uuid::Uuid;
 
-use super::sessions_repository::Tx;
+use super::{
+    google_connections_repository::{ConnectionRow, GoogleConnectionsRepository, LinkAdmission},
+    session_authentication_repository::SessionActor,
+    sessions_repository::Tx,
+};
 
 #[derive(sqlx::FromRow)]
 pub struct FederatedAttempt {
@@ -63,10 +67,33 @@ pub enum IdentityResolution {
 
 #[derive(Clone)]
 pub struct FederatedAuthRepository {
-    pub pool: PgPool,
+    pool: PgPool,
 }
 
 impl FederatedAuthRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn begin_transaction(&self) -> Result<Tx<'static>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
+    pub async fn create_link_attempt(
+        &self,
+        actor: SessionActor,
+        attempt: NewFederatedAttempt<'_>,
+    ) -> Result<LinkAdmission, sqlx::Error> {
+        GoogleConnectionsRepository::create(&self.pool, actor, attempt).await
+    }
+
+    pub async fn list_connections(
+        &self,
+        actor: SessionActor,
+    ) -> Result<Vec<ConnectionRow>, sqlx::Error> {
+        GoogleConnectionsRepository::list(&self.pool, actor).await
+    }
+
     pub async fn create(&self, attempt: NewFederatedAttempt<'_>) -> Result<String, sqlx::Error> {
         sqlx::query_scalar(
             r#"

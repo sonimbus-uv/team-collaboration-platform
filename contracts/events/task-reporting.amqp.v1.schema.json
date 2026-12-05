@@ -24,7 +24,7 @@
     },
     {
       "properties": {
-        "type": {"const": "task.updated"},
+        "type": {"const": "task.reporting_updated"},
         "payload": {
           "allOf": [
             {"$ref": "#/$defs/taskState"},

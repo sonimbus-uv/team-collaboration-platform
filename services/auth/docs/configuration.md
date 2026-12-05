@@ -15,13 +15,13 @@ La configuración inválida detiene el inicio sin registrar valores de secretos,
 contenido de archivos ni diagnósticos completos del parser. Los cambios requieren
 reinicio; no hay recarga dinámica. La configuración y el material JWT se validan
 antes de abrir la conexión pública a PostgreSQL. La API interna habilitada valida
-sus archivos y prepara su listener antes de servir solicitudes.
+su archivo de credenciales y prepara su listener antes de servir solicitudes.
 
 ## Proceso y dependencias
 
 | Grupo | Variables principales | Condiciones |
 |---|---|---|
-| Listener público | `SERVER_ADDR` | Dirección y puerto disponibles en el entorno de ejecución |
+| Listener público | `SERVER_ADDR` | Dirección específica y puerto disponibles en el entorno de ejecución |
 | PostgreSQL | `DATABASE_URL`, `DATABASE_MAX_CONNECTIONS` | URL del primario autoritativo; máximo de conexiones mayor que cero |
 | Redis público | `REDIS_URL`, `REDIS_CONNECT_TIMEOUT_MS`, `REDIS_OPERATION_TIMEOUT_MS` | URL no vacía; timeouts entre 1 y 5000 ms |
 | Proxy público | `TRUSTED_PROXY_IPS`, `REQUIRE_TRUSTED_PROXY` | IP exacta, sin puerto ni CIDR; exigir proxy requiere una lista no vacía |
@@ -38,6 +38,11 @@ cero. SMTP local de desarrollo no usa autenticación ni TLS; no corresponde a un
 configuración de producción. Resend requiere `RESEND_API_KEY`. Ambos transportes
 implementan el puerto de correo y seleccionan contenido distinto para registro y
 recuperación. `EMAIL_VERIFICATION_URL` ya no participa en el registro con códigos.
+
+`AUTH_AMQP_URL` habilita el publicador de eventos. Los tiempos opcionales se
+configuran en milisegundos con `AUTH_AMQP_OPERATION_TIMEOUT_MS` (3000 por
+defecto, entre 1 y 5000), `AUTH_AMQP_RECONNECT_DELAY_MS` (2000) y
+`AUTH_AMQP_IDLE_POLL_INTERVAL_MS` (250). Los dos intervalos deben ser positivos.
 
 ## Habilitación de funciones
 
@@ -90,16 +95,18 @@ La rotación se describe en [operación](operations.md#claves-jwt-y-jwks).
 
 ## API interna
 
-`AUTH_INTERNAL_ADDR`, `AUTH_INTERNAL_ALLOWED_CIDRS`,
+El listener público requiere `AUTH_PUBLIC_CERT_PATH` y
+`AUTH_PUBLIC_KEY_PATH`. `TRUSTED_PROXY_IPS` admite las IP exactas de Nginx.
+El listener privado exige, al habilitarse, `AUTH_INTERNAL_ALLOWED_CIDRS`,
 `AUTH_INTERNAL_CREDENTIALS_PATH`, `AUTH_INTERNAL_CERT_PATH` y
-`AUTH_INTERNAL_KEY_PATH` son obligatorios cuando la API privada está habilitada.
-La dirección de ejemplo es loopback; el acceso remoto exige dirección privada,
-CIDR reales de origen, DNS/SAN, certificado y confianza en cada consumidor.
+`AUTH_INTERNAL_KEY_PATH`. Las direcciones predeterminadas son loopback.
+Compose fija direcciones de la red Nginx–Auth. Las direcciones comodín
+se rechazan. El handshake privado usa `AUTH_INTERNAL_HANDSHAKE_TIMEOUT_MS`,
+con 300 ms por defecto. No existe fallback HTTP.
 
-Credenciales y clave TLS son archivos regulares, sin symlinks y de hasta 64 KiB.
-En Unix pertenecen al usuario de Auth con permisos restringidos. Los CIDR vacíos
-o universales, puerto cero, archivos inválidos, pareja de certificado/clave
-inconsistente y presupuestos incompatibles impiden arrancar. No hay fallback HTTP.
+El material debe ser regular y sin symlinks. En Unix las claves privadas y el
+archivo de credenciales pertenecen al usuario de Auth y usan permisos de
+propietario. Consultar [montajes y certificados](operations.md#certificados-y-montajes).
 
 El [ejemplo de credenciales](../internal-credentials.example.json) contiene
 marcadores inválidos deliberadamente. La distribución y rotación se describen en

@@ -45,31 +45,49 @@ defmodule Core.Messaging.ReportsPublisher do
 
   defp publish_pending(broker) do
     Enum.reduce_while(ReportsOutbox.shards(), {:ok, broker}, fn shard, {:ok, broker} ->
-      with {:ok, rows} <- ReportsOutbox.pending(shard),
-           {:ok, broker} <- publish_rows(rows, shard, broker) do
-        {:cont, {:ok, broker}}
-      else
-        {:error, :unavailable} -> {:halt, {:error, broker}}
+      case publish_page(shard, nil, broker) do
+        {:ok, broker} -> {:cont, {:ok, broker}}
         {:error, broker} -> {:halt, {:error, broker}}
       end
     end)
   end
 
-  defp publish_rows([], _shard, broker), do: {:ok, broker}
+  defp publish_page(shard, cursor, broker) do
+    case ReportsOutbox.pending(shard, cursor) do
+      {:ok, rows} ->
+        with {:ok, broker} <- Enum.reduce_while(rows, {:ok, broker}, &relay(&1, shard, &2)) do
+          if length(rows) == ReportsOutbox.page_size() do
+            publish_page(shard, List.last(rows)["event_id"], broker)
+          else
+            {:ok, broker}
+          end
+        end
 
-  defp publish_rows(rows, shard, broker) do
-    case connect(broker) do
-      {:ok, broker} -> Enum.reduce_while(rows, {:ok, broker}, &relay(&1, shard, &2))
-      :error -> {:error, broker}
+      {:error, _reason} ->
+        {:error, broker}
     end
   end
 
-  defp relay(%{"event_id" => event_id, "payload" => payload}, shard, {:ok, broker}) do
-    with :ok <- publish(broker.channel, event_id, payload),
-         :ok <- ReportsOutbox.remove(shard, event_id) do
-      {:cont, {:ok, broker}}
-    else
-      _ -> {:halt, {:error, broker}}
+  defp relay(row, shard, {:ok, broker}) do
+    case ReportsOutbox.ready_payload(row) do
+      :pending -> {:cont, {:ok, broker}}
+      {:ok, payload} -> deliver(payload, row["event_id"], shard, broker)
+      {:error, _reason} -> {:halt, {:error, broker}}
+    end
+  end
+
+  defp deliver(payload, event_id, shard, broker) do
+    case connect(broker) do
+      {:ok, connected} ->
+        with :ok <- publish(connected.channel, event_id, payload),
+             :ok <- ReportsOutbox.remove(shard, event_id) do
+          {:cont, {:ok, connected}}
+        else
+          _ -> {:halt, {:error, connected}}
+        end
+
+      :error ->
+        {:halt, {:error, broker}}
     end
   end
 
@@ -86,7 +104,6 @@ defmodule Core.Messaging.ReportsPublisher do
 
   defp open_channel(connection) do
     with {:ok, channel} <- AMQP.Channel.open(connection),
-         :ok <- AMQP.Exchange.topic(channel, @exchange, durable: true),
          :ok <- AMQP.Confirm.select(channel),
          :ok <- AMQP.Basic.return(channel, self()) do
       {:ok, %{connection: connection, channel: channel, monitor: Process.monitor(channel.pid)}}

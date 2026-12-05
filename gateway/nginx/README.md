@@ -27,12 +27,12 @@ con presupuestos públicos por IP y registros sin credenciales ni query sensible
 
 La segunda entrega de #35 agrega la ruta exacta `/.well-known/jwks.json` para
 GET/HEAD público. Conserva el `Cache-Control` de Auth (300 segundos), sin consumir
-presupuestos de registro/verificación/reenvío. No se modifica firewall ni acceso
-directo a Auth. El Compose base escucha HTTP de desarrollo. El override
-`infrastructure/compose.auth-tls.yaml` agrega HTTPS en loopback `8443` con TLS 1.2/1.3
-y certificados locales separados de la API interna. La preparación y el túnel a
-Windows se describen en [desarrollo de Auth](../../services/auth/docs/development.md#https-del-gateway-y-callback-google).
-No configura certificados HTTPS de producción.
+presupuestos de registro/verificación/reenvío. El Compose base permite
+aprovisionar Nginx antes de activar Auth. Los overlays `compose.auth-tls.yaml`
+y `compose.auth.yaml` activan el HTTPS público en loopback `8443`, la entrada
+privada para POST de sesiones en `8444` y el endpoint HTTPS de JWKS para Core
+en `8445`. Nginx verifica la CA y el nombre de Auth en ambos upstreams.
+[Activación y acceso desde Windows](../../services/auth/docs/development.md)
 
 Prueba aislada de configuración y enrutamiento, con Nginx instalado:
 

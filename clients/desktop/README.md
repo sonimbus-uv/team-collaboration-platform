@@ -54,6 +54,7 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 | Navegación | Vistas, shell, diálogos, parámetros y control de acceso por sesión. |
 | Apariencia | Claro y Oscuro con cambio inmediato y preferencia local. |
 | Perfil | Cambio de contraseña, logout y vinculación de Google integrados. |
+| Voz | Audio y video de cámara con LiveKit sobre `livekit-sdk/` y token de Core; implementación falsa disponible para pruebas. |
 | Otras áreas | Conservan sus vistas; su presencia no implica conexión con sus servicios. |
 
 ## Requisitos
@@ -66,6 +67,18 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 
 - Maven 3.8.7 o posterior.
 
+- **SDK de LiveKit (`livekit-sdk/`, Gradle).** El escritorio depende de él por coordenadas
+  (`com.github.Trirrin.livekit-java-sdk:rtc:0.1.0-sonimbus.1`), así que antes del primer
+  `mvn -pl app verify`, y cada vez que cambie el fork, hay que publicarlo en `~/.m2` desde la
+  raíz del repositorio:
+
+  ```bash
+  scripts/desktop/build-livekit-sdk.sh
+  ```
+
+  Tarda cerca de un minuto. Los nativos de `webrtc-java` 0.18.0 se eligen por sistema con un
+  perfil de Maven: `linux-x86_64` o `windows-x86_64`.
+
 Los comandos Maven se ejecutan desde `clients/desktop/`. Los scripts de desarrollo
 indican su directorio de ejecución en la sección correspondiente.
 
@@ -77,6 +90,16 @@ mvn -pl app javafx:run
 
 La clase principal para la ejecución desde el IDE es `mx.uv.sonimbus.desktop.Launcher`.
 
+Los canales de voz transmiten audio y video de cámara (D-31). La cámara inicia apagada, usa el
+primer dispositivo del sistema a 640x480 y la ventana pinta como máximo unos 15 cuadros por segundo
+por participante. La pantalla compartida queda fuera.
+
+La voz usa LiveKit real por defecto. Para ejecutar con la implementación falsa:
+
+```bash
+JAVA_TOOL_OPTIONS=-Dsonimbus.voice=fake mvn -pl app javafx:run
+```
+
 ### URL de Auth Service y de Core Service
 
 El cliente toma la URL de cada servicio de la primera de estas fuentes que esté definida:
@@ -85,40 +108,43 @@ El cliente toma la URL de cada servicio de la primera de estas fuentes que esté
 |---|---|---|
 | Propiedad de sistema | `sonimbus.auth.url` | `sonimbus.core.url` |
 | Variable de entorno | `SONIMBUS_AUTH_URL` | `SONIMBUS_CORE_URL` |
-| Valor por defecto | `http://192.168.33.30:3001` (Auth en la VM) | `http://localhost:3002` (Core por un túnel SSH) |
+| Valor por defecto | `https://auth-pruebas.sonimbus.app` (gateway de pruebas) | `http://localhost:3002` (Core por un túnel SSH) |
 
-El WebSocket de mensajes usa el host de Core (`ws://…/socket/websocket`). Para la demo con Core, el túnel y el orden de arranque están en [`docs/deployment/demo-expo-escritorio.md`](../../docs/deployment/demo-expo-escritorio.md).
+El WebSocket de mensajes usa el host de Core (`ws://…/socket/websocket`). Si Core
+está activo en Vagrant, abre su túnel desde la raíz del repositorio y deja la
+terminal abierta mientras uses Desktop:
 
-```bash
-SONIMBUS_AUTH_URL=http://localhost:3001 mvn -pl app javafx:run
+```powershell
+vagrant ssh -- -N -L 127.0.0.1:3002:127.0.0.1:3002
 ```
 
-En el IDE se configura `-Dsonimbus.auth.url=http://localhost:3001` en **VM options**. Con Maven se utiliza la variable de entorno: `javafx:run` lanza la aplicación en otro proceso, y una propiedad `-D` pasada a Maven no le llega.
+Para reemplazar la URL de Auth desde el IDE, usa `-Dsonimbus.auth.url=https://auth-pruebas.sonimbus.app`
+en **VM options**. Con Maven, configura `SONIMBUS_AUTH_URL` antes de ejecutar
+`javafx:run`, que lanza Desktop en otro proceso.
 
 La URL debe ser `http` o `https`, con host y **sin credenciales**; si no lo es, la aplicación no arranca. Los tiempos de espera son de 5 s para conectar y 10 s por petición (RNF-REN-01).
 
 ### Entorno de desarrollo de Auth
 
 El script existente inicia las dependencias, el gateway y Auth dentro de la VM.
-Desde `/vagrant`, el modo de desarrollo con login habilitado se inicia mediante:
+Para iniciar la candidata del MVP con su configuración guardada, ejecuta desde
+`/vagrant`:
 
 ```bash
-bash scripts/auth/dev/start-auth-dev.sh --enable-login
+bash scripts/auth/dev/start-auth-dev.sh
 ```
 
-En Windows, los scripts existentes preparan la confianza de la CA en el sistema y
-el túnel al gateway. Desde la raíz del repositorio:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/auth/dev/trust-gateway-dev-ca.ps1
-powershell -ExecutionPolicy Bypass -File scripts/auth/dev/connect-auth-dev.ps1
-```
-
-El túnel permanece abierto durante la ejecución. El cliente utiliza
-`SONIMBUS_AUTH_URL=https://localhost:8443` para acceder por ese gateway.
-La confianza del sistema para el navegador no sustituye la configuración de
-certificados de la JVM, que también debe confiar en la CA.
-Mailpit queda accesible por el túnel en `http://localhost:18025`.
+Mantén activo el [túnel del gateway de pruebas](../../services/auth/docs/development.md#https-en-la-red-de-pruebas-de-windows-y-android)
+y usa `https://auth-pruebas.sonimbus.app`. Si el gateway sirve el certificado de
+ese dominio, Java rechazará `https://localhost:8443` porque el nombre no coincide.
+Para este dominio, deja que el JDK use su almacén de certificados predeterminado.
+Si la configuración Maven del IDE conserva `JAVA_TOOL_OPTIONS` con el almacén
+de la antigua CA local, elimina las opciones `javax.net.ssl.trustStore` y
+`javax.net.ssl.trustStorePassword` antes de volver a iniciar Desktop.
+Con el túnel de Auth abierto, Mailpit queda disponible en `http://localhost:18025`.
+Para Google, Desktop abre el navegador predeterminado de Windows. Google puede
+reutilizar la sesión iniciada en ese perfil. Al volver a Sonimbus, cierra la
+pestaña del navegador manualmente.
 La verificación y la recuperación utilizan códigos de ocho dígitos, no enlaces
 de activación. La configuración y los secretos del proveedor Google permanecen
 en el backend.

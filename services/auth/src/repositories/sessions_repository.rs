@@ -4,6 +4,11 @@ use sqlx::{
 };
 use uuid::Uuid;
 
+use super::{
+    refresh_tokens_repository::RefreshTokensRepository,
+    session_authentication_repository::{SessionActor, SessionAuthenticationRepository},
+};
+
 pub type Tx<'a> = Transaction<'a, Postgres>;
 
 #[derive(sqlx::FromRow)]
@@ -32,12 +37,30 @@ pub struct SessionRow {
 
 #[derive(Clone)]
 pub struct SessionsRepository {
-    pub pool: PgPool,
+    pool: PgPool,
 }
 
 impl SessionsRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    pub async fn begin_transaction(&self) -> Result<Tx<'static>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
+    pub async fn find_reauthentication_password(
+        &self,
+        actor: SessionActor,
+    ) -> Result<Option<PasswordSnapshot>, sqlx::Error> {
+        SessionAuthenticationRepository::password(&self.pool, actor).await
+    }
+
+    pub async fn find_refresh_session(
+        &self,
+        refresh_token_hash: &[u8],
+    ) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
+        RefreshTokensRepository::identity(&self.pool, refresh_token_hash).await
     }
 
     pub async fn password(&self, email: &str) -> Result<Option<PasswordSnapshot>, sqlx::Error> {

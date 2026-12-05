@@ -113,7 +113,7 @@ defmodule SonimbusReports.TaskReportsTest do
   defp item(task_id, status), do: %{"task_id" => task_id, "task_version" => 1, "status" => status}
 
   defp change(ctx, task, version, operation, status, time) do
-    envelope("task.updated", %{
+    envelope("task.reporting_updated", %{
       "group_id" => ctx.group,
       "actor_id" => ctx.actor,
       "task_id" => task,

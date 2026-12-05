@@ -87,12 +87,114 @@ if config_env() != :test and System.get_env("CORE_REPORTS_AMQP_URL") not in [nil
   config :core, Core.Messaging.ReportsPublisher, System.fetch_env!("CORE_REPORTS_AMQP_URL")
 end
 
+if System.get_env("CORE_CONSUMERS_ENABLED") == "true" do
+  config :core, Core.Events,
+    consumers: true,
+    amqp_url:
+      System.get_env("CORE_AMQP_URL") ||
+        raise("falta CORE_AMQP_URL para activar los consumidores de eventos")
+end
+
+config :core, Core.Profiles, auth_managed: System.get_env("CORE_PROFILE_AUTH_MANAGED") == "true"
+
+if url = System.get_env("CORE_SESSION_CHECK_URL") do
+  uri = URI.parse(url)
+
+  unless uri.scheme == "https" and is_binary(uri.host) and uri.userinfo == nil and
+           uri.path == "/internal/v1/sessions/check" and uri.query == nil and uri.fragment == nil do
+    raise "CORE_SESSION_CHECK_URL debe apuntar a la API interna HTTPS de Auth"
+  end
+
+  credential =
+    (System.get_env("CORE_SESSION_CHECK_TOKEN_FILE") ||
+       raise("falta CORE_SESSION_CHECK_TOKEN_FILE"))
+    |> File.read!()
+    |> String.trim()
+
+  unless Regex.match?(~r/\Asvc_[A-Za-z0-9_-]{43}\z/, credential) do
+    raise "credencial no válida en CORE_SESSION_CHECK_TOKEN_FILE"
+  end
+
+  config :core, Core.Sessions.Authority, %{
+    url: url,
+    credential: credential,
+    ca_file: System.get_env("CORE_JWKS_CA_FILE")
+  }
+end
+
+if files_origin = System.get_env("CORE_FILES_ATTACHMENT_URL") do
+  origin = URI.parse(files_origin)
+
+  unless match?(
+           %URI{scheme: "https", host: host, userinfo: nil, query: nil, fragment: nil}
+           when is_binary(host),
+           origin
+         ) and origin.path in [nil, "", "/"] do
+    raise "CORE_FILES_ATTACHMENT_URL must be an HTTPS origin"
+  end
+
+  credential =
+    "CORE_FILES_ATTACHMENT_TOKEN_FILE" |> System.fetch_env!() |> File.read!() |> String.trim()
+
+  case credential do
+    "svc_" <> encoded ->
+      unless match?({:ok, <<_::256>>}, Base.url_decode64(encoded, padding: false)),
+        do: raise("Invalid Files attachment credential")
+
+    _invalid ->
+      raise "Invalid Files attachment credential"
+  end
+
+  config :core, Core.Messaging.AttachmentAuthority, %{
+    origin: origin,
+    credential: credential,
+    ca_file: System.fetch_env!("CORE_FILES_ATTACHMENT_CA_FILE")
+  }
+end
+
+if address = System.get_env("CORE_FILES_CHECK_IP") do
+  {:ok, ip} = :inet.parse_ipv4_address(String.to_charlist(address))
+
+  {:ok, gateway_ip} =
+    "CORE_FILES_CHECK_GATEWAY_IP"
+    |> System.fetch_env!()
+    |> String.to_charlist()
+    |> :inet.parse_ipv4_address()
+
+  {:ok, <<_::256>> = token_digest} =
+    "CORE_FILES_TOKEN_HASH_FILE"
+    |> System.fetch_env!()
+    |> File.read!()
+    |> String.trim()
+    |> Base.decode16(case: :mixed)
+
+  config :core, CoreWeb.ChannelAccessRouter, %{
+    ip: ip,
+    gateway_ip: gateway_ip,
+    port: String.to_integer(System.get_env("CORE_FILES_CHECK_PORT", "3444")),
+    certfile: System.fetch_env!("CORE_FILES_CHECK_CERT_PATH"),
+    keyfile: System.fetch_env!("CORE_FILES_CHECK_KEY_PATH"),
+    token_digest: token_digest
+  }
+end
+
+livekit_api_key = System.get_env("LIVEKIT_API_KEY")
+livekit_api_secret = System.get_env("LIVEKIT_API_SECRET")
+livekit_url = System.get_env("LIVEKIT_URL")
+
+if (config_env() != :test and livekit_api_key) && livekit_api_secret && livekit_url do
+  config :core, Core.Voice,
+    api_key: livekit_api_key,
+    api_secret: livekit_api_secret,
+    url: livekit_url
+end
+
 # Verificación del access JWT de Auth (contracts/token-profile.md). El issuer
 # debe ser igual a AUTH_JWT_ISSUER de Auth; las pruebas usan config/test.exs.
 if config_env() in [:dev, :prod] do
   {default_issuer, default_jwks_url} =
     if config_env() == :dev,
-      do: {"https://auth.example.invalid", "http://localhost:3001/.well-known/jwks.json"},
+      do: {"https://auth.example.invalid", "https://localhost:8443/.well-known/jwks.json"},
       else: {nil, nil}
 
   jwt_issuer =
@@ -105,7 +207,7 @@ if config_env() in [:dev, :prod] do
 
   config :core, Core.AccessToken,
     issuer: jwt_issuer,
-    jwks_fetcher: {Sonimbus.AccessTokens.HTTPFetcher, :fetch, [jwks_url]}
+    jwks_fetcher: {Core.AccessToken.HTTPFetcher, :fetch, [jwks_url]}
 end
 
 if config_env() == :prod do

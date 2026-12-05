@@ -11,7 +11,7 @@ defmodule SonimbusReports.MessageConsumer do
   @exchange "sonimbus.events"
   @queue "reports.messages.v1"
   @dead_letters "reports.dead_letters"
-  @routing_keys ~w(message.created task.reporting_baseline task.updated)
+  @routing_keys ~w(message.created task.reporting_baseline task.reporting_updated)
 
   def start_link(connection) do
     Broadway.start_link(__MODULE__,
@@ -36,8 +36,9 @@ defmodule SonimbusReports.MessageConsumer do
     end
   end
 
-  defp ingest(%{"type" => type} = event) when type in ["task.updated", "task.reporting_baseline"],
-    do: Tasks.ingest(event)
+  defp ingest(%{"type" => type} = event)
+       when type in ["task.reporting_updated", "task.reporting_baseline"],
+       do: Tasks.ingest(event)
 
   defp ingest(event), do: Messages.ingest(event)
 
@@ -45,13 +46,22 @@ defmodule SonimbusReports.MessageConsumer do
     [
       connection: connection,
       queue: @queue,
-      declare: [durable: true, arguments: [{"x-dead-letter-exchange", :longstr, @dead_letters}]],
-      bindings: Enum.map(@routing_keys, &{@exchange, routing_key: &1}),
-      after_connect: &declare_exchanges/1,
       qos: [prefetch_count: 16],
       on_success: :ack,
       on_failure: :reject_and_requeue
-    ]
+    ] ++ topology_options()
+  end
+
+  defp topology_options do
+    if Application.get_env(:sonimbus_reports, :amqp_managed_topology, false) do
+      []
+    else
+      [
+        declare: [durable: true, arguments: [{"x-dead-letter-exchange", :longstr, @dead_letters}]],
+        bindings: Enum.map(@routing_keys, &{@exchange, routing_key: &1}),
+        after_connect: &declare_exchanges/1
+      ]
+    end
   end
 
   defp declare_exchanges(channel) do

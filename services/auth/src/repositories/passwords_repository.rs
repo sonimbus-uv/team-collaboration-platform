@@ -4,6 +4,39 @@ use uuid::Uuid;
 
 pub type Tx<'a> = Transaction<'a, Postgres>;
 
+#[derive(Clone)]
+pub struct PasswordsRepository {
+    pool: PgPool,
+}
+
+impl PasswordsRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn begin_transaction(&self) -> Result<Tx<'static>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
+    pub async fn find_password(
+        &self,
+        account_id: Uuid,
+    ) -> Result<Option<PasswordSnapshot>, sqlx::Error> {
+        password(&self.pool, account_id).await
+    }
+
+    pub async fn find_recovery_attempt(
+        &self,
+        attempt_id: Uuid,
+    ) -> Result<Option<RecoveryRow>, sqlx::Error> {
+        recovery(&self.pool, attempt_id).await
+    }
+
+    pub async fn cleanup_expired_attempts(&self) -> Result<u64, sqlx::Error> {
+        cleanup(&self.pool).await
+    }
+}
+
 #[derive(sqlx::FromRow)]
 pub struct RecoveryRow {
     pub id: Uuid,

@@ -126,8 +126,21 @@ fn contact_error_response(error: ContactEmailError) -> Response {
             (StatusCode::CONFLICT, "contact-email-change-not-supported")
         }
         ContactEmailError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable"),
-        ContactEmailError::Database | ContactEmailError::CommitUncertain => {
-            (StatusCode::INTERNAL_SERVER_ERROR, "internal-error")
+        ContactEmailError::Database(error) => return super::response::database_error(error),
+        ContactEmailError::CommitUncertain(error) => {
+            return super::response::uncertain_commit(&error)
+        }
+        ContactEmailError::ContactConflict(error) => {
+            crate::db::log_database_error("Assign contact email", &error);
+            (StatusCode::CONFLICT, "contact-email-in-use")
+        }
+        ContactEmailError::RateLimiter(error) => {
+            tracing::warn!(?error, "Contact email rate limit unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
+        }
+        ContactEmailError::DeliveryCapacity(error) => {
+            tracing::debug!(%error, "Contact email delivery capacity unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "auth-unavailable")
         }
         ContactEmailError::Limited(retry_after_secs) => return rate_limited(retry_after_secs),
     };

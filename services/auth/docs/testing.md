@@ -1,15 +1,16 @@
 # Pruebas de Auth
 
-Esta guía contiene procedimientos reproducibles. Los resultados de ejecuciones
-anteriores pertenecen al [archivo histórico](history.md), no constituyen un
-resultado actual de CI y no deben usarse como una cantidad fija de pruebas.
+Esta guía explica cómo ejecutar las pruebas de Auth con dependencias aisladas.
+GitHub Actions registra el resultado de cada ejecución de CI.
 
 ## Dependencias y aislamiento
 
 La suite completa requiere Rust con rustfmt y Clippy, PostgreSQL de pruebas con
-permiso `CREATEDB`, Redis y Mailpit. Las pruebas TLS requieren OpenSSL; las
-comprobaciones Unix de permisos se ejecutan en Linux. La VM aprovisionada aporta
-el entorno de desarrollo descrito en [desarrollo](development.md).
+permiso `CREATEDB`, Redis y Mailpit. La preparación local de JWT y las pruebas
+TLS del gateway requieren OpenSSL. Las comprobaciones Unix de permisos se
+ejecutan en Linux. El job `Auth image and TLS integration` construye la imagen
+y ejecuta `scripts/auth/tests/test-auth-compose.sh` en un runner aislado con
+Docker. Esta prueba usa certificados efímeros y elimina su stack al finalizar.
 
 `sqlx::test` crea una base migrada por prueba. Los casos Redis usan claves únicas;
 Mailpit usa destinatarios ficticios y únicos. El entorno de pruebas no debe
@@ -75,7 +76,7 @@ cargo test --locked --bin auth-service tests::security_notifications:: -- --incl
 ```
 
 Las pruebas cubren transacciones, carreras de refresh y recuperación, fallos
-persistentes, expiración, restricciones SQL, consultas read-only, TLS real,
+persistentes, expiración, restricciones SQL, consultas read-only, HTTPS interno con confianza explícita,
 rotación de credenciales, límites distribuidos y ausencia de diagnósticos sensibles.
 Los errores de restricciones se comprueban por su código PostgreSQL para evitar
 que un fallo de conexión haga pasar una prueba de integridad.
@@ -138,18 +139,16 @@ python3 scripts/auth/tests/test-auth-registration-code.py \
 
 El script comprueba el escenario de intentos independientes y el ciclo de sesión
 sin imprimir credenciales. HTTP loopback corresponde solo al entorno aislado.
-Las colecciones Postman se ejecutan según [desarrollo](development.md#arranque);
-validar la sintaxis de sus scripts no equivale a ejecutar las colecciones.
+Ejecuta las tres colecciones con [Newman en Vagrant](development.md#ejecutar-las-colecciones-con-newman).
 
 ## Evidencia de validación
 
-La [validación de integración del 2026-11-14](validation-2026-11-14.md) registra
-el entorno, los comandos, Postman y los límites de esa ejecución concreta.
+La [aceptación del MVP en Vagrant del 2026-12-03](acceptance-mvp-2026-12-03.md)
+registra las imágenes candidatas, Newman, los tiempos de revocación en Core y
+el ensayo de restauración de Auth.
 
 Cada PR registra alcance, comandos ejecutados, dependencias, resultados y pruebas
-omitidas con su motivo. Un resultado local no acredita CI remoto, despliegue,
-consumidores ni compatibilidad multinodo. Los informes antiguos se conservan
-separados de estas instrucciones y no se actualizan como si fueran una guía viva.
+omitidas con su motivo.
 
 Las pruebas de vinculación en `tests::google` cubren sesión autoritativa, evidencia
 vencida, reautenticación por contraseña, rechazo tras logout o cambio de credenciales,

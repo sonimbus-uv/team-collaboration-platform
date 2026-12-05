@@ -31,25 +31,6 @@ defmodule Core.Scylla do
     end
   end
 
-  def logged_batch(statements) do
-    with {:ok, batch} <- prepare_batch(statements),
-         {:ok, result} <- Xandra.Cluster.execute(__MODULE__, batch, []) do
-      {:ok, result}
-    else
-      {:error, error} -> unavailable(error)
-    end
-  end
-
-  defp prepare_batch(statements) do
-    Enum.reduce_while(statements, {:ok, Xandra.Batch.new(:logged)}, fn {statement, params},
-                                                                       {:ok, batch} ->
-      case Xandra.Cluster.prepare(__MODULE__, statement) do
-        {:ok, prepared} -> {:cont, {:ok, Xandra.Batch.add(batch, prepared, params)}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-  end
-
   defp unavailable(error) do
     Logger.error("fallo de ScyllaDB: #{error_kind(error)}")
     {:error, :unavailable}

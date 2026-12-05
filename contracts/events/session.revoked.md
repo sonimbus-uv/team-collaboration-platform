@@ -1,7 +1,7 @@
 # session.revoked v1
 
-Refs #35. Productor Auth; consumidores Core y Files. Intención transaccional
-implementada en fase 3; publicación y consumo todavía pendientes.
+Refs #35. Auth guarda y publica el evento. Core y Files lo consumen mediante
+colas independientes.
 [JSON Schema](session.revoked.v1.schema.json), [ADR](../../docs/decisions/ADR-007-auth-sessions.md).
 Envelope versionado según el catálogo, exchange topic `sonimbus.events`, routing
 key `session.revoked`. `event_id` UUID estable para todos los reintentos;
@@ -69,9 +69,14 @@ aceleración; revalidación por deadlines de hasta 10 s conserva el límite de
 autorización. Recuperación exige descartar positivos previos y recomprobar.
 El mecanismo recuperable, orden ack/difusión y pruebas multinodo quedan por implementar.
 
-Files: integración explícitamente pendiente. Antes de habilitarla, elegir difusión
-entre todas sus instancias (por ejemplo consumidor de servicio más PubSub si se
-adopta clustering, o colas durables por instancia con gestión de ciclo de vida),
-definir qué ocurre con transferencias en curso, partes, URLs firmadas y reanudación.
-No asumir que cola compartida invalida caches de cada instancia ni prometer
-cancelación retroactiva. Ausencia de evento nunca demuestra sesión activa.
+Files consume `files.session-revoked.v1` y confirma el mensaje después de persistir
+el SID en PostgreSQL. Las instancias comparten ese registro, que conserva el SID
+hasta después de la expiración de la sesión. Antes de marcar una subida como
+disponible, Files vuelve a consultar Auth y comprueba el registro local en la misma
+transacción que el cambio de estado. Si detecta la revocación, responde `401` e
+intenta eliminar el objeto y sus metadatos pendientes. La consulta a Auth cubre la
+demora o indisponibilidad de RabbitMQ cuando la revocación ya fue confirmada antes
+de esa consulta.
+
+Una descarga cuya sesión ya fue autorizada puede terminar. Las solicitudes
+posteriores de esa sesión se rechazan. El MVP sirve descargas completas por Files.

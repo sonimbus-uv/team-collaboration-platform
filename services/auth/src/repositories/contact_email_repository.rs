@@ -73,10 +73,18 @@ pub struct NewContactAttempt<'a> {
 
 #[derive(Clone)]
 pub struct ContactEmailRepository {
-    pub pool: PgPool,
+    pool: PgPool,
 }
 
 impl ContactEmailRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn begin_transaction(&self) -> Result<Tx<'static>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
     pub async fn preflight(
         &self,
         actor: SessionActor,

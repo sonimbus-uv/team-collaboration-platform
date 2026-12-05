@@ -31,6 +31,10 @@ config :sonimbus_reports, :time_zone, System.get_env("REPORTS_TIME_ZONE", "Ameri
 
 if config_env() != :test and System.get_env("REPORTS_AMQP_URL") not in [nil, ""] do
   config :sonimbus_reports, :amqp_url, System.fetch_env!("REPORTS_AMQP_URL")
+
+  config :sonimbus_reports,
+         :amqp_managed_topology,
+         System.get_env("REPORTS_AMQP_MANAGED_TOPOLOGY") == "true"
 end
 
 {:ok, http_ip} =

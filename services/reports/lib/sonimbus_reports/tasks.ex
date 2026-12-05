@@ -26,7 +26,12 @@ defmodule SonimbusReports.Tasks do
     end
   end
 
-  def ingest(%{"type" => "task.updated", "version" => 1, "event_id" => id, "payload" => payload}) do
+  def ingest(%{
+        "type" => "task.reporting_updated",
+        "version" => 1,
+        "event_id" => id,
+        "payload" => payload
+      }) do
     with %{
            "group_id" => group,
            "actor_id" => actor,

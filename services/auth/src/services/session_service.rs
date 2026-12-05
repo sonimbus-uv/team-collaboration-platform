@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 use crate::{
+    config::service_policy::MAX_DEVICE_NAME_CHARACTERS,
     dto::sessions::{LoginRequest, TokenResponse},
     repositories::{
         refresh_tokens_repository::RefreshTokensRepository as Refresh,
@@ -12,8 +13,9 @@ use crate::{
             PasswordSessionContext, PasswordSnapshot, SessionRow, SessionsRepository, Tx,
         },
     },
+    security::RANDOM_TOKEN_BYTES,
     services::password_processor::{PasswordProcessingError, PasswordProcessor},
-    validators::auth_validator::is_valid_email_format,
+    validators::auth_validator::{is_valid_email_format, MAX_PASSWORD_CHARACTERS},
 };
 
 #[derive(Debug)]
@@ -22,10 +24,11 @@ pub enum SessionError {
     InvalidAccess,
     InvalidCredentials,
     InvalidRefresh,
-    Busy,
-    Signing,
+    Busy(tokio::sync::TryAcquireError),
+    Signing(anyhow::Error),
+    PasswordProcessing(PasswordProcessingError),
     Database(sqlx::Error),
-    CommitUncertain,
+    CommitUncertain(sqlx::Error),
 }
 
 impl From<sqlx::Error> for SessionError {
@@ -41,7 +44,7 @@ pub trait AccessSigner: Send + Sync {
 impl AccessSigner for AccessTokenIssuer {
     fn sign(&self, context: &SessionContext) -> Result<(String, u64), SessionError> {
         self.issue_with_lifetime(context)
-            .map_err(|_| SessionError::Signing)
+            .map_err(SessionError::Signing)
     }
 }
 
@@ -72,17 +75,18 @@ impl SessionService {
         let password_snapshot = self.authenticate(&email, request.password).await?;
 
         let authenticated_at = sqlx::types::chrono::Utc::now();
-        let mut tx = self.repository.pool.begin().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
 
-        if SessionsRepository::lock_password_account(&mut tx, password_snapshot.account_id).await?
+        if SessionsRepository::lock_password_account(&mut transaction, password_snapshot.account_id)
+            .await?
             != Some(true)
-            || !SessionsRepository::password_unchanged(&mut tx, &password_snapshot).await?
+            || !SessionsRepository::password_unchanged(&mut transaction, &password_snapshot).await?
         {
             return Err(SessionError::InvalidCredentials);
         }
 
         let session = SessionsRepository::open_password(
-            &mut tx,
+            &mut transaction,
             PasswordSessionContext {
                 credentials: &password_snapshot,
                 client_type: request.client_type.as_str(),
@@ -92,11 +96,12 @@ impl SessionService {
         )
         .await?;
 
-        let response = self.issue_tokens(&mut tx, &session).await?;
+        let response = self.issue_tokens(&mut transaction, &session).await?;
 
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| SessionError::CommitUncertain)?;
+            .map_err(SessionError::CommitUncertain)?;
         Ok(response)
     }
 
@@ -106,11 +111,13 @@ impl SessionService {
         password: String,
     ) -> Result<(), SessionError> {
         use crate::repositories::session_authentication_repository::SessionAuthenticationRepository;
-        if password.chars().count() > 128 {
+        if password.chars().count() > MAX_PASSWORD_CHARACTERS {
             return Err(SessionError::Malformed);
         }
-        let snapshot =
-            SessionAuthenticationRepository::password(&self.repository.pool, actor).await?;
+        let snapshot = self
+            .repository
+            .find_reauthentication_password(actor)
+            .await?;
         let matches = self
             .passwords
             .verify(
@@ -118,67 +125,71 @@ impl SessionService {
                 snapshot.as_ref().map(|proof| proof.password_hash.clone()),
             )
             .await
-            .map_err(|error| match error {
-                PasswordProcessingError::Busy => SessionError::Busy,
-                _ => SessionError::Signing,
-            })?;
+            .map_err(classify_password_processing_error)?;
         if !matches {
             return Err(SessionError::InvalidCredentials);
         }
         let proof = snapshot.ok_or(SessionError::InvalidCredentials)?;
         let authenticated_at = sqlx::types::chrono::Utc::now();
-        let mut tx = self.repository.pool.begin().await?;
-        if SessionsRepository::lock_password_account(&mut tx, actor.account_id).await? != Some(true)
-            || SessionAuthenticationRepository::lock(&mut tx, actor)
+        let mut transaction = self.repository.begin_transaction().await?;
+        if SessionsRepository::lock_password_account(&mut transaction, actor.account_id).await?
+            != Some(true)
+            || SessionAuthenticationRepository::lock(&mut transaction, actor)
                 .await?
                 .is_none()
         {
             return Err(SessionError::InvalidAccess);
         }
-        if !SessionsRepository::password_unchanged(&mut tx, &proof).await? {
+        if !SessionsRepository::password_unchanged(&mut transaction, &proof).await? {
             return Err(SessionError::InvalidCredentials);
         }
         SessionAuthenticationRepository::record_password_proof(
-            &mut tx,
+            &mut transaction,
             actor,
             &proof,
             authenticated_at,
         )
         .await?;
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| SessionError::CommitUncertain)?;
+            .map_err(SessionError::CommitUncertain)?;
         Ok(())
     }
 
     pub async fn refresh(&self, refresh_secret: &str) -> Result<TokenResponse, SessionError> {
         let refresh_token_hash =
             refresh_hash(refresh_secret).ok_or(SessionError::InvalidRefresh)?;
-        let (account_id, session_id) =
-            Refresh::identity(&self.repository.pool, &refresh_token_hash)
-                .await?
-                .ok_or(SessionError::InvalidRefresh)?;
+        let (account_id, session_id) = self
+            .repository
+            .find_refresh_session(&refresh_token_hash)
+            .await?
+            .ok_or(SessionError::InvalidRefresh)?;
 
-        let mut tx = self.repository.pool.begin().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
 
-        if SessionsRepository::lock_active_account(&mut tx, account_id).await? != Some(true) {
+        if SessionsRepository::lock_active_account(&mut transaction, account_id).await?
+            != Some(true)
+        {
             return Err(SessionError::InvalidRefresh);
         }
 
-        let session = SessionsRepository::lock(&mut tx, session_id).await?;
+        let session = SessionsRepository::lock(&mut transaction, session_id).await?;
 
         if !session.usable {
             return Err(SessionError::InvalidRefresh);
         }
 
-        let refresh_token = Refresh::lock(&mut tx, &refresh_token_hash, session_id).await?;
+        let refresh_token =
+            Refresh::lock(&mut transaction, &refresh_token_hash, session_id).await?;
 
         if refresh_token.consumed {
-            SessionsRepository::revoke(&mut tx, session_id, "refresh_reuse").await?;
+            SessionsRepository::revoke(&mut transaction, session_id, "refresh_reuse").await?;
             // Deliberately commit the revocation before returning the HTTP-domain error.
-            tx.commit()
+            transaction
+                .commit()
                 .await
-                .map_err(|_| SessionError::CommitUncertain)?;
+                .map_err(SessionError::CommitUncertain)?;
 
             return Err(SessionError::InvalidRefresh);
         }
@@ -188,12 +199,13 @@ impl SessionService {
         }
 
         let response = self
-            .rotate_refresh(&mut tx, &session, refresh_token.id)
+            .rotate_refresh(&mut transaction, &session, refresh_token.id)
             .await?;
 
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| SessionError::CommitUncertain)?;
+            .map_err(SessionError::CommitUncertain)?;
         Ok(response)
     }
 
@@ -201,25 +213,28 @@ impl SessionService {
         let Some(refresh_token_hash) = refresh_hash(refresh_secret) else {
             return Ok(());
         };
-        let Some((account_id, session_id)) =
-            Refresh::identity(&self.repository.pool, &refresh_token_hash).await?
+        let Some((account_id, session_id)) = self
+            .repository
+            .find_refresh_session(&refresh_token_hash)
+            .await?
         else {
             return Ok(());
         };
 
-        let mut tx = self.repository.pool.begin().await?;
+        let mut transaction = self.repository.begin_transaction().await?;
 
-        if SessionsRepository::lock_active_account(&mut tx, account_id)
+        if SessionsRepository::lock_active_account(&mut transaction, account_id)
             .await?
             .is_some()
         {
-            SessionsRepository::lock(&mut tx, session_id).await?;
-            SessionsRepository::revoke(&mut tx, session_id, "logout").await?;
+            SessionsRepository::lock(&mut transaction, session_id).await?;
+            SessionsRepository::revoke(&mut transaction, session_id, "logout").await?;
         }
 
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| SessionError::CommitUncertain)?;
+            .map_err(SessionError::CommitUncertain)?;
         Ok(())
     }
 
@@ -239,12 +254,7 @@ impl SessionService {
                     .map(|credentials| credentials.password_hash.clone()),
             )
             .await
-            .map_err(|error| match error {
-                PasswordProcessingError::Busy => SessionError::Busy,
-                PasswordProcessingError::Hashing(_) | PasswordProcessingError::Worker(_) => {
-                    SessionError::Signing
-                }
-            })?;
+            .map_err(classify_password_processing_error)?;
 
         password_snapshot
             .filter(|_| password_matches)
@@ -253,23 +263,23 @@ impl SessionService {
 
     pub(crate) async fn issue_tokens(
         &self,
-        tx: &mut Tx<'_>,
+        transaction: &mut Tx<'_>,
         session: &SessionRow,
     ) -> Result<TokenResponse, SessionError> {
-        let (secret, token_hash) = new_refresh()?;
-        Refresh::insert(tx, session, &token_hash).await?;
+        let (secret, token_hash) = generate_refresh_token()?;
+        Refresh::insert(transaction, session, &token_hash).await?;
         self.response(session, secret)
     }
 
     async fn rotate_refresh(
         &self,
-        tx: &mut Tx<'_>,
+        transaction: &mut Tx<'_>,
         session: &SessionRow,
         token_id: uuid::Uuid,
     ) -> Result<TokenResponse, SessionError> {
-        let (refresh_secret, next_token_hash) = new_refresh()?;
-        let next_token_id = Refresh::insert(tx, session, &next_token_hash).await?;
-        Refresh::consume(tx, token_id, next_token_id).await?;
+        let (refresh_secret, next_token_hash) = generate_refresh_token()?;
+        let next_token_id = Refresh::insert(transaction, session, &next_token_hash).await?;
+        Refresh::consume(transaction, token_id, next_token_id).await?;
 
         self.response(session, refresh_secret)
     }
@@ -282,20 +292,16 @@ impl SessionService {
         let (access_token, access_expires_in) = self.signer.sign(&SessionContext {
             account_id: session.account_id,
             session_id: session.id,
-            login_at: session
-                .login_at
-                .try_into()
-                .map_err(|_| SessionError::Signing)?,
-            expires_at: session
-                .expires_at
-                .try_into()
-                .map_err(|_| SessionError::Signing)?,
+            login_at: u64::try_from(session.login_at)
+                .map_err(|error| SessionError::Signing(error.into()))?,
+            expires_at: u64::try_from(session.expires_at)
+                .map_err(|error| SessionError::Signing(error.into()))?,
         })?;
 
         Ok(TokenResponse {
             access_token,
             refresh_token,
-            token_type: "Bearer",
+            token_type: crate::dto::sessions::BEARER_TOKEN_TYPE,
             access_expires_in,
             session_expires_at: session.expires_text.clone(),
             sid: session.id,
@@ -304,13 +310,20 @@ impl SessionService {
     }
 }
 
+fn classify_password_processing_error(error: PasswordProcessingError) -> SessionError {
+    match error {
+        PasswordProcessingError::Busy(error) => SessionError::Busy(error),
+        error => SessionError::PasswordProcessing(error),
+    }
+}
+
 fn validate_login(request: &LoginRequest, email: &str) -> Result<(), SessionError> {
     if !is_valid_email_format(email)
-        || request.password.chars().count() > 128
+        || request.password.chars().count() > MAX_PASSWORD_CHARACTERS
         || request
             .device_name
             .as_ref()
-            .is_some_and(|device_name| device_name.chars().count() > 120)
+            .is_some_and(|device_name| device_name.chars().count() > MAX_DEVICE_NAME_CHARACTERS)
     {
         return Err(SessionError::Malformed);
     }
@@ -318,12 +331,12 @@ fn validate_login(request: &LoginRequest, email: &str) -> Result<(), SessionErro
     Ok(())
 }
 
-fn new_refresh() -> Result<(String, [u8; 32]), SessionError> {
-    let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+fn generate_refresh_token() -> Result<(String, [u8; 32]), SessionError> {
+    let mut bytes = zeroize::Zeroizing::new([0u8; RANDOM_TOKEN_BYTES]);
 
     OsRng
         .try_fill_bytes(bytes.as_mut())
-        .map_err(|_| SessionError::Signing)?;
+        .map_err(|error| SessionError::Signing(error.into()))?;
 
     Ok((
         URL_SAFE_NO_PAD.encode(*bytes),
@@ -334,7 +347,7 @@ fn new_refresh() -> Result<(String, [u8; 32]), SessionError> {
 pub(crate) fn refresh_hash(refresh_secret: &str) -> Option<[u8; 32]> {
     let bytes = zeroize::Zeroizing::new(URL_SAFE_NO_PAD.decode(refresh_secret).ok()?);
 
-    if bytes.len() != 32 || URL_SAFE_NO_PAD.encode(&bytes) != refresh_secret {
+    if bytes.len() != RANDOM_TOKEN_BYTES || URL_SAFE_NO_PAD.encode(&bytes) != refresh_secret {
         return None;
     }
 
@@ -347,8 +360,8 @@ mod tests {
 
     #[test]
     fn refresh_secrets_are_random_and_digest_is_of_decoded_bytes() {
-        let (first, hash) = new_refresh().unwrap();
-        let (second, _) = new_refresh().unwrap();
+        let (first, hash) = generate_refresh_token().unwrap();
+        let (second, _) = generate_refresh_token().unwrap();
         assert_ne!(first, second);
         assert_eq!(first.len(), 43);
         assert_eq!(refresh_hash(&first), Some(hash));

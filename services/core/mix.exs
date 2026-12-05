@@ -51,7 +51,9 @@ defmodule Core.MixProject do
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       # Driver de ScyllaDB para mensajes y reacciones (D-05).
-      {:xandra, "~> 0.19"}
+      {:xandra, "~> 0.19"},
+      {:broadway, "~> 1.1"},
+      {:broadway_rabbitmq, "~> 0.8"}
     ]
   end
 

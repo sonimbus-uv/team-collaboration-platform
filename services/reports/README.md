@@ -92,6 +92,10 @@ Aplica `database/scylla/005_reports_message_outbox.cql` antes de activar
 la publicación de Core con `CORE_REPORTS_AMQP_URL`. Para un Core que se
 ejecuta en el host de Docker, usa el puerto local `RABBITMQ_PORT`.
 
+El Compose compartido aprovisiona la topología con `rabbitmq-init`. Define
+`RABBITMQ_REPORTS_PASSWORD` para que el inicializador cree la credencial de
+consumo de Reports. `REPORTS_AMQP_URL` permite sobreescribir su conexión.
+
 ### Con Mix
 
 Desde `/vagrant/infrastructure`, con `.env` configurado, inicia `postgres`

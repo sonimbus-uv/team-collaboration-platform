@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/auth/recoverPasswordViewModel.dart';
+import '../../data/auth/authRepository.dart';
+import 'auth-code-field.dart';
+import '../theme/app-theme-extension.dart';
+import '../theme/theme-scope.dart';
+
 class RecoverPasswordScreen extends StatefulWidget {
-  const RecoverPasswordScreen({super.key});
+  const RecoverPasswordScreen({super.key, required this.repository});
+  final AuthRepository repository;
 
   @override
   State<RecoverPasswordScreen> createState() => _RecoverPasswordScreenState();
@@ -16,20 +23,13 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
   final _newPasswordController = TextEditingController();
   final _confirmPasswordField = TextEditingController();
 
-  int _currentStep = 1; // 1 = Correo, 2 = Nueva contraseña
-
+  late final _model = RecoverPasswordViewModel(widget.repository);
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
 
-  bool _showSentInfo = false;
-  bool _hasResetError = false;
-  bool _hasConfirmPasswordError = false;
-  String _resetErrorMessage = 'Código de recuperación inválido o caducado.';
-
-  final Color _primaryOrange = const Color(0xFFC44111);
-
   @override
   void dispose() {
+    _model.dispose();
     _emailController.dispose();
     _codeController.dispose();
     _newPasswordController.dispose();
@@ -37,66 +37,91 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
     super.dispose();
   }
 
-  void _handleSendCode() {
-    // TODO: Conectar con Auth Service para enviar el correo (RF-AUTH-04)
-    if (_emailController.text.isNotEmpty) {
-      setState(() {
-        _showSentInfo = true;
-      });
-    }
-  }
-
-  void _handleResetPassword() {
-    setState(() {
-      _hasResetError = false;
-      _hasConfirmPasswordError = false;
-    });
-
-    if (_newPasswordController.text != _confirmPasswordField.text) {
-      setState(() => _hasConfirmPasswordError = true);
-      return;
-    }
-
-    // TODO: Conectar con Auth Service para validar código y cambiar contraseña
-    if (_codeController.text.isEmpty || _newPasswordController.text.isEmpty) {
-      setState(() => _hasResetError = true);
-    }
+  Future<void> _reset() async {
+    final success = await _model.reset(
+      _codeController.text,
+      _newPasswordController.text,
+      _confirmPasswordField.text,
+    );
+    if (!mounted || !success) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Contraseña actualizada. Inicia sesión con tu nueva contraseña.',
+        ),
+      ),
+    );
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F9),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 420),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 32.0,
-                vertical: 40.0,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 15,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildStepIndicator(),
-                  const SizedBox(height: 32),
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final appColors = theme.extension<AppThemeColors>()!;
+    final isDark = theme.brightness == Brightness.dark;
 
-                  if (_currentStep == 1) _buildStep1() else _buildStep2(),
-                ],
+    return ListenableBuilder(
+      listenable: _model,
+      builder: (context, _) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24.0),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _buildThemeToggle(context, colorScheme, isDark),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32.0,
+                        vertical: 40.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: appColors.divider),
+                        boxShadow: isDark
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: colorScheme.onSurface.withValues(
+                                    alpha: 0.06,
+                                  ),
+                                  blurRadius: 15,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildStepIndicator(colorScheme, appColors),
+                          const SizedBox(height: 32),
+                          if (_model.busy) const LinearProgressIndicator(),
+                          if (_model.error != null)
+                            Text(
+                              _model.error!,
+                              style: TextStyle(color: colorScheme.error),
+                            ),
+                          if (_model.info != null) Text(_model.info!),
+                          if (!_model.awaitingCode)
+                            _buildStep1(colorScheme, appColors)
+                          else
+                            _buildStep2(colorScheme, appColors),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -105,159 +130,170 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
     );
   }
 
-  Widget _buildStepIndicator() {
-    return Row(
+  Widget _buildThemeToggle(
+    BuildContext context,
+    ColorScheme colorScheme,
+    bool isDark,
+  ) {
+    final themeController = ThemeScope.of(context);
+    return OutlinedButton.icon(
+      onPressed: themeController.toggleTheme,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colorScheme.onSurface,
+        backgroundColor: colorScheme.surface,
+        side: BorderSide(color: colorScheme.outline),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      icon: Icon(
+        isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+        size: 18,
+        color: colorScheme.primary,
+      ),
+      label: Text(
+        isDark ? 'Modo claro' : 'Modo oscuro',
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Widget _buildStepIndicator(
+    ColorScheme colorScheme,
+    AppThemeColors appColors,
+  ) {
+    return Wrap(
+      spacing: 16,
+      runSpacing: 8,
       children: [
-        _buildBadge(1, 'Correo', _currentStep >= 1),
-        Expanded(
-          child: Container(
-            height: 2,
-            margin: const EdgeInsets.symmetric(horizontal: 12),
-            color: _currentStep == 2 ? _primaryOrange : Colors.grey.shade300,
-          ),
+        _buildBadge(1, 'Correo', true, colorScheme, appColors),
+        _buildBadge(
+          2,
+          'Nueva contraseña',
+          _model.awaitingCode,
+          colorScheme,
+          appColors,
         ),
-        _buildBadge(2, 'Nueva contraseña', _currentStep == 2),
       ],
     );
   }
 
-  Widget _buildBadge(int number, String label, bool isActive) {
+  Widget _buildBadge(
+    int number,
+    String label,
+    bool isActive,
+    ColorScheme colorScheme,
+    AppThemeColors appColors,
+  ) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: 24,
           height: 24,
           decoration: BoxDecoration(
-            color: isActive ? _primaryOrange : Colors.grey.shade300,
+            color: isActive ? colorScheme.primary : appColors.divider,
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Text(
             number.toString(),
             style: TextStyle(
-              color: isActive ? Colors.white : Colors.black54,
+              color: isActive ? colorScheme.onPrimary : colorScheme.onSurface,
               fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: TextStyle(
-            color: isActive ? Colors.black87 : Colors.black54,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            fontSize: 13,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: isActive
+                  ? colorScheme.onSurface
+                  : colorScheme.onSurfaceVariant,
+              fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildStep1() {
+  Widget _buildStep1(ColorScheme colorScheme, AppThemeColors appColors) {
     return Form(
       key: _formKeyStep1,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Recuperar contraseña',
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w800,
-              color: Colors.black87,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Escribe el correo de tu cuenta y te enviaremos un código para restablecer tu contraseña.',
-            style: TextStyle(fontSize: 14, color: Colors.black54, height: 1.4),
+            style: TextStyle(
+              fontSize: 14,
+              color: colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
           ),
           const SizedBox(height: 24),
 
-          const Text(
+          Text(
             'Correo electrónico',
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 13,
-              color: Colors.black87,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           TextFormField(
+            enabled: !_model.busy,
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
-            cursorColor: _primaryOrange,
+            cursorColor: colorScheme.primary,
+            style: TextStyle(color: colorScheme.onSurface),
             decoration: _buildInputDecoration('nombre@correo.com'),
           ),
           const SizedBox(height: 24),
 
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _primaryOrange,
-              foregroundColor: Colors.white,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
               padding: const EdgeInsets.symmetric(vertical: 16),
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(6),
               ),
             ),
-            onPressed: _handleSendCode,
+            onPressed: _model.busy
+                ? null
+                : () => _model.requestCode(_emailController.text),
             child: const Text(
               'Enviar código',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
           ),
 
-          if (_showSentInfo)
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(top: 16.0),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                border: Border.all(color: Colors.blue.shade200),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    color: Colors.blue.shade700,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Si el correo está registrado, recibirás un código para restablecer tu contraseña.',
-                      style: TextStyle(
-                        color: Colors.blue.shade900,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
           const SizedBox(height: 32),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
               GestureDetector(
                 onTap: () => Navigator.pop(context),
-                child: const Text(
-                  'Volver a iniciar sesión',
-                  style: TextStyle(color: Colors.black54, fontSize: 14),
-                ),
-              ),
-              GestureDetector(
-                onTap: () => setState(() => _currentStep = 2),
                 child: Text(
-                  'Ya tengo un código',
+                  'Volver a iniciar sesión',
                   style: TextStyle(
-                    color: _primaryOrange,
-                    fontWeight: FontWeight.w800,
+                    color: colorScheme.onSurfaceVariant,
                     fontSize: 14,
                   ),
                 ),
@@ -269,78 +305,56 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
     );
   }
 
-  Widget _buildStep2() {
+  Widget _buildStep2(ColorScheme colorScheme, AppThemeColors appColors) {
     return Form(
       key: _formKeyStep2,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Crea una nueva contraseña',
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w800,
-              color: Colors.black87,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Escribe el código que llegó a tu correo y elige tu nueva contraseña.',
-            style: TextStyle(fontSize: 14, color: Colors.black54, height: 1.4),
+            style: TextStyle(
+              fontSize: 14,
+              color: colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
           ),
           const SizedBox(height: 24),
 
-          if (_hasResetError)
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 24.0),
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                border: Border.all(color: Colors.red.shade200),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.error_outline,
-                    color: Colors.red.shade700,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _resetErrorMessage,
-                      style: TextStyle(
-                        color: Colors.red.shade900,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Código de recuperación',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
-                  color: Colors.black87,
+                  color: colorScheme.onSurface,
                 ),
               ),
               GestureDetector(
-                onTap: () {
-                  // TODO: Reenviar código
-                },
+                onTap: _model.busy
+                    ? null
+                    : () async {
+                        if (await _model.resend() && mounted)
+                          _codeController.clear();
+                      },
                 child: Text(
                   'Reenviar código',
                   style: TextStyle(
-                    color: _primaryOrange,
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
                     decoration: TextDecoration.underline,
-                    decorationColor: _primaryOrange,
+                    decorationColor: colorScheme.primary,
                     fontSize: 12,
                   ),
                 ),
@@ -348,91 +362,90 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          TextFormField(
+          AuthCodeField(
+            enabled: !_model.busy,
             controller: _codeController,
-            keyboardType: TextInputType.text,
-            cursorColor: _primaryOrange,
-            decoration: _buildInputDecoration('000000'),
+            cursorColor: colorScheme.primary,
+            style: TextStyle(color: colorScheme.onSurface),
+            decoration: _buildInputDecoration('00000000', letterSpacing: 2),
           ),
           const SizedBox(height: 20),
 
-          const Text(
+          Text(
             'Nueva contraseña',
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 13,
-              color: Colors.black87,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           TextFormField(
+            enabled: !_model.busy,
             controller: _newPasswordController,
             obscureText: _obscureNewPassword,
-            cursorColor: _primaryOrange,
+            cursorColor: colorScheme.primary,
+            style: TextStyle(color: colorScheme.onSurface),
             decoration: _buildInputDecoration('••••••••').copyWith(
               suffixIcon: _buildVisibilityToggle(
                 _obscureNewPassword,
                 () =>
                     setState(() => _obscureNewPassword = !_obscureNewPassword),
+                colorScheme,
+                appColors,
               ),
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'De 8 a 128 caracteres, con al menos una mayúscula, una minúscula, un número y un símbolo.',
-            style: TextStyle(color: Colors.black54, fontSize: 12, height: 1.3),
+            style: TextStyle(
+              color: colorScheme.onSurfaceVariant,
+              fontSize: 12,
+              height: 1.3,
+            ),
           ),
           const SizedBox(height: 20),
 
-          const Text(
+          Text(
             'Confirmar nueva contraseña',
             style: TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 13,
-              color: Colors.black87,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           TextFormField(
+            enabled: !_model.busy,
             controller: _confirmPasswordField,
             obscureText: _obscureConfirmPassword,
-            cursorColor: _primaryOrange,
+            cursorColor: colorScheme.primary,
+            style: TextStyle(color: colorScheme.onSurface),
             decoration: _buildInputDecoration('••••••••').copyWith(
               suffixIcon: _buildVisibilityToggle(
                 _obscureConfirmPassword,
                 () => setState(
                   () => _obscureConfirmPassword = !_obscureConfirmPassword,
                 ),
+                colorScheme,
+                appColors,
               ),
             ),
           ),
-          if (_hasConfirmPasswordError)
-            Padding(
-              padding: const EdgeInsets.only(top: 6.0),
-              child: Row(
-                children: [
-                  Icon(Icons.error, color: Colors.red.shade700, size: 14),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Las contraseñas no coinciden.',
-                    style: TextStyle(color: Colors.red.shade900, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
           const SizedBox(height: 32),
 
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _primaryOrange,
-              foregroundColor: Colors.white,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
               padding: const EdgeInsets.symmetric(vertical: 16),
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(6),
               ),
             ),
-            onPressed: _handleResetPassword,
+            onPressed: _model.busy ? null : _reset,
             child: const Text(
               'Restablecer contraseña',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
@@ -444,12 +457,13 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
             alignment: Alignment.center,
             child: GestureDetector(
               onTap: () => Navigator.pop(context),
-              child: const Text(
+              child: Text(
                 'Volver a iniciar sesión',
                 style: TextStyle(
-                  color: Colors.black54,
+                  color: colorScheme.onSurfaceVariant,
                   fontSize: 14,
                   decoration: TextDecoration.underline,
+                  decorationColor: colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -459,29 +473,31 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
     );
   }
 
-  InputDecoration _buildInputDecoration(String hint) {
+  InputDecoration _buildInputDecoration(String hint, {double? letterSpacing}) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(color: Colors.black38, letterSpacing: 2),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(6),
-        borderSide: BorderSide(color: _primaryOrange, width: 2),
-      ),
+      hintStyle: letterSpacing != null
+          ? TextStyle(letterSpacing: letterSpacing)
+          : null,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     );
   }
 
-  Widget _buildVisibilityToggle(bool isObscured, VoidCallback onPressed) {
+  Widget _buildVisibilityToggle(
+    bool isObscured,
+    VoidCallback onPressed,
+    ColorScheme colorScheme,
+    AppThemeColors appColors,
+  ) {
     return Container(
       margin: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: Colors.black12)),
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: appColors.divider)),
       ),
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          foregroundColor: Colors.black87,
+          foregroundColor: colorScheme.onSurface,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
         ),
         child: Text(

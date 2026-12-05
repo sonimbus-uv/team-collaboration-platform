@@ -1,0 +1,86 @@
+package mx.uv.sonimbus.desktop.ui.shell;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import javafx.application.Platform;
+import javafx.scene.control.Button;
+import javafx.stage.Stage;
+import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.data.voice.FakeVoiceClient;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
+import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
+import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
+import mx.uv.sonimbus.desktop.ui.navigation.View;
+import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
+import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.testfx.api.FxRobot;
+import org.testfx.framework.junit5.ApplicationExtension;
+import org.testfx.framework.junit5.Start;
+import org.testfx.util.WaitForAsyncUtils;
+
+@ExtendWith(ApplicationExtension.class)
+class CallPersistenceTest {
+
+    private final VoiceService voice = new VoiceService(
+            channelId -> new VoiceCredentials("jwt", "ws://h", Instant.parse("2030-01-01T00:00:00Z")),
+            new FakeVoiceClient("Yo", List.of()));
+    private Stage stage;
+    private ViewManager views;
+
+    @Start
+    void start(Stage stage) throws Exception {
+        this.stage = stage;
+        CoreApi core = mock(CoreApi.class);
+        when(core.myProfile()).thenReturn(Optional.of(new Profile("me", "Yo", null, null)));
+        when(core.listGroups()).thenReturn(List.of());
+        ControllerFactory controllers = new ControllerFactory();
+        views = new ViewManager(stage, controllers, new ThemeManager());
+        controllers
+                .register(CoreApi.class, core)
+                .register(VoiceService.class, voice)
+                .register(BackgroundTasks.class, new BackgroundTasks(Runnable::run, Platform::runLater));
+        views.show(View.MAIN);
+        stage.show();
+    }
+
+    private Button leaveCallButton() {
+        return (Button) stage.getScene().lookup("#leaveCallButton");
+    }
+
+    @Test
+    void theCallSurvivesNavigationUntilItsLeaveButtonIsPressed(FxRobot robot) throws Exception {
+        voice.join("c1");
+        WaitForAsyncUtils.waitForFxEvents();
+
+        robot.interact(() -> views.showContent(View.REPORTS));
+
+        assertEquals(VoiceState.CONNECTED, voice.state());
+        assertTrue(leaveCallButton().isVisible());
+
+        robot.interact(() -> leaveCallButton().fire());
+
+        assertEquals(VoiceState.DISCONNECTED, voice.state());
+        assertFalse(leaveCallButton().isVisible());
+    }
+
+    @Test
+    void leavingTheShellEndsTheCall(FxRobot robot) throws Exception {
+        voice.join("c1");
+
+        robot.interact(() -> stage.getScene().setRoot(new javafx.scene.layout.Pane()));
+
+        assertEquals(VoiceState.DISCONNECTED, voice.state());
+    }
+}

@@ -1,10 +1,15 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
+    config::service_policy::{
+        CONTACT_CODE_MAX_REPLACEMENTS, CONTACT_EMAIL_CONCURRENCY,
+        CONTACT_REPLACEMENT_RETRY_SECONDS, EMAIL_DELIVERY_TIMEOUT, EMAIL_LOCALE,
+    },
     dto::contact_email::{ContactEmail, ContactVerificationAccepted},
+    infrastructure::redis_connection::RedisConnectionError,
     ports::email_verification::VerificationEmailSender,
     protection::{
         auth_rate_limiter::AuthRateLimiter,
@@ -21,11 +26,6 @@ use crate::{
     validators::auth_validator::is_valid_email_format,
 };
 
-const MAX_CONCURRENT_EMAILS: usize = 16;
-const EMAIL_DELIVERY_TIMEOUT: Duration = Duration::from_secs(12);
-const MAX_CODE_REPLACEMENTS: i32 = 3;
-const REPLACEMENT_LIMIT_RETRY_SECONDS: u64 = 600;
-
 pub enum ContactEmailError {
     Malformed,
     InvalidAccess,
@@ -34,8 +34,11 @@ pub enum ContactEmailError {
     ChangeNotSupported,
     Limited(u64),
     Unavailable,
-    CommitUncertain,
-    Database,
+    CommitUncertain(sqlx::Error),
+    RateLimiter(RedisConnectionError),
+    DeliveryCapacity(tokio::sync::TryAcquireError),
+    ContactConflict(sqlx::Error),
+    Database(sqlx::Error),
 }
 
 impl From<sqlx::Error> for ContactEmailError {
@@ -45,13 +48,9 @@ impl From<sqlx::Error> for ContactEmailError {
                 if database.code().as_deref() == Some("23505")
                     && database.constraint() == Some("accounts_email_unique") =>
             {
-                Self::InUse
+                Self::ContactConflict(error)
             }
-            sqlx::Error::PoolTimedOut
-            | sqlx::Error::PoolClosed
-            | sqlx::Error::Io(_)
-            | sqlx::Error::Tls(_) => Self::Unavailable,
-            _ => Self::Database,
+            _ => Self::Database(error),
         }
     }
 }
@@ -66,7 +65,7 @@ pub struct ContactEmailService {
     repository: ContactEmailRepository,
     sender: Arc<dyn VerificationEmailSender>,
     limiter: Arc<AuthRateLimiter>,
-    key: ContactEmailCodeKey,
+    contact_code_key: ContactEmailCodeKey,
     mail_slots: Arc<Semaphore>,
 }
 
@@ -81,8 +80,8 @@ impl ContactEmailService {
             repository,
             sender,
             limiter,
-            key: ContactEmailCodeKey::new(secret)?,
-            mail_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_EMAILS)),
+            contact_code_key: ContactEmailCodeKey::new(secret)?,
+            mail_slots: Arc::new(Semaphore::new(CONTACT_EMAIL_CONCURRENCY)),
         })
     }
 
@@ -115,12 +114,14 @@ impl ContactEmailService {
         if !is_valid_email_format(&email) {
             return Err(ContactEmailError::Malformed);
         }
+
         // Admission reads avoid charging no-op requests; writes revalidate under lock.
         let preflight = self
             .repository
             .preflight(actor, &email)
             .await?
             .ok_or(ContactEmailError::InvalidAccess)?;
+
         if let Some(contact) = preflight.email {
             return existing_contact_result(&contact, &email);
         }
@@ -136,35 +137,41 @@ impl ContactEmailService {
             ));
         }
 
-        let _slot = self
+        let _email_delivery_permit = self
             .mail_slots
             .try_acquire()
-            .map_err(|_| ContactEmailError::Unavailable)?;
+            .map_err(ContactEmailError::DeliveryCapacity)?;
         self.check_send_budget(actor, &email).await?;
+
         let attempt_id = Uuid::new_v4();
         let code = VerificationCodeKey::generate();
-        let mut tx = self.repository.pool.begin().await?;
-        let owner = ContactEmailRepository::lock_owner(&mut tx, actor)
+        let mut transaction = self.repository.begin_transaction().await?;
+        let owner = ContactEmailRepository::lock_owner(&mut transaction, actor)
             .await?
             .ok_or(ContactEmailError::InvalidAccess)?;
+
         if let Some(contact) = owner.email {
             return existing_contact_result(&contact, &email);
         }
-        if ContactEmailRepository::in_use(&mut tx, actor.account_id, &email).await? {
+        if ContactEmailRepository::in_use(&mut transaction, actor.account_id, &email).await? {
             return Err(ContactEmailError::InUse);
         }
 
-        let version = ContactEmailRepository::propose(&mut tx, actor.account_id, &email).await?;
-        if let Some(attempt) = ContactEmailRepository::lock_attempt(&mut tx, actor, None).await? {
+        let version =
+            ContactEmailRepository::propose(&mut transaction, actor.account_id, &email).await?;
+        if let Some(attempt) =
+            ContactEmailRepository::lock_attempt(&mut transaction, actor, None).await?
+        {
             if attempt.usable {
                 let accepted = attempt.accepted();
-                tx.commit()
+                transaction
+                    .commit()
                     .await
-                    .map_err(|_| ContactEmailError::CommitUncertain)?;
+                    .map_err(ContactEmailError::CommitUncertain)?;
                 return Ok(ContactRequestResult::Accepted(accepted));
             }
         }
-        ContactEmailRepository::invalidate(&mut tx, actor.account_id).await?;
+        ContactEmailRepository::invalidate(&mut transaction, actor.account_id).await?;
         let context = ContactCodeContext {
             account_id: actor.account_id,
             email: &email,
@@ -173,18 +180,21 @@ impl ContactEmailService {
             code_version: 0,
         };
 
-        let code_mac = self.key.digest(&context, &code);
+        let code_mac = self.contact_code_key.digest(&context, &code);
         let accepted = ContactEmailRepository::create(
-            &mut tx,
+            &mut transaction,
             NewContactAttempt {
                 context,
                 code_mac: &code_mac,
             },
         )
         .await?;
-        tx.commit()
+
+        transaction
+            .commit()
             .await
-            .map_err(|_| ContactEmailError::CommitUncertain)?;
+            .map_err(ContactEmailError::CommitUncertain)?;
+
         self.send_verification_code(&email, &code).await;
         Ok(ContactRequestResult::Accepted(accepted))
     }
@@ -201,25 +211,27 @@ impl ContactEmailService {
             .ok_or(ContactEmailError::InvalidCode)?;
         validate_resend_eligibility(candidate.resend_wait, candidate.code_version)?;
         let email = candidate.email;
-        let _slot = self
+        let _email_delivery_permit = self
             .mail_slots
             .try_acquire()
-            .map_err(|_| ContactEmailError::Unavailable)?;
+            .map_err(ContactEmailError::DeliveryCapacity)?;
         self.check_send_budget(actor, &email).await?;
+
         let mut code = VerificationCodeKey::generate();
-        let mut tx = self.repository.pool.begin().await?;
-        ContactEmailRepository::lock_owner(&mut tx, actor)
+        let mut transaction = self.repository.begin_transaction().await?;
+        ContactEmailRepository::lock_owner(&mut transaction, actor)
             .await?
             .ok_or(ContactEmailError::InvalidAccess)?;
-        let attempt = ContactEmailRepository::lock_attempt(&mut tx, actor, Some(attempt_id))
-            .await?
-            .ok_or(ContactEmailError::InvalidCode)?;
+        let attempt =
+            ContactEmailRepository::lock_attempt(&mut transaction, actor, Some(attempt_id))
+                .await?
+                .ok_or(ContactEmailError::InvalidCode)?;
         if !attempt.usable {
             return Err(ContactEmailError::InvalidCode);
         }
         validate_resend_eligibility(attempt.resend_wait, attempt.code_version)?;
         while self
-            .key
+            .contact_code_key
             .verify(&attempt.context(), &code, &attempt.code_mac)
         {
             code = VerificationCodeKey::generate();
@@ -228,14 +240,17 @@ impl ContactEmailService {
         let mut context = attempt.context();
         context.code_version += 1;
         ContactEmailRepository::replace_code(
-            &mut tx,
+            &mut transaction,
             attempt_id,
-            &self.key.digest(&context, &code),
+            &self.contact_code_key.digest(&context, &code),
         )
         .await?;
-        tx.commit()
+
+        transaction
+            .commit()
             .await
-            .map_err(|_| ContactEmailError::CommitUncertain)?;
+            .map_err(ContactEmailError::CommitUncertain)?;
+
         self.send_verification_code(&email, &code).await;
         Ok(attempt.accepted())
     }
@@ -257,16 +272,17 @@ impl ContactEmailService {
             .candidate(actor, attempt_id)
             .await?
             .ok_or(ContactEmailError::InvalidCode)?;
-        let mut tx = self.repository.pool.begin().await?;
-        ContactEmailRepository::lock_email(&mut tx, &email).await?;
-        let owner = ContactEmailRepository::lock_owner(&mut tx, actor)
+        let mut transaction = self.repository.begin_transaction().await?;
+        ContactEmailRepository::lock_email(&mut transaction, &email).await?;
+        let owner = ContactEmailRepository::lock_owner(&mut transaction, actor)
             .await?
             .ok_or(ContactEmailError::InvalidAccess)?;
-        let attempt = ContactEmailRepository::lock_attempt(&mut tx, actor, Some(attempt_id))
-            .await?
-            .ok_or(ContactEmailError::InvalidCode)?;
+        let attempt =
+            ContactEmailRepository::lock_attempt(&mut transaction, actor, Some(attempt_id))
+                .await?
+                .ok_or(ContactEmailError::InvalidCode)?;
         let code_valid = self
-            .key
+            .contact_code_key
             .verify(&attempt.context(), &code, &attempt.code_mac);
         if attempt.consumed {
             return if owner
@@ -287,32 +303,39 @@ impl ContactEmailService {
             return Err(ContactEmailError::ChangeNotSupported);
         }
         if !code_valid {
-            ContactEmailRepository::fail(&mut tx, attempt_id).await?;
-            tx.commit()
+            ContactEmailRepository::fail(&mut transaction, attempt_id).await?;
+            transaction
+                .commit()
                 .await
-                .map_err(|_| ContactEmailError::CommitUncertain)?;
+                .map_err(ContactEmailError::CommitUncertain)?;
             return Err(ContactEmailError::InvalidCode);
         }
-        if !ContactEmailRepository::assign(&mut tx, actor, &attempt).await? {
+        if !ContactEmailRepository::assign(&mut transaction, actor, &attempt).await? {
             return Err(ContactEmailError::InvalidCode);
         }
-        tx.commit()
+        transaction
+            .commit()
             .await
-            .map_err(|_| ContactEmailError::CommitUncertain)?;
+            .map_err(ContactEmailError::CommitUncertain)?;
         Ok(())
     }
 
     async fn send_verification_code(&self, email: &str, code: &str) {
-        // Persistence precedes delivery; a transport failure still allows a later resend.
-        let _ = tokio::time::timeout(
+        match tokio::time::timeout(
             EMAIL_DELIVERY_TIMEOUT,
-            self.sender.send_contact_verification(email, code, "es-MX"),
+            self.sender
+                .send_contact_verification(email, code, EMAIL_LOCALE),
         )
-        .await;
+        .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "Contact verification email delivery failed"),
+            Err(error) => tracing::warn!(%error, "Contact verification email delivery timed out"),
+        }
     }
 
-    pub async fn cleanup(&self) -> Result<(), ContactEmailError> {
-        self.repository.cleanup().await.map_err(Into::into)
+    pub(crate) async fn cleanup_expired_attempts(&self) -> Result<(), sqlx::Error> {
+        self.repository.cleanup().await
     }
 }
 
@@ -327,7 +350,7 @@ fn check_budget(
         Ok(RateLimitDecision::Limited { retry_after_secs }) => {
             Err(ContactEmailError::Limited(retry_after_secs))
         }
-        Err(_) => Err(ContactEmailError::Unavailable),
+        Err(error) => Err(ContactEmailError::RateLimiter(error)),
     }
 }
 
@@ -349,8 +372,10 @@ fn validate_resend_eligibility(
     if wait_seconds > 0 {
         return Err(ContactEmailError::Limited(wait_seconds as u64));
     }
-    if code_version >= MAX_CODE_REPLACEMENTS {
-        return Err(ContactEmailError::Limited(REPLACEMENT_LIMIT_RETRY_SECONDS));
+    if code_version >= CONTACT_CODE_MAX_REPLACEMENTS {
+        return Err(ContactEmailError::Limited(
+            CONTACT_REPLACEMENT_RETRY_SECONDS,
+        ));
     }
     Ok(())
 }

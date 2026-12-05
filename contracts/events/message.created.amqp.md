@@ -30,6 +30,8 @@ Reports guarda el identificador del evento como clave de deduplicación y
 confirma las entregas tras el commit, incluido el resultado duplicado.
 Los eventos anteriores al inicio declarado se descartan sin contribuir
 al agregado. Antes de registrar el inicio, la entrega debe conservarse
-pendiente para reintento. Core conserva el evento en ScyllaDB hasta la
-confirmación de RabbitMQ. La cola durable `reports.messages.v1` enruta los
+pendiente para reintento. Core guarda la entrada de la outbox antes de la
+escritura condicional del mensaje. El publicador verifica que el mensaje
+exista y conserva la entrada hasta la confirmación de RabbitMQ. La cola
+durable `reports.messages.v1` enruta los
 eventos inválidos a `reports.messages.failed`.
