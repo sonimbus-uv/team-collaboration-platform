@@ -1,0 +1,11 @@
+# Use after compose.auth-events.yaml and compose.files.yaml.
+services:
+  rabbitmq-init:
+    environment:
+      RABBITMQ_FILES_PASSWORD: ${RABBITMQ_FILES_PASSWORD:?Configure the Files RabbitMQ password}
+  files:
+    environment:
+      FILES_AMQP_URL: ${FILES_AMQP_URL:?Configure the Files RabbitMQ URL}
+    depends_on:
+      rabbitmq-init:
+        condition: service_completed_successfully

@@ -43,3 +43,7 @@ create_service_user() {
 
 create_service_user auth_service "${RABBITMQ_AUTH_PASSWORD}" '^sonimbus[.]events$' '^$'
 create_service_user core_service "${RABBITMQ_CORE_PASSWORD}" '^sonimbus[.]events$' '^core[.]'
+
+if [ -n "${RABBITMQ_FILES_PASSWORD:-}" ]; then
+  create_service_user files_service "$RABBITMQ_FILES_PASSWORD" '^$' '^files[.]session-revoked[.]v1$'
+fi

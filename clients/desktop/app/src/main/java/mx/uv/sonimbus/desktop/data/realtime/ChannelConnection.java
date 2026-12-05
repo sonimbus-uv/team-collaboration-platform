@@ -96,6 +96,10 @@ public final class ChannelConnection implements AutoCloseable {
     }
 
     public CompletableFuture<Message> send(String clientMessageId, String content) {
+        return send(clientMessageId, content, null);
+    }
+
+    public CompletableFuture<Message> send(String clientMessageId, String content, String fileId) {
         CompletableFuture<Message> result = new CompletableFuture<>();
         synchronized (this) {
             if (!joined) {
@@ -104,8 +108,10 @@ public final class ChannelConnection implements AutoCloseable {
             }
             String ref = nextRef();
             pending.put(ref, result);
-            push(joinRef, ref, topic, "message.create",
-                    Map.of("client_message_id", clientMessageId, "content", content));
+            Map<String, String> payload = fileId == null
+                    ? Map.of("client_message_id", clientMessageId, "content", content)
+                    : Map.of("client_message_id", clientMessageId, "content", content, "file_id", fileId);
+            push(joinRef, ref, topic, "message.create", payload);
         }
         return result;
     }

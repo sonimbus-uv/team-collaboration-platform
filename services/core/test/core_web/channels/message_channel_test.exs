@@ -1,8 +1,9 @@
 defmodule CoreWeb.MessageChannelTest do
-  use CoreWeb.ChannelCase, async: true
+  use CoreWeb.ChannelCase, async: false
 
   import Core.Fixtures
   import Core.AccessTokenHelpers
+  import Core.AttachmentAuthorityHelpers
 
   alias CoreWeb.UserSocket
 
@@ -63,20 +64,32 @@ defmodule CoreWeb.MessageChannelTest do
   test "envía un mensaje con archivo y lo difunde con su file_id", ctx do
     {:ok, _, socket} = subscribe_and_join(ctx.socket, "channel:#{ctx.channel.id}", %{})
     file_id = Ecto.UUID.generate()
+    allow_attachment(file_id, ctx.channel.id, ctx.owner)
 
-    ref =
-      push(socket, "message.create", %{
-        "client_message_id" => Ecto.UUID.generate(),
-        "content" => "",
-        "file_id" => file_id
-      })
+    payload = %{
+      "client_message_id" => Ecto.UUID.generate(),
+      "content" => "",
+      "file_id" => file_id
+    }
 
+    ref = push(socket, "message.create", %{payload | "file_id" => Ecto.UUID.generate()})
+    assert_reply ref, :error, %{type: "invalid-attachment"}
+    refute_broadcast "message.created", _
+
+    ref = push(socket, "message.create", payload)
     assert_reply ref, :ok, %{message: %{id: id, content: "", file_id: ^file_id}}
 
     assert_broadcast "message.created", %{
       type: "message.created",
       payload: %{id: ^id, file_id: ^file_id}
     }
+
+    assert {:ok, %{data: [%{file_id: ^file_id, message_id: ^id}]}} =
+             Core.Messaging.SharedAttachments.list(ctx.group.id, ctx.owner, %{})
+
+    ref = push(socket, "message.create", payload)
+    assert_reply ref, :ok, %{message: %{id: ^id}}
+    refute_broadcast "message.created", _
   end
 
   test "un mensaje sin texto ni archivo es un error de validación", ctx do

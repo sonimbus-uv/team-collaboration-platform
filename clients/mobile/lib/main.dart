@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'data/auth/authApiClient.dart';
 import 'data/auth/authRepository.dart';
+import 'data/files/channel_files_api.dart';
 import 'ui/auth/login.dart';
 import 'ui/auth/recover-password.dart';
 import 'ui/auth/register.dart';
@@ -11,7 +12,6 @@ import 'ui/groups/group-settings.dart';
 import 'ui/notifications/notifications.dart';
 import 'ui/profile/profile.dart';
 import 'ui/shell/main-menu.dart';
-import 'ui/text/text-channel.dart';
 import 'ui/theme/app-theme.dart';
 import 'ui/theme/theme-controller.dart';
 import 'ui/theme/theme-scope.dart';
@@ -30,20 +30,26 @@ class SonimbusApp extends StatefulWidget {
 }
 
 class _SonimbusAppState extends State<SonimbusApp> {
+  static const _authBase = String.fromEnvironment(
+    'AUTH_BASE_URL',
+    defaultValue: 'https://localhost:8443',
+  );
+  static const _coreBase = String.fromEnvironment(
+    'CORE_BASE_URL',
+    defaultValue: _authBase,
+  );
   final _client = http.Client();
   late final _auth =
       widget.authRepository ??
       AuthRepository(
-        AuthApiClient(
-          baseUrl: Uri.parse(
-            const String.fromEnvironment(
-              'AUTH_BASE_URL',
-              defaultValue: 'https://localhost:8443',
-            ),
-          ),
-          client: _client,
-        ),
+        AuthApiClient(baseUrl: Uri.parse(_authBase), client: _client),
       );
+  late final _files = ChannelFilesApi(
+    _auth,
+    _client,
+    Uri.parse(_authBase),
+    Uri.parse(_coreBase),
+  );
   final ThemeController _themeController = ThemeController();
   late final Future<AuthSession?> _restoredSession = _auth.restoreSession();
 
@@ -75,7 +81,8 @@ class _SonimbusAppState extends State<SonimbusApp> {
                     body: Center(child: CircularProgressIndicator()),
                   );
                 }
-                if (snapshot.data != null) return const MainShellScreen();
+                if (snapshot.data != null)
+                  return MainShellScreen(files: _files);
                 return LoginScreen(repository: _auth);
               },
             ),
@@ -85,8 +92,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/recover-password': (context) =>
                   RecoverPasswordScreen(repository: _auth),
               '/voice-channel': (context) => const VoiceChannelView(),
-              '/text-channel': (context) => const TextChannelView(),
-              '/main-menu': (context) => const MainShellScreen(),
+              '/main-menu': (context) => MainShellScreen(files: _files),
               '/notifications': (context) => const NotificationsScreen(),
               '/profile': (context) => ProfileScreen(repository: _auth),
               '/group-settings': (context) => const GroupSettingsScreen(),

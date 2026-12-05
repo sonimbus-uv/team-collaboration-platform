@@ -4,7 +4,7 @@ defmodule CoreWeb.MessageChannel do
 
   - Unirse exige ser miembro del grupo con un rol que alcance `min_role`
     (D-17) y un token sin vencer.
-  - `message.create` (`client_message_id`, `content`, `reply_to` opcional)
+  - `message.create` (`client_message_id`, `content`, `reply_to` y `file_id` opcionales)
     guarda el mensaje con idempotencia y responde con el mensaje. Solo el
     primer envío difunde `message.created` (versión 1, con el sobre de
     `contracts/events/README.md`) a los suscriptores;
@@ -137,6 +137,7 @@ defmodule CoreWeb.MessageChannel do
   defp error_payload(:message_deleted), do: %{type: "message-deleted"}
   defp error_payload(:group_archived), do: %{type: "group-archived"}
   defp error_payload(:client_message_id_conflict), do: %{type: "client-message-id-conflict"}
+  defp error_payload(:invalid_attachment), do: %{type: "invalid-attachment"}
   defp error_payload(:unavailable), do: %{type: "messages-unavailable"}
   defp error_payload(_reason), do: %{type: "error"}
 end

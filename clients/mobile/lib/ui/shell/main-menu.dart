@@ -6,8 +6,13 @@ import 'package:mobile/ui/projects/projects.dart';
 import 'package:mobile/ui/reports/reports.dart';
 import 'package:mobile/ui/theme/app-theme-extension.dart';
 
+import '../../data/files/channel_files_api.dart';
+import '../text/text-channel.dart';
+
 class MainShellScreen extends StatefulWidget {
-  const MainShellScreen({super.key});
+  const MainShellScreen({super.key, this.files});
+
+  final ChannelFilesApi? files;
 
   @override
   State<MainShellScreen> createState() => _MainShellScreenState();
@@ -15,9 +20,13 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   int _currentIndex = 0;
+  String? _groupId;
+  List<Map<String, dynamic>> _groups = [];
+  List<Map<String, dynamic>> _channels = [];
+  bool _loading = false;
+  bool _groupsFailed = false;
 
-  // Vistas controladas por el menú lateral (preservan su estado en IndexedStack)
-  late final List<Widget> _views = [
+  List<Widget> get _views => [
     Builder(
       builder: (context) => Center(
         child: Text(
@@ -29,10 +38,55 @@ class _MainShellScreenState extends State<MainShellScreen> {
         ),
       ),
     ),
-    const SharedFilesScreen(),
+    if (widget.files case final files?)
+      SharedFilesScreen(api: files, groupId: _groupId, channels: _channels)
+    else
+      const Center(child: Text('Selecciona un grupo para ver sus archivos.')),
     const ProjectsAndTasksScreen(),
     const ReportsScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGroups();
+  }
+
+  Future<void> _loadGroups() async {
+    final files = widget.files;
+    if (files == null) return;
+    setState(() {
+      _loading = true;
+      _groupsFailed = false;
+    });
+    try {
+      final groups = await files.groups();
+      if (!mounted) return;
+      setState(() => _groups = groups);
+      await _selectGroup(groups.isEmpty ? null : groups.first['id'] as String);
+    } catch (_) {
+      if (mounted) setState(() => _groupsFailed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _selectGroup(String? id) async {
+    setState(() {
+      _groupId = id;
+      _channels = [];
+    });
+    if (id == null) return;
+    try {
+      final channels = await widget.files!.channels(id);
+      if (mounted && _groupId == id) setState(() => _channels = channels);
+    } catch (_) {
+      if (!mounted || _groupId != id) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudieron cargar los canales.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,11 +192,60 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
             ),
             Divider(color: appColors.divider, height: 1),
+            if (_loading)
+              const LinearProgressIndicator()
+            else if (_groupsFailed)
+              TextButton(
+                onPressed: _loadGroups,
+                child: const Text('Reintentar carga de grupos'),
+              )
+            else if (_groups.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DropdownButton<String>(
+                  value: _groupId,
+                  isExpanded: true,
+                  onChanged: _selectGroup,
+                  items: _groups
+                      .map(
+                        (group) => DropdownMenuItem(
+                          value: group['id'] as String,
+                          child: Text(
+                            group['name'] as String,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 children: [
                   _buildSectionHeader('CANALES DE TEXTO', colorScheme),
+                  for (final channel in _channels.where(
+                    (channel) => channel['type'] == 'text',
+                  ))
+                    ListTile(
+                      dense: true,
+                      title: Text('# ${channel['name']}'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => TextChannelView(
+                              api: widget.files!,
+                              channelId: channel['id'] as String,
+                              channelName: channel['name'] as String,
+                              channelDescription:
+                                  channel['description'] as String? ?? '',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   const SizedBox(height: 32),
                   _buildSectionHeader('CANALES DE VOZ', colorScheme),
                   const SizedBox(height: 48),

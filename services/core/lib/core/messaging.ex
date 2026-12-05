@@ -17,7 +17,7 @@ defmodule Core.Messaging do
 
   alias Core.{Authorization, Community, Profiles, Realtime, Repo}
   alias Core.Community.{Channel, Group, Member, ModerationAction}
-  alias Core.Messaging.TimeUUID
+  alias Core.Messaging.{AttachmentAuthority, SharedAttachments, TimeUUID}
   alias Core.Scylla
 
   @max_content_length 4_000
@@ -35,7 +35,7 @@ defmodule Core.Messaging do
   @insert_cql """
   INSERT INTO messages_by_channel
     (channel_id, bucket, message_id, author_id, client_message_id, content, reply_to, file_id, deleted)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, false)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, false) IF NOT EXISTS
   """
 
   @update_cql """
@@ -109,7 +109,7 @@ defmodule Core.Messaging do
         {:ok, result} ->
           case Scylla.rows(result) do
             [%{"[applied]" => true}] ->
-              write(channel.id, bucket, message_id, author_id, input, :created)
+              write(channel, bucket, message_id, author_id, input)
 
             [%{"[applied]" => false} = existing] ->
               retry(channel, existing, author_id, input)
@@ -131,14 +131,16 @@ defmodule Core.Messaging do
       %{"bucket" => bucket, "message_id" => message_id} = existing
 
       case fetch(channel.id, bucket, message_id) do
-        {:ok, nil} -> write(channel.id, bucket, message_id, author_id, input, :duplicate)
+        {:ok, nil} -> write(channel, bucket, message_id, author_id, input)
         {:ok, message} -> {:ok, message, :duplicate}
         error -> error
       end
     end
   end
 
-  defp write(channel_id, bucket, message_id, author_id, input, outcome) do
+  defp write(channel, bucket, message_id, author_id, input) do
+    channel_id = channel.id
+
     params = [
       channel_id,
       bucket,
@@ -150,20 +152,68 @@ defmodule Core.Messaging do
       input.file_id
     ]
 
-    with {:ok, _} <- Scylla.execute(@insert_cql, params) do
-      row = %{
-        "channel_id" => channel_id,
-        "message_id" => message_id,
-        "author_id" => author_id,
-        "client_message_id" => input.client_message_id,
-        "content" => input.content,
-        "reply_to" => input.reply_to,
-        "file_id" => input.file_id,
-        "edited_at" => nil,
-        "deleted" => false
-      }
+    attachment = %{
+      file_id: input.file_id,
+      message_id: message_id,
+      group_id: channel.group_id,
+      channel_id: channel_id,
+      author_id: author_id
+    }
 
-      {:ok, to_message(row), outcome}
+    case persist_message(params, attachment) do
+      {:ok, false} ->
+        case fetch(channel_id, bucket, message_id) do
+          {:ok, %{} = message} -> {:ok, message, :duplicate}
+          {:ok, nil} -> {:error, :unavailable}
+          error -> error
+        end
+
+      {:ok, true} ->
+        row = %{
+          "channel_id" => channel_id,
+          "message_id" => message_id,
+          "author_id" => author_id,
+          "client_message_id" => input.client_message_id,
+          "content" => input.content,
+          "reply_to" => input.reply_to,
+          "file_id" => input.file_id,
+          "edited_at" => nil,
+          "deleted" => false
+        }
+
+        {:ok, to_message(row), :created}
+
+      error ->
+        error
+    end
+  end
+
+  defp persist_message(params, attachment) do
+    with {:ok, details} <-
+           AttachmentAuthority.confirm(
+             attachment.file_id,
+             attachment.channel_id,
+             attachment.author_id
+           ),
+         :ok <- register_attachment(attachment, details),
+         {:ok, result} <- Scylla.execute(@insert_cql, params) do
+      case Scylla.rows(result) do
+        [%{"[applied]" => applied}] when is_boolean(applied) -> {:ok, applied}
+        _unexpected -> {:error, :unavailable}
+      end
+    end
+  end
+
+  defp register_attachment(_params, nil), do: :ok
+
+  defp register_attachment(attachment, details) do
+    {:ok, shared_at} = TimeUUID.to_datetime(attachment.message_id)
+    SharedAttachments.register(Map.put(attachment, :shared_at, shared_at), details)
+  end
+
+  def attachment_visible?(channel_id, message_id, file_id) do
+    with {:ok, message} <- fetch(channel_id, bucket_of!(message_id), message_id) do
+      {:ok, match?(%{file_id: ^file_id, deleted: false}, message)}
     end
   end
 

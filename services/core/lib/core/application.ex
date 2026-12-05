@@ -26,7 +26,25 @@ defmodule Core.Application do
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Core.Supervisor]
-    Supervisor.start_link(children, opts)
+    Supervisor.start_link(children ++ channel_access_listener(), opts)
+  end
+
+  defp channel_access_listener do
+    case Application.get_env(:core, CoreWeb.ChannelAccessRouter) do
+      nil ->
+        []
+
+      config ->
+        [
+          {Bandit,
+           scheme: :https,
+           plug: CoreWeb.ChannelAccessRouter,
+           ip: config.ip,
+           port: config.port,
+           certfile: config.certfile,
+           keyfile: config.keyfile}
+        ]
+    end
   end
 
   # Tell Phoenix to update the endpoint configuration

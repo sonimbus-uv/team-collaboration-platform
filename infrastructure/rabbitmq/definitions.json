@@ -42,6 +42,24 @@
       "arguments": { "x-queue-type": "classic" }
     },
     {
+      "name": "files.session-revoked.v1",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic",
+        "x-dead-letter-exchange": "sonimbus.events.dlx",
+        "x-dead-letter-routing-key": "files.session-revoked.v1"
+      }
+    },
+    {
+      "name": "files.session-revoked.v1.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": { "x-queue-type": "classic" }
+    },
+    {
       "name": "core.user-updated.v1",
       "vhost": "/",
       "durable": true,
@@ -67,6 +85,22 @@
       "destination": "core.session-revoked.v1",
       "destination_type": "queue",
       "routing_key": "session.revoked",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events",
+      "vhost": "/",
+      "destination": "files.session-revoked.v1",
+      "destination_type": "queue",
+      "routing_key": "session.revoked",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events.dlx",
+      "vhost": "/",
+      "destination": "files.session-revoked.v1.dlq",
+      "destination_type": "queue",
+      "routing_key": "files.session-revoked.v1",
       "arguments": {}
     },
     {

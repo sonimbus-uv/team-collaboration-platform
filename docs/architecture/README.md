@@ -43,7 +43,7 @@ flowchart LR
     C --> PG & SC & RD
     F --> MN & PG
     R --> PG
-    F & R -->|gRPC checkAccess| C
+    F -->|HTTPS privado checkAccess| GW
     A & C & F & R <-->|AMQP| MQ
 ```
 
@@ -72,7 +72,7 @@ flowchart LR
 | Cliente y LiveKit | WebRTC | Audio; la credencial la emite VoiceService (D-15) |
 | Auth y Google | HTTPS (OAuth 2.0 y OpenID Connect) | Inicio de sesión con Google (CU-04) |
 | Auth y servidor de correo | SMTP (Mailpit en desarrollo) | Verificación de cuenta y recuperación de contraseña |
-| Servicios y CommunityService (Core) | gRPC | Verificación de pertenencia y permisos (`checkAccess`) |
+| Files y CommunityService (Core) | HTTPS privado por Nginx | Verificación de pertenencia y permisos (`checkAccess`, D-32) |
 | Servicios y Auth | HTTPS | Obtención de la clave pública para verificar tokens (D-02, D-07) |
 | Entre servicios | AMQP (RabbitMQ) | Eventos `message.created`, `task.updated`, `user.updated` y otros (D-04) |
 
