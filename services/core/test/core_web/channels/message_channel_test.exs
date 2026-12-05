@@ -3,20 +3,13 @@ defmodule CoreWeb.MessageChannelTest do
 
   import Core.Fixtures
   import Core.AccessTokenHelpers
+  import Core.AttachmentAuthorityHelpers
 
   alias CoreWeb.UserSocket
 
   require Phoenix.ConnTest
 
   @moduletag :scylla
-
-  defmodule AttachmentAuthority do
-    def check(file_id, channel_id, author_id) do
-      if Application.fetch_env!(:core, :test_attachment) == {file_id, channel_id, author_id},
-        do: {:ok, %{filename: "test.csv", media_type: "text/csv", size_bytes: 3}},
-        else: {:error, :invalid_attachment}
-    end
-  end
 
   setup_all do
     Core.ScyllaHelpers.await_scylla!()
@@ -71,17 +64,7 @@ defmodule CoreWeb.MessageChannelTest do
   test "envía un mensaje con archivo y lo difunde con su file_id", ctx do
     {:ok, _, socket} = subscribe_and_join(ctx.socket, "channel:#{ctx.channel.id}", %{})
     file_id = Ecto.UUID.generate()
-    previous_authority = Application.get_env(:core, :attachment_authority)
-    Application.put_env(:core, :attachment_authority, AttachmentAuthority)
-    Application.put_env(:core, :test_attachment, {file_id, ctx.channel.id, ctx.owner})
-
-    on_exit(fn ->
-      Application.delete_env(:core, :test_attachment)
-
-      if previous_authority,
-        do: Application.put_env(:core, :attachment_authority, previous_authority),
-        else: Application.delete_env(:core, :attachment_authority)
-    end)
+    allow_attachment(file_id, ctx.channel.id, ctx.owner)
 
     payload = %{
       "client_message_id" => Ecto.UUID.generate(),
