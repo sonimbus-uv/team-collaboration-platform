@@ -5,7 +5,8 @@ defmodule SonimbusFiles.UploadDownloadTest do
   import Plug.Test
   import Ecto.Query
 
-  alias SonimbusFiles.{Attachment, Repo, SessionRevocation, Storage}
+  alias Broadway.Message
+  alias SonimbusFiles.{Attachment, Failure, Repo, RevocationConsumer, SessionRevocation, Storage}
   alias SonimbusFiles.Auth.Revocations
   alias SonimbusFiles.Http.{AttachmentRouter, Router}
 
@@ -167,9 +168,91 @@ defmodule SonimbusFiles.UploadDownloadTest do
   test "a RabbitMQ revocation prevents finalization even if the Auth response was active",
        context do
     assert_upload_discards_staged_object(context, fn identity ->
-      record_revocation(identity.session_id)
+      now = DateTime.utc_now()
+
+      body =
+        Jason.encode!(%{
+          type: "session.revoked",
+          version: 1,
+          event_id: Ecto.UUID.generate(),
+          occurred_at: DateTime.to_iso8601(now),
+          payload: %{
+            sid: identity.session_id,
+            account_id: identity.user_id,
+            client_type: "desktop",
+            reason: "logout",
+            revoked_at: DateTime.to_iso8601(now),
+            session_expires_at: now |> DateTime.add(60, :second) |> DateTime.to_iso8601()
+          }
+        })
+
+      message = %Message{data: body, acknowledger: {Broadway.NoopAcknowledger, nil, nil}}
+      assert ^message = RevocationConsumer.handle_message(:default, message, nil)
+      assert ^message = RevocationConsumer.handle_message(:default, message, nil)
+      assert Repo.get!(SessionRevocation, identity.session_id).session_id == identity.session_id
       :ok
     end)
+  end
+
+  test "rejects malformed revocation messages without recording a session", %{
+    session_id: session_id
+  } do
+    assert ExUnit.CaptureLog.capture_log(fn ->
+             for {body, reason} <- [
+                   {"{", :invalid_event_json},
+                   {"{}", :invalid_event_envelope},
+                   {String.duplicate("x", 8_193), :invalid_event_size}
+                 ] do
+               message = %Message{
+                 data: body,
+                 acknowledger: {Broadway.NoopAcknowledger, nil, nil}
+               }
+
+               assert %Message{status: {:failed, ^reason}} =
+                        RevocationConsumer.handle_message(:default, message, nil)
+             end
+           end) =~ "Files operation failed"
+
+    refute Repo.get(SessionRevocation, session_id)
+  end
+
+  test "leaves an upload pending when MinIO rejects the write", %{channel_id: channel_id} do
+    config = Application.fetch_env!(:sonimbus_files, Storage)
+    missing_bucket = "files-test-#{Ecto.UUID.generate()}"
+    Application.put_env(:sonimbus_files, Storage, Keyword.put(config, :bucket, missing_bucket))
+
+    try do
+      assert upload(channel_id, "rejected.csv", "a,b\n1,2\n").status == 404
+    after
+      Application.put_env(:sonimbus_files, Storage, config)
+    end
+
+    attachment = Repo.get_by!(Attachment, channel_id: channel_id, original_name: "rejected.csv")
+    assert attachment.status == :pending
+    assert {:error, :not_found} = Storage.get(attachment.object_key)
+  end
+
+  test "refuses to serve missing or inconsistent objects", %{channel_id: channel_id} do
+    assert %{status: 201, resp_body: body} = upload(channel_id, "broken.csv", "a,b\n1,2\n")
+    assert %{"data" => %{"file_id" => file_id}} = Jason.decode!(body)
+    attachment = Repo.get!(Attachment, file_id)
+    path = "/api/v1/files/#{file_id}"
+
+    assert :ok = Storage.put(attachment.object_key, "wrong size", "text/csv")
+
+    assert ExUnit.CaptureLog.capture_log([metadata: [:attachment_id, :reason]], fn ->
+             assert %{status: 503} = conn(:get, path) |> authorize() |> dispatch()
+           end) =~ "reason=size_mismatch"
+
+    assert :ok = Storage.delete(attachment.object_key)
+
+    log =
+      ExUnit.CaptureLog.capture_log([metadata: [:attachment_id, :reason]], fn ->
+        assert %{status: 503} = conn(:get, path) |> authorize() |> dispatch()
+      end)
+
+    assert log =~ "reason=missing_object"
+    assert log =~ "attachment_id=#{file_id}"
   end
 
   test "a download already authorized for the session finishes after revocation", context do
@@ -204,6 +287,40 @@ defmodule SonimbusFiles.UploadDownloadTest do
 
   test "rejects a file that does not match its extension", %{channel_id: channel_id} do
     assert upload(channel_id, "fake.png", "this is not a PNG file").status == 415
+  end
+
+  test "correlates dependency failures and keeps the diagnostic out of the HTTP response" do
+    request_id = "files-dependency-failure-test"
+    file_id = Ecto.UUID.generate()
+    failure = Failure.error(:auth, :check_session, :unexpected_status, status: 500)
+    Process.put(:test_session_result, failure)
+
+    log =
+      ExUnit.CaptureLog.capture_log(
+        [metadata: [:request_id, :dependency, :operation, :reason, :status]],
+        fn ->
+          response =
+            conn(:get, "/api/v1/files/#{file_id}")
+            |> authorize()
+            |> put_req_header("x-request-id", request_id)
+            |> dispatch()
+
+          assert response.status == 503
+          assert get_resp_header(response, "x-request-id") == [request_id]
+
+          assert Jason.decode!(response.resp_body) == %{
+                   "status" => 503,
+                   "type" => "/problems/service-unavailable",
+                   "title" => "The operation is temporarily unavailable."
+                 }
+        end
+      )
+
+    assert log =~ "request_id=#{request_id}"
+    assert log =~ "dependency=auth"
+    assert log =~ "operation=check_session"
+    assert log =~ "reason=unexpected_status"
+    assert log =~ "status=500"
   end
 
   test "rejects a file above the configured limit", %{channel_id: channel_id} do
@@ -242,7 +359,7 @@ defmodule SonimbusFiles.UploadDownloadTest do
   defp upload(channel_id, filename, contents) do
     body =
       "--#{@boundary}\r\n" <>
-        "content-disposition: form-data; name=\"file\"; filename=\"#{filename}\"\r\n" <>
+        ~s(content-disposition: form-data; name="file"; filename="#{filename}"\r\n) <>
         "content-type: application/octet-stream\r\n\r\n" <>
         contents <> "\r\n--#{@boundary}--\r\n"
 
