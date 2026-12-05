@@ -1,7 +1,7 @@
 defmodule SonimbusFiles.FileFormatTest do
   use ExUnit.Case, async: true
 
-  alias SonimbusFiles.FileFormat
+  alias SonimbusFiles.Attachments.FileFormat
 
   test "distinguishes Office packages by their archive entries" do
     {:ok, {_name, contents}} =

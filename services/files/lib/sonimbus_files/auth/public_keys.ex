@@ -1,7 +1,8 @@
 defmodule SonimbusFiles.Auth.PublicKeys do
   @moduledoc false
 
-  alias SonimbusFiles.{DependencyHttp, Failure}
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Integrations.DependencyHttp
 
   def fetch(url, key_id) when is_binary(url) and url != "" do
     case URI.parse(url) do

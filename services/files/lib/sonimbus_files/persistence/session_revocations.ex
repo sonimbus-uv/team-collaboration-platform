@@ -1,11 +1,11 @@
-defmodule SonimbusFiles.Repositories.SessionRevocations do
+defmodule SonimbusFiles.Persistence.SessionRevocations do
   @moduledoc false
 
   import Ecto.Query
 
   alias Ecto.Adapters.SQL
-  alias SonimbusFiles.Repo
-  alias SonimbusFiles.SessionRevocation
+  alias SonimbusFiles.Persistence.Repo
+  alias SonimbusFiles.Persistence.SessionRevocation
 
   def revoked?(session_id) do
     Repo.with_failure_context(:check_session_revocation, fn ->

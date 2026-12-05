@@ -1,9 +1,10 @@
-defmodule SonimbusFiles.CoreChannelAccess do
+defmodule SonimbusFiles.Integrations.CoreChannelAccess do
   @moduledoc false
 
   @behaviour SonimbusFiles.ChannelPermissions
 
-  alias SonimbusFiles.{DependencyHttp, Failure, ServiceCredential}
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Integrations.{DependencyHttp, ServiceCredential}
 
   @impl true
   def check(%{user_id: user_id, channel_id: channel_id, action: action}) do

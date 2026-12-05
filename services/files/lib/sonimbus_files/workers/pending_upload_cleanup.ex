@@ -1,10 +1,11 @@
-defmodule SonimbusFiles.PendingUploadCleanup do
+defmodule SonimbusFiles.Workers.PendingUploadCleanup do
   @moduledoc false
 
   use GenServer
 
-  alias SonimbusFiles.{Failure, PendingUploads}
-  alias SonimbusFiles.Repositories.Attachments
+  alias SonimbusFiles.Attachments.PendingUploads
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Persistence.Attachments
 
   @interval_ms :timer.minutes(10)
   @pending_max_age_seconds 24 * 60 * 60

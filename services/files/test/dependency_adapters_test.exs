@@ -2,7 +2,8 @@ defmodule SonimbusFiles.DependencyAdaptersTest do
   use ExUnit.Case, async: false
 
   alias SonimbusFiles.Auth.{AccessToken, PublicKeys, SessionCheck}
-  alias SonimbusFiles.{CoreChannelAccess, Failure, ServiceCredential}
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Integrations.{CoreChannelAccess, ServiceCredential}
 
   @issuer "https://issuer.example.test"
   @key_id "files-test-key"

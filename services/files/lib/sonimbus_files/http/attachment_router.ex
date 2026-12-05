@@ -3,7 +3,7 @@ defmodule SonimbusFiles.Http.AttachmentRouter do
 
   use Plug.Router
 
-  alias SonimbusFiles.AttachmentLookup
+  alias SonimbusFiles.Attachments.AttachmentLookup
   alias SonimbusFiles.Http.Response
 
   plug(Plug.RequestId)

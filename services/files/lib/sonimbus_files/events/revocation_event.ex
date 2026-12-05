@@ -1,4 +1,4 @@
-defmodule SonimbusFiles.RevocationEvent do
+defmodule SonimbusFiles.Events.RevocationEvent do
   @moduledoc false
 
   alias SonimbusFiles.Failure

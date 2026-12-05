@@ -1,4 +1,4 @@
-defmodule SonimbusFiles.DependencyHttp do
+defmodule SonimbusFiles.Integrations.DependencyHttp do
   @moduledoc false
 
   alias SonimbusFiles.Failure

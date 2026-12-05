@@ -1,4 +1,4 @@
-defmodule SonimbusFiles.Attachment do
+defmodule SonimbusFiles.Persistence.Attachment do
   use Ecto.Schema
 
   @schema_prefix "files"

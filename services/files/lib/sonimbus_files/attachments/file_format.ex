@@ -1,4 +1,4 @@
-defmodule SonimbusFiles.FileFormat do
+defmodule SonimbusFiles.Attachments.FileFormat do
   @moduledoc "Identifies the formats accepted for attachment uploads."
 
   @media_types %{

@@ -3,8 +3,8 @@ defmodule SonimbusFiles.Http.MultipartUpload do
 
   alias Plug.Conn.Utils
   alias Plug.Parsers
+  alias SonimbusFiles.Attachments.Upload
   alias SonimbusFiles.Failure
-  alias SonimbusFiles.Upload
 
   def parse(conn) do
     with [content_type] <- Plug.Conn.get_req_header(conn, "content-type"),

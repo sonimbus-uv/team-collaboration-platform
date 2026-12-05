@@ -1,7 +1,8 @@
-defmodule SonimbusFiles.Storage do
+defmodule SonimbusFiles.Integrations.Storage do
   @moduledoc false
 
-  alias SonimbusFiles.{DependencyHttp, Failure}
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Integrations.DependencyHttp
 
   @spec put(String.t(), binary(), String.t()) :: :ok | {:error, term()}
   def put(key, contents, media_type) when is_binary(contents) do

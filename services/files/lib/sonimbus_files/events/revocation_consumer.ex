@@ -1,12 +1,12 @@
-defmodule SonimbusFiles.RevocationConsumer do
+defmodule SonimbusFiles.Events.RevocationConsumer do
   @moduledoc false
 
   use Broadway
 
   alias Broadway.Message
   alias SonimbusFiles.Auth.Revocations
+  alias SonimbusFiles.Events.RevocationEvent
   alias SonimbusFiles.Failure
-  alias SonimbusFiles.RevocationEvent
 
   @queue "files.session-revoked.v1"
 

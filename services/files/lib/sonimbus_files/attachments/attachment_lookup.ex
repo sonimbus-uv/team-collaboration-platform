@@ -1,7 +1,7 @@
-defmodule SonimbusFiles.AttachmentLookup do
+defmodule SonimbusFiles.Attachments.AttachmentLookup do
   @moduledoc false
 
-  alias SonimbusFiles.Repositories.Attachments
+  alias SonimbusFiles.Persistence.Attachments
 
   def check_for_message(file_id, channel_id, author_id) do
     case Attachments.ready_for_message(file_id, channel_id, author_id) do

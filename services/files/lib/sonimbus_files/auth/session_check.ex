@@ -1,7 +1,8 @@
 defmodule SonimbusFiles.Auth.SessionCheck do
   @moduledoc false
 
-  alias SonimbusFiles.{DependencyHttp, Failure, ServiceCredential}
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Integrations.{DependencyHttp, ServiceCredential}
 
   def confirm(%{user_id: user_id, session_id: session_id} = identity) do
     config = Application.fetch_env!(:sonimbus_files, __MODULE__)

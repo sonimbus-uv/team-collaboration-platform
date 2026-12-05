@@ -1,9 +1,10 @@
-defmodule SonimbusFiles.Repositories.Attachments do
+defmodule SonimbusFiles.Persistence.Attachments do
   @moduledoc false
 
   import Ecto.Query
 
-  alias SonimbusFiles.{Attachment, Failure, Repo}
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Persistence.{Attachment, Repo}
 
   def fetch(file_id) do
     Repo.with_failure_context(:fetch_attachment, fn ->

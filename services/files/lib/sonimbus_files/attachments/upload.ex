@@ -1,9 +1,11 @@
-defmodule SonimbusFiles.Upload do
+defmodule SonimbusFiles.Attachments.Upload do
   @moduledoc false
 
+  alias SonimbusFiles.Attachments.{FileFormat, PendingUploads}
   alias SonimbusFiles.Auth.{Identity, Revocations}
-  alias SonimbusFiles.{Failure, FileFormat, PendingUploads, Storage}
-  alias SonimbusFiles.Repositories.Attachments
+  alias SonimbusFiles.Failure
+  alias SonimbusFiles.Integrations.Storage
+  alias SonimbusFiles.Persistence.Attachments
 
   def max_file_bytes, do: config()[:max_file_bytes]
 

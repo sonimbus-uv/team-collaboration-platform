@@ -1,10 +1,10 @@
-defmodule SonimbusFiles.RevocationCleanup do
+defmodule SonimbusFiles.Workers.RevocationCleanup do
   @moduledoc false
 
   use GenServer
 
   alias SonimbusFiles.Failure
-  alias SonimbusFiles.Repositories.SessionRevocations
+  alias SonimbusFiles.Persistence.SessionRevocations
 
   @interval_ms :timer.hours(1)
   @retention_seconds 3_600

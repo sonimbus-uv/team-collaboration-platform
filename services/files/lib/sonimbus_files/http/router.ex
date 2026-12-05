@@ -1,7 +1,9 @@
 defmodule SonimbusFiles.Http.Router do
   use Plug.Router
 
-  alias SonimbusFiles.{Auth.Identity, ChannelPermissions, Download, Upload}
+  alias SonimbusFiles.Attachments.{Download, Upload}
+  alias SonimbusFiles.Auth.Identity
+  alias SonimbusFiles.ChannelPermissions
   alias SonimbusFiles.Http.{MultipartUpload, Response}
 
   plug(Plug.RequestId)

@@ -1,8 +1,9 @@
-defmodule SonimbusFiles.Download do
+defmodule SonimbusFiles.Attachments.Download do
   @moduledoc false
 
-  alias SonimbusFiles.{ChannelPermissions, Failure, Storage}
-  alias SonimbusFiles.Repositories.Attachments
+  alias SonimbusFiles.{ChannelPermissions, Failure}
+  alias SonimbusFiles.Integrations.Storage
+  alias SonimbusFiles.Persistence.Attachments
 
   def fetch(file_id, user_id) do
     with {:ok, attachment} <- Attachments.fetch(file_id),

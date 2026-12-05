@@ -1,7 +1,7 @@
 defmodule SonimbusFiles.Auth.Revocations do
   @moduledoc false
 
-  alias SonimbusFiles.Repositories.SessionRevocations
+  alias SonimbusFiles.Persistence.SessionRevocations
 
   def ensure_active(session_id) do
     case SessionRevocations.revoked?(session_id) do

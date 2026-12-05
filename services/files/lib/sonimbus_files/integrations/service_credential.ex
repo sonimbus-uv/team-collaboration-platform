@@ -1,4 +1,4 @@
-defmodule SonimbusFiles.ServiceCredential do
+defmodule SonimbusFiles.Integrations.ServiceCredential do
   @moduledoc false
 
   alias SonimbusFiles.Failure

@@ -8,10 +8,10 @@ if url = System.get_env("FILES_AMQP_URL") do
     raise "FILES_AMQP_URL must identify an AMQP broker"
   end
 
-  config :sonimbus_files, SonimbusFiles.RevocationConsumer, url: url
+  config :sonimbus_files, SonimbusFiles.Events.RevocationConsumer, url: url
 end
 
-config :sonimbus_files, SonimbusFiles.Repo,
+config :sonimbus_files, SonimbusFiles.Persistence.Repo,
   log: false,
   username: System.get_env("FILES_DB_USER", "files_service"),
   password: System.fetch_env!("FILES_DB_PASSWORD"),
@@ -19,7 +19,7 @@ config :sonimbus_files, SonimbusFiles.Repo,
   port: String.to_integer(System.get_env("FILES_DB_PORT", "5432")),
   database: System.get_env("FILES_DB_NAME", "team_collaboration")
 
-config :sonimbus_files, SonimbusFiles.Storage,
+config :sonimbus_files, SonimbusFiles.Integrations.Storage,
   endpoint: System.get_env("FILES_S3_ENDPOINT", "http://localhost:9000"),
   bucket: System.get_env("MINIO_BUCKET", "sonimbus-files"),
   region: System.get_env("FILES_S3_REGION", "us-east-1")
@@ -41,9 +41,9 @@ config :sonimbus_files, SonimbusFiles.Auth.SessionCheck,
   ca_file: System.get_env("FILES_AUTH_CA_FILE")
 
 if url = System.get_env("FILES_CORE_ACCESS_URL") do
-  config :sonimbus_files, :channel_permissions, SonimbusFiles.CoreChannelAccess
+  config :sonimbus_files, :channel_permissions, SonimbusFiles.Integrations.CoreChannelAccess
 
-  config :sonimbus_files, SonimbusFiles.CoreChannelAccess,
+  config :sonimbus_files, SonimbusFiles.Integrations.CoreChannelAccess,
     url: url,
     token_file: System.fetch_env!("FILES_CORE_ACCESS_TOKEN_FILE"),
     ca_file: System.fetch_env!("FILES_CORE_ACCESS_CA_FILE")

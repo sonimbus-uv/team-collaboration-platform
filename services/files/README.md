@@ -124,7 +124,7 @@ iex -S mix
 Prueba las operaciones internas desde IEx contra el bucket de desarrollo:
 
 ```elixir
-alias SonimbusFiles.Storage
+alias SonimbusFiles.Integrations.Storage
 key = "smoke/#{Ecto.UUID.generate()}"
 :ok = Storage.put(key, "Sonimbus", "text/plain")
 {:ok, "Sonimbus"} = Storage.get(key)
@@ -149,10 +149,12 @@ PostgreSQL migrado y MinIO disponibles, con las variables de desarrollo indicada
 arriba. Mix exige una cobertura global mínima del 70% y genera el detalle por
 módulo en `cover/`.
 
-Los adaptadores HTTP y RabbitMQ validan las entradas y delegan las operaciones.
-`Upload`, `Download` y los procesos de limpieza coordinan el trabajo. Las
-consultas y los bloqueos de PostgreSQL viven en `Repositories.Attachments` y
-`Repositories.SessionRevocations`. `Storage` encapsula las llamadas a MinIO.
+En `lib/sonimbus_files/`, `http/` recibe las solicitudes y `attachments/`
+coordina la subida, la descarga y la consulta de adjuntos. `auth/` verifica
+la identidad y las sesiones. `persistence/` reúne el repositorio de Ecto, los
+esquemas y las consultas a PostgreSQL. `integrations/` encapsula las llamadas
+HTTP a Core y MinIO y la lectura de credenciales. `events/` procesa las
+revocaciones de RabbitMQ y `workers/` ejecuta las limpiezas periódicas.
 
 Para rastrear un fallo HTTP, busca el `x-request-id` de la respuesta en los
 logs de Files. Cada fallo de dependencia registra la operación, la causa y,

@@ -6,7 +6,7 @@ defmodule SonimbusFiles.Application do
   @impl true
   def start(_type, _args) do
     children =
-      [SonimbusFiles.Repo, SonimbusFiles.PendingUploadCleanup, http_server()] ++
+      [SonimbusFiles.Persistence.Repo, SonimbusFiles.Workers.PendingUploadCleanup, http_server()] ++
         revocation_workers() ++ attachment_listener()
 
     Supervisor.start_link(children,
@@ -35,14 +35,14 @@ defmodule SonimbusFiles.Application do
   end
 
   defp revocation_workers do
-    case Application.get_env(:sonimbus_files, SonimbusFiles.RevocationConsumer) do
+    case Application.get_env(:sonimbus_files, SonimbusFiles.Events.RevocationConsumer) do
       nil ->
         []
 
       config ->
         [
-          SonimbusFiles.RevocationCleanup,
-          {SonimbusFiles.RevocationConsumer, Keyword.fetch!(config, :url)}
+          SonimbusFiles.Workers.RevocationCleanup,
+          {SonimbusFiles.Events.RevocationConsumer, Keyword.fetch!(config, :url)}
         ]
     end
   end

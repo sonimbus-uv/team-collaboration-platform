@@ -6,9 +6,13 @@ defmodule SonimbusFiles.UploadDownloadTest do
   import Ecto.Query
 
   alias Broadway.Message
-  alias SonimbusFiles.{Attachment, Failure, Repo, RevocationConsumer, SessionRevocation, Storage}
   alias SonimbusFiles.Auth.Revocations
+  alias SonimbusFiles.Events.RevocationConsumer
+  alias SonimbusFiles.Failure
   alias SonimbusFiles.Http.{AttachmentRouter, Router}
+  alias SonimbusFiles.Integrations.Storage
+  alias SonimbusFiles.Persistence.{Attachment, Repo, SessionRevocation}
+  alias SonimbusFiles.Workers.PendingUploadCleanup
 
   @boundary "sonimbus-files-test-boundary"
 
@@ -152,7 +156,7 @@ defmodule SonimbusFiles.UploadDownloadTest do
     |> Ecto.Changeset.change(status: :pending, inserted_at: expired_at)
     |> Repo.update!()
 
-    SonimbusFiles.PendingUploadCleanup.clean_expired(cutoff)
+    PendingUploadCleanup.clean_expired(cutoff)
 
     assert Repo.get(Attachment, staged.id) == nil
     assert {:error, :not_found} = Storage.get(staged.object_key)
@@ -324,8 +328,8 @@ defmodule SonimbusFiles.UploadDownloadTest do
   end
 
   test "rejects a file above the configured limit", %{channel_id: channel_id} do
-    config = Application.fetch_env!(:sonimbus_files, SonimbusFiles.Upload)
-    override_config(SonimbusFiles.Upload, Keyword.put(config, :max_file_bytes, 8))
+    config = Application.fetch_env!(:sonimbus_files, SonimbusFiles.Attachments.Upload)
+    override_config(SonimbusFiles.Attachments.Upload, Keyword.put(config, :max_file_bytes, 8))
 
     assert upload(channel_id, "data.txt", "ninebytes").status == 413
   end

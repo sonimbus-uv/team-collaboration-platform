@@ -1,8 +1,8 @@
-defmodule SonimbusFiles.PendingUploads do
+defmodule SonimbusFiles.Attachments.PendingUploads do
   @moduledoc false
 
-  alias SonimbusFiles.Repositories.Attachments
-  alias SonimbusFiles.Storage
+  alias SonimbusFiles.Integrations.Storage
+  alias SonimbusFiles.Persistence.Attachments
 
   def discard(attachment) do
     case Storage.delete(attachment.object_key) do

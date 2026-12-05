@@ -1,4 +1,4 @@
-defmodule SonimbusFiles.SessionRevocation do
+defmodule SonimbusFiles.Persistence.SessionRevocation do
   @moduledoc false
 
   use Ecto.Schema
