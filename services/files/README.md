@@ -131,3 +131,32 @@ key = "smoke/#{Ecto.UUID.generate()}"
 :ok = Storage.delete(key)
 {:error, :not_found} = Storage.get(key)
 ```
+
+## Revisión y análisis estático
+
+Desde `services/files`, ejecuta:
+
+```bash
+mix deps.get
+mix quality
+```
+
+`mix quality` verifica el formato, compila tratando los avisos del servicio
+como errores y ejecuta `mix credo --strict`. Credo se instala para desarrollo
+y pruebas. Para comprobar las transferencias y medir la cobertura, ejecuta
+`mix test --cover` con
+PostgreSQL migrado y MinIO disponibles, con las variables de desarrollo indicadas
+arriba. Mix exige una cobertura global mínima del 70% y genera el detalle por
+módulo en `cover/`.
+
+Los adaptadores HTTP y RabbitMQ validan las entradas y delegan las operaciones.
+`Upload`, `Download` y los procesos de limpieza coordinan el trabajo. Las
+consultas y los bloqueos de PostgreSQL viven en `Repositories.Attachments` y
+`Repositories.SessionRevocations`. `Storage` encapsula las llamadas a MinIO.
+
+Para rastrear un fallo HTTP, busca el `x-request-id` de la respuesta en los
+logs de Files. Cada fallo de dependencia registra la operación, la causa y,
+si está disponible, el estado HTTP o el tipo y origen de la excepción. Los
+fallos al aplicar una revocación incluyen el `event_id` validado. Las respuestas
+de error conservan el contrato HTTP y los logs excluyen credenciales, cuerpos y
+parámetros SQL.
