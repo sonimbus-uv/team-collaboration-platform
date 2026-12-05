@@ -13,7 +13,7 @@ defmodule Core.Messaging do
   import Ecto.Changeset
 
   alias Core.Community.{Channel, Group}
-  alias Core.Messaging.TimeUUID
+  alias Core.Messaging.{ReportsOutbox, TimeUUID}
   alias Core.Scylla
 
   @max_content_length 4_000
@@ -70,10 +70,10 @@ defmodule Core.Messaging do
         {:ok, result} ->
           case Scylla.rows(result) do
             [%{"[applied]" => true}] ->
-              write(channel.id, bucket, message_id, author_id, input, :created)
+              write(channel.id, group.id, bucket, message_id, author_id, input, :created)
 
             [%{"[applied]" => false} = existing] ->
-              retry(channel, existing, author_id, input)
+              retry(channel, group.id, existing, author_id, input)
 
             _ ->
               {:error, :unavailable}
@@ -85,21 +85,26 @@ defmodule Core.Messaging do
     end
   end
 
-  defp retry(channel, %{"channel_id" => channel_id} = existing, author_id, input) do
+  defp retry(channel, group_id, %{"channel_id" => channel_id} = existing, author_id, input) do
     if channel_id != channel.id do
       {:error, :client_message_id_conflict}
     else
       %{"bucket" => bucket, "message_id" => message_id} = existing
 
       case fetch(channel.id, bucket, message_id) do
-        {:ok, nil} -> write(channel.id, bucket, message_id, author_id, input, :duplicate)
-        {:ok, message} -> {:ok, message, :duplicate}
-        error -> error
+        {:ok, nil} ->
+          write(channel.id, group_id, bucket, message_id, author_id, input, :duplicate)
+
+        {:ok, message} ->
+          {:ok, message, :duplicate}
+
+        error ->
+          error
       end
     end
   end
 
-  defp write(channel_id, bucket, message_id, author_id, input, outcome) do
+  defp write(channel_id, group_id, bucket, message_id, author_id, input, outcome) do
     params = [
       channel_id,
       bucket,
@@ -110,7 +115,7 @@ defmodule Core.Messaging do
       input.reply_to
     ]
 
-    with {:ok, _} <- Scylla.execute(@insert_cql, params) do
+    with {:ok, _} <- ReportsOutbox.store(@insert_cql, params, group_id, message_id, author_id) do
       row = %{
         "channel_id" => channel_id,
         "message_id" => message_id,

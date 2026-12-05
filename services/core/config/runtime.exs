@@ -52,10 +52,40 @@ if config_env() in [:dev, :prod] do
   config :core, CoreWeb.Endpoint, check_origin: ws_origins
 end
 
+if config_env() != :test and System.get_env("CORE_REPORTS_CHECK_TOKEN_SHA256") do
+  digest = System.fetch_env!("CORE_REPORTS_CHECK_TOKEN_SHA256")
+
+  credential_digest =
+    case Base.decode16(digest, case: :mixed) do
+      {:ok, <<_::binary-size(32)>> = hash} -> hash
+      _ -> raise ArgumentError, "CORE_REPORTS_CHECK_TOKEN_SHA256 must be a SHA-256 digest"
+    end
+
+  {:ok, ip} =
+    :inet.parse_address(
+      String.to_charlist(System.get_env("CORE_REPORTS_INTERNAL_IP", "127.0.0.1"))
+    )
+
+  config :core, CoreWeb.ReportsAccess,
+    credential_digest: credential_digest,
+    listener: [
+      plug: CoreWeb.ReportsAccess,
+      scheme: :https,
+      ip: ip,
+      port: String.to_integer(System.get_env("CORE_REPORTS_INTERNAL_PORT", "3442")),
+      certfile: System.fetch_env!("CORE_REPORTS_INTERNAL_CERT_FILE"),
+      keyfile: System.fetch_env!("CORE_REPORTS_INTERNAL_KEY_FILE")
+    ]
+end
+
 # ScyllaDB (D-05): nodos como "host:puerto", separados por comas.
 config :core, Core.Scylla,
   nodes: System.get_env("CORE_SCYLLA_NODES", "localhost:9042") |> String.split(",", trim: true),
   keyspace: System.get_env("CORE_SCYLLA_KEYSPACE", "sonimbus_core")
+
+if config_env() != :test and System.get_env("CORE_REPORTS_AMQP_URL") not in [nil, ""] do
+  config :core, Core.Messaging.ReportsPublisher, System.fetch_env!("CORE_REPORTS_AMQP_URL")
+end
 
 # Verificación del access JWT de Auth (contracts/token-profile.md). El issuer
 # debe ser igual a AUTH_JWT_ISSUER de Auth; las pruebas usan config/test.exs.
@@ -75,7 +105,7 @@ if config_env() in [:dev, :prod] do
 
   config :core, Core.AccessToken,
     issuer: jwt_issuer,
-    jwks_fetcher: {Core.AccessToken.HTTPFetcher, :fetch, [jwks_url]}
+    jwks_fetcher: {Sonimbus.AccessTokens.HTTPFetcher, :fetch, [jwks_url]}
 end
 
 if config_env() == :prod do

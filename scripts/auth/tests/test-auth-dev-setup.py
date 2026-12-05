@@ -64,7 +64,7 @@ class ProvisioningTests(unittest.TestCase):
             (folder,) = (home / ".local/share").iterdir()
             credentials = json.loads((folder / "internal-credentials.json").read_text())
             tokens = []
-            for name in ("core", "files"):
+            for name in ("core", "files", "reports"):
                 token = (folder / f"{name}.token").read_text().strip()
                 tokens.append(token)
                 self.assertEqual(len(token), 47)

@@ -1,4 +1,6 @@
 defmodule SonimbusReports.TestSession do
+  @moduledoc false
+
   @behaviour SonimbusReports.Access.Session
 
   @account_id "11111111-1111-4111-8111-111111111111"
@@ -22,6 +24,8 @@ defmodule SonimbusReports.TestSession do
 end
 
 defmodule SonimbusReports.TestPermissions do
+  @moduledoc false
+
   @behaviour SonimbusReports.Access.Permissions
 
   @impl true

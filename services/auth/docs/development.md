@@ -30,7 +30,7 @@ Para un entorno nuevo genera:
 
 - `.env` local ignorado por Git, login y contraseñas deshabilitados, y API interna
   habilitada únicamente en loopback.
-- Material Ed25519, hashes de credenciales y tokens `core.token` y `files.token`
+- Material Ed25519, hashes de credenciales y tokens `core.token`, `files.token` y `reports.token`
   en un directorio privado `~/.local/share/sonimbus-auth-dev-*`.
 - CA de desarrollo de un año y certificado localhost de 30 días. La renovación
   requiere una acción operativa; repetir la preparación no rota el material.

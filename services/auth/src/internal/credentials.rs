@@ -15,6 +15,7 @@ use super::config::read_file;
 pub enum Identity {
     Core,
     Files,
+    Reports,
 }
 
 impl Identity {
@@ -22,6 +23,7 @@ impl Identity {
         match self {
             Self::Core => "core",
             Self::Files => "files",
+            Self::Reports => "reports",
         }
     }
 }
@@ -32,9 +34,11 @@ impl Identity {
 struct CredentialDocument {
     core: CredentialEntry,
     files: CredentialEntry,
+    #[serde(default)]
+    reports: CredentialEntry,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CredentialEntry {
     enabled: bool,
@@ -59,7 +63,7 @@ struct ServiceCredential {
 }
 
 pub struct ServiceCredentials {
-    services: [ServiceCredential; 2],
+    services: [ServiceCredential; 3],
 }
 
 impl ServiceCredentials {
@@ -76,6 +80,12 @@ impl ServiceCredentials {
             services: [
                 parse_service(Identity::Core, document.core, now, &mut unique_digests)?,
                 parse_service(Identity::Files, document.files, now, &mut unique_digests)?,
+                parse_service(
+                    Identity::Reports,
+                    document.reports,
+                    now,
+                    &mut unique_digests,
+                )?,
             ],
         })
     }
@@ -278,6 +288,24 @@ mod tests {
             HeaderValue::from_str(&format!("Bearer {}", secret(2))).unwrap(),
         );
         assert_eq!(credentials.authenticate(&duplicated, now()), None);
+    }
+
+    #[test]
+    fn reports_requires_its_own_service_credential() {
+        let mut doc = document();
+        doc["reports"] = serde_json::json!({
+            "enabled": true,
+            "permissions": ["sessions:check"],
+            "active_sha256": digest(3)
+        });
+
+        assert_eq!(
+            parse(doc.clone()).authenticate(&headers(&secret(3)), now()),
+            Some((Identity::Reports, true))
+        );
+
+        doc["reports"]["active_sha256"] = digest(1).into();
+        assert!(ServiceCredentials::parse(&serde_json::to_vec(&doc).unwrap(), now()).is_err());
     }
 
     #[test]

@@ -8,13 +8,20 @@ defmodule SonimbusReports.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
+      aliases: [lint: ["format --check-formatted", "credo"]],
       deps: [
+        {:sonimbus_access_tokens, path: "../shared/access_tokens"},
+        {:amqp, "~> 4.3"},
+        {:broadway, "~> 1.3"},
+        {:broadway_rabbitmq, "~> 0.8.2"},
         {:phoenix, "~> 1.8.16"},
         {:bandit, "~> 1.5"},
         {:ecto_sql, "~> 3.13"},
         {:postgrex, "~> 0.21"},
         {:jason, "~> 1.4"},
-        {:tzdata, "~> 1.1"}
+        {:pdf, "~> 0.8.2"},
+        {:tzdata, "~> 1.1"},
+        {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false}
       ]
     ]
   end

@@ -1,6 +1,6 @@
 # Comprobación interna de sesiones v1
 
-Auth es la autoridad de sesiones en PostgreSQL. Core y Files consultan mediante
+Auth es la autoridad de sesiones en PostgreSQL. Core, Files y Reports consultan mediante
 HTTPS y JSON por red privada, sin pasar por Nginx público ni acceder al esquema
 `auth`. El cliente verifica la cadena TLS y el hostname del destino.
 
@@ -20,8 +20,8 @@ respuesta se conserva y el login Google requiere activación explícita e indepe
 
 `Authorization: Bearer svc_<secreto>` contiene un token opaco de 32 bytes aleatorios
 codificados en base64url sin padding, prefijado por `svc_`. Tiene 47 caracteres y
-se asocia a `core` o `files` con permiso `sessions:check`. No es JWT, refresh ni
-credencial AMQP. La identidad no procede del cuerpo. La rotación admite una
+se asocia a `core`, `files` o `reports` con permiso `sessions:check`. Es una
+credencial exclusiva de la API interna. La identidad no procede del cuerpo. La rotación admite una
 credencial anterior durante hasta 15 minutos y requiere reinicio de todas las
 réplicas; la distribución corresponde al canal protegido de secretos.
 

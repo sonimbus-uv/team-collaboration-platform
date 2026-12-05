@@ -50,6 +50,64 @@ services:
     networks:
       - backend
 
+  rabbitmq:
+    image: rabbitmq:4.3.8-alpine
+    hostname: rabbitmq
+    profiles:
+      - reports
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-sonimbus}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-sonimbus_dev}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    networks:
+      - backend
+
+  reports:
+    profiles:
+      - reports
+    build:
+      context: ..
+      dockerfile: services/reports/Dockerfile
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_started
+    environment:
+      REPORTS_AMQP_URL: ${REPORTS_AMQP_URL:-amqp://${RABBITMQ_USER:-sonimbus}:${RABBITMQ_PASSWORD:-sonimbus_dev}@rabbitmq:5672}
+      REPORTS_DB_HOST: postgres
+      REPORTS_DB_NAME: ${POSTGRES_DB:-team_collaboration}
+      REPORTS_DB_PASSWORD: ${REPORTS_DB_PASSWORD:?Define REPORTS_DB_PASSWORD en infrastructure/.env}
+      REPORTS_TIME_ZONE: ${REPORTS_TIME_ZONE:-America/Mexico_City}
+      REPORTS_EXPORT_SECRET: ${REPORTS_EXPORT_SECRET:-}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        bin/sonimbus_reports eval 'SonimbusReports.Release.migrate()'
+        exec bin/sonimbus_reports start
+    ports:
+      - "127.0.0.1:${REPORTS_HTTP_PORT:-3004}:3004"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:3004/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
   redis:
     image: redis:8-alpine
     restart: unless-stopped
@@ -241,6 +299,7 @@ networks:
 
 volumes:
   postgres_data:
+  rabbitmq_data:
   redis_data:
   scylla_data:
   minio_data:

@@ -5,6 +5,16 @@ Cuenta mensajes creados. Las ediciones y eliminaciones quedan fuera de este
 conteo. Ambas fechas son inclusivas, con un máximo de 31 días calendario
 en la zona horaria del servicio. La respuesta incluye un elemento por fecha.
 
+## Exportación de la consulta
+
+La consulta devuelve `X-Report-Snapshot` junto al JSON. Para descargar el
+mismo resultado, el cliente envía esa cabecera a
+`POST /api/v1/groups/{group_id}/reports/messages/export/{file_format}` con
+`file_format` igual a `pdf` o `csv`. Reports vuelve a autorizar el acceso al
+grupo y usa la copia firmada de la consulta. La copia vence a los 15 minutos.
+Un periodo sin cobertura conserva sus conteos vacíos en CSV y explícitos en
+PDF. Los ceros se mantienen en ambos archivos.
+
 ## Cobertura y eventos tardíos
 
 El operador registra una vez el instante UTC a partir del cual se garantiza
@@ -34,28 +44,28 @@ a días, a partir de las fechas UTC almacenadas.
 
 ## Integraciones pendientes
 
-- **Auth.** Habilitar una identidad de servicio `reports` con credenciales
+- **Auth.** Configurar la identidad de servicio `reports` con credenciales
   propias y el permiso `sessions:check` en la API privada existente. El
-  adaptador de sesión debe validar el JWT según el [perfil vigente](../auth/tokens.md).
-  Debe consultar `POST /internal/v1/sessions/check` por HTTPS privado, con
+  adaptador de sesión valida el JWT según el [perfil vigente](../auth/tokens.md)
+  y consulta `POST /internal/v1/sessions/check` por HTTPS privado, con
   verificación TLS y de hostname, usando
   [SessionPair](../openapi/auth-internal.yaml#/components/schemas/SessionPair)
   (`sub` como `account_id` y `sid`) y
   [SessionResult](../openapi/auth-internal.yaml#/components/schemas/SessionResult).
-  Debe verificar los identificadores de respuesta y el vencimiento de una
+  Verifica los identificadores de respuesta y el vencimiento de una
   sesión activa. Una sesión inactiva o un JWT inválido producen 401.
   Los rechazos de credenciales del servicio, límites y errores de Auth se
   traducen en indisponibilidad para Reports, con respuesta 503.
-- **Core.** Acordar una operación privada y autenticada de `checkAccess`
-  a nivel de grupo. Propuesta: entrada `user_id`, `group_id`, acción
-  `view_reports`; respuesta de autorización que comprueba administración
-  vigente del grupo. El permiso denegado produce 403 y un fallo en la
-  consulta produce 503. El transporte y las credenciales quedan por acordar.
-- **RabbitMQ.** Acordar el [evento propuesto](../events/message.created.amqp.md)
-  e implementar la publicación de Core y el consumidor Broadway con cola
-  durable, reintentos y cola de mensajes fallidos. El procesamiento actual
-  recibe envelopes de prueba directamente en el módulo de Reports.
+- **Core.** Configurar el listener HTTPS privado para
+  `POST /internal/v1/groups/check-access`. Reports envía `user_id`,
+  `group_id` y la acción `view_reports` con una credencial exclusiva. Core
+  devuelve `200` con `{"allowed": true}` si la membresía sigue vigente y
+  tiene rol de administrador, o `{"allowed": false}` en los demás casos.
+  Reports traduce la denegación a 403 y los fallos de la integración a 503.
+- **RabbitMQ.** Aplicar `005_reports_message_outbox.cql` antes de habilitar
+  `CORE_REPORTS_AMQP_URL` y configurar `REPORTS_AMQP_URL` en Reports. Luego
+  verificar que Core publique y la cola durable retenga el [evento de
+  mensajes](../events/message.created.amqp.md) antes de registrar cobertura.
 
-Los adaptadores de prueba se compilan solo con `MIX_ENV=test`. Mientras
-las interfaces carezcan de adaptadores reales, la ruta responde 503 para
-solicitudes con bearer y un identificador de grupo válido.
+Los adaptadores de prueba se compilan solo con `MIX_ENV=test`. La consulta
+requiere configurar los dos listeners privados y sus credenciales.

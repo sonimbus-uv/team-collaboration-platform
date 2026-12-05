@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "message.created v1 (RabbitMQ proposal)",
+  "title": "message.created v1 (RabbitMQ)",
   "type": "object",
   "required": [
     "type",
@@ -34,6 +34,11 @@
         "group_id": {
           "type": "string",
           "format": "uuid"
+        },
+        "author_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Identificador del autor, emitido por Core para atribuir participación."
         },
         "occurred_at": {
           "type": "string",

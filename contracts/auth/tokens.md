@@ -39,7 +39,7 @@ del token. El consumidor solo usa su JWKS configurado y vinculado al issuer.
 | Claim requerido | Tipo / validación |
 |---|---|
 | `iss` | URI exacta configurada por entorno; sin descubrimiento desde el token |
-| `aud` | Array exacto de destinatarios permitidos; propuesta `["sonimbus-core", "sonimbus-files", "sonimbus-auth"]`; cada receptor exige su audiencia |
+| `aud` | Array exacto de destinatarios permitidos; propuesta `["sonimbus-core", "sonimbus-files", "sonimbus-auth", "sonimbus-reports"]`; cada receptor exige su audiencia |
 | `sub` | UUID de `auth.accounts.id`, identidad de cuenta |
 | `sid` | UUID de sesión, vinculado a `sub` mediante comprobación Auth |
 | `iat` | NumericDate entero UTC, instante de emisión |
@@ -58,7 +58,7 @@ La cuenta y sesión deben ser autorizables además de la firma correcta.
 ```
 
 ```json
-{"iss":"https://auth.example.invalid","aud":["sonimbus-core","sonimbus-files","sonimbus-auth"],"sub":"11111111-1111-4111-8111-111111111111","sid":"22222222-2222-4222-8222-222222222222","iat":1792627200,"exp":1792628100,"jti":"33333333-3333-4333-8333-333333333333"}
+{"iss":"https://auth.example.invalid","aud":["sonimbus-core","sonimbus-files","sonimbus-auth","sonimbus-reports"],"sub":"11111111-1111-4111-8111-111111111111","sid":"22222222-2222-4222-8222-222222222222","iat":1792627200,"exp":1792628100,"jti":"33333333-3333-4333-8333-333333333333"}
 ```
 
 Los clientes pueden leer tiempos para programar refresh, pero esos datos no

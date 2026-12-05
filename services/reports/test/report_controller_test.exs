@@ -3,9 +3,10 @@ defmodule SonimbusReports.ReportControllerTest do
 
   import Phoenix.ConnTest
   import Plug.Conn
+  import ExUnit.CaptureLog
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias SonimbusReports.{Endpoint, Repo, TestPermissions, TestSession}
+  alias SonimbusReports.{Endpoint, Messages, Repo, TestPermissions, TestSession}
 
   @endpoint Endpoint
   @allowed "33333333-3333-4333-8333-333333333333"
@@ -57,6 +58,29 @@ defmodule SonimbusReports.ReportControllerTest do
     assert_problem(request(@allowed, "active"), 503, "report-unavailable")
   end
 
+  test "correlates dependency failures with the request without logging credentials" do
+    request_id = "reports-test-operation-123"
+
+    log =
+      capture_log(fn ->
+        conn =
+          build_conn()
+          |> put_req_header("x-request-id", request_id)
+          |> put_req_header("authorization", "Bearer auth-down")
+          |> get(path(@allowed))
+
+        assert_problem(conn, 503, "report-unavailable")
+        assert get_resp_header(conn, "x-request-id") == [request_id]
+      end)
+
+    assert log =~ "Reports authorization dependency unavailable"
+    assert log =~ "operation=check_session"
+    assert log =~ "request_id=#{request_id}"
+    refute log =~ "Bearer"
+    refute log =~ "auth-down"
+    refute log =~ @allowed
+  end
+
   test "invalid periods produce a documented problem response" do
     conn =
       build_conn()
@@ -64,6 +88,87 @@ defmodule SonimbusReports.ReportControllerTest do
       |> get("/api/v1/groups/#{@allowed}/reports/messages?start_date=2026-11-31")
 
     assert_problem(conn, 400, "invalid-period")
+  end
+
+  test "exports the displayed snapshot after a late message changes the live report" do
+    assert :ok = Sandbox.checkout(Repo)
+    assert :ok = Messages.start_collection(~U[2026-11-21 06:00:00Z])
+
+    query = request(@allowed, "active")
+    assert %{"total" => 0} = json_response(query, 200)
+    assert [snapshot] = get_resp_header(query, "x-report-snapshot")
+
+    assert {:ok, :recorded} =
+             Messages.ingest(%{
+               "type" => "message.created",
+               "version" => 1,
+               "event_id" => Ecto.UUID.generate(),
+               "payload" => %{
+                 "group_id" => @allowed,
+                 "message_id" => Ecto.UUID.generate(),
+                 "occurred_at" => "2026-11-21T12:00:00Z"
+               }
+             })
+
+    assert %{"total" => 1} = @allowed |> request("active") |> json_response(200)
+
+    csv = export(@allowed, "csv", snapshot)
+    assert ["attachment;" <> _] = get_resp_header(csv, "content-disposition")
+    assert response(csv, 200) =~ "day,2026-11-21,full,0,2026-11-21,2026-11-21"
+    assert response(csv, 200) =~ "total,,,0,2026-11-21,2026-11-21"
+
+    pdf = export(@allowed, "pdf", snapshot)
+    assert ["application/pdf" <> _] = get_resp_header(pdf, "content-type")
+    assert <<"%PDF-", _::binary>> = response(pdf, 200)
+    assert response(pdf, 200) =~ "Total: 0"
+
+    assert_problem(
+      export(@allowed, "csv", snapshot <> "tampered"),
+      400,
+      "invalid-report-snapshot"
+    )
+
+    assert_problem(export(@forbidden, "csv", snapshot), 403, "report-forbidden")
+  end
+
+  test "uses a compact snapshot at the range limit and distinguishes uncovered days in CSV" do
+    assert :ok = Sandbox.checkout(Repo)
+
+    conn =
+      build_conn()
+      |> put_req_header("authorization", "Bearer active")
+      |> get(
+        "/api/v1/groups/#{@allowed}/reports/messages?start_date=2026-11-01&end_date=2026-12-01"
+      )
+
+    assert %{"total" => nil, "days" => days} = json_response(conn, 200)
+    assert length(days) == 31
+    assert [snapshot] = get_resp_header(conn, "x-report-snapshot")
+    assert byte_size(snapshot) < 2_048
+    assert response(export(@allowed, "csv", snapshot), 200) =~ "day,2026-11-01,none,,"
+  end
+
+  test "participation and tasks require the current group permission" do
+    assert :ok = Sandbox.checkout(Repo)
+
+    for kind <- ["participation", "tasks"] do
+      assert_problem(metric(@allowed, kind, "inactive"), 401, "invalid-session")
+      assert_problem(metric(@forbidden, kind, "active"), 403, "report-forbidden")
+      assert %{"coverage" => "none"} = @allowed |> metric(kind, "active") |> json_response(200)
+    end
+  end
+
+  defp metric(group_id, kind, token) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer " <> token)
+    |> get("/api/v1/groups/#{group_id}/reports/#{kind}?start_date=2026-11-21&end_date=2026-11-21")
+  end
+
+  defp export(group_id, format, snapshot) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer active")
+    |> put_req_header("x-report-snapshot", snapshot)
+    |> post("/api/v1/groups/#{group_id}/reports/messages/export/#{format}")
   end
 
   defp request(group_id, token) do

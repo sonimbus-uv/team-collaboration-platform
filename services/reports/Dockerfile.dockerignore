@@ -1,0 +1,16 @@
+*
+!services/
+!services/reports/
+!services/reports/mix.exs
+!services/reports/mix.lock
+!services/reports/config/
+!services/reports/config/*.exs
+!services/reports/lib/
+!services/reports/lib/**
+!services/reports/priv/
+!services/reports/priv/**
+!services/shared/
+!services/shared/access_tokens/
+!services/shared/access_tokens/mix.exs
+!services/shared/access_tokens/lib/
+!services/shared/access_tokens/lib/**

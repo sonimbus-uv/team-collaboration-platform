@@ -146,7 +146,7 @@ def main():
     )
 
     credentials = {}
-    for name in ("core", "files"):
+    for name in ("core", "files", "reports"):
         token = "svc_" + secrets.token_urlsafe(32)
         write_private(folder / f"{name}.token", token + "\n")
         credentials[name] = {
@@ -175,7 +175,7 @@ def main():
         "AUTH_JWT_JWKS_PATH": str(folder / "jwt-public-jwks.json"),
         "AUTH_JWT_ACTIVE_KID": kid,
         "AUTH_JWT_ISSUER": "https://auth.example.invalid",
-        "AUTH_JWT_AUDIENCES": "sonimbus-core,sonimbus-files,sonimbus-auth",
+        "AUTH_JWT_AUDIENCES": "sonimbus-core,sonimbus-files,sonimbus-auth,sonimbus-reports",
         "AUTH_REGISTRATION_CODE_HMAC_SECRET": secrets.token_hex(32),
         "AUTH_RECIPIENT_HMAC_SECRET": secrets.token_hex(32),
         "AUTH_PASSWORD_RESET_HMAC_SECRET": secrets.token_hex(32),
@@ -213,7 +213,7 @@ def main():
     write_private(env_path, "\n".join(lines) + "\n")
     print("Auth configuration created; login remains disabled by default.")
     print(f"Import this CA certificate into Postman: {export / 'dev-ca.crt'}")
-    print("Service tokens are in core.token and files.token; do not share or commit them.")
+    print("Service tokens are in core.token, files.token and reports.token; do not share or commit them.")
     print("Next: bash scripts/auth/dev/start-auth-dev.sh --enable-login")
 
 

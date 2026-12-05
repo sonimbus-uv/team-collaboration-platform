@@ -25,15 +25,31 @@ end
 defmodule SonimbusReports.Access do
   @moduledoc "Authorizes Reports requests against Auth and Core."
 
+  require Logger
+
   def authorize(token, group_id) do
+    with {:ok, account_id} <- check_session(token) do
+      check_permissions(account_id, group_id)
+    end
+  end
+
+  defp check_session(token) do
     with {:ok, session} <- dependency(:session_checker),
-         {:ok, account_id} <- active_account(session.check(token)),
-         {:ok, permissions} <- dependency(:permissions_checker),
+         {:ok, account_id} <- active_account(session.check(token)) do
+      {:ok, account_id}
+    else
+      {:error, :invalid_session} = error -> error
+      {:error, :unavailable} -> unavailable(:check_session)
+    end
+  end
+
+  defp check_permissions(account_id, group_id) do
+    with {:ok, permissions} <- dependency(:permissions_checker),
          :ok <- permissions.check(account_id, group_id) do
       :ok
     else
-      {:error, reason} when reason in [:invalid_session, :forbidden] -> {:error, reason}
-      _ -> {:error, :unavailable}
+      {:error, :forbidden} = error -> error
+      _ -> unavailable(:check_permissions)
     end
   end
 
@@ -48,6 +64,11 @@ defmodule SonimbusReports.Access do
 
   defp active_account({:error, :invalid_session}), do: {:error, :invalid_session}
   defp active_account(_response), do: {:error, :unavailable}
+
+  defp unavailable(operation) do
+    Logger.warning("Reports authorization dependency unavailable", operation: operation)
+    {:error, :unavailable}
+  end
 
   defp dependency(key) do
     case Application.fetch_env(:sonimbus_reports, key) do

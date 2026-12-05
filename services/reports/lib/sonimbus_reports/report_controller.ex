@@ -1,30 +1,73 @@
 defmodule SonimbusReports.ReportController do
   use Phoenix.Controller, formats: [:json]
 
-  alias SonimbusReports.{Access, Messages}
+  alias SonimbusReports.{Access, MessageExport, Messages, Participation, Tasks}
 
   def health(conn, _params), do: json(conn, %{status: "ok"})
 
   def messages(conn, %{"group_id" => group_id}) do
-    conn = conn |> fetch_query_params() |> put_resp_header("cache-control", "no-store")
-    start_date = conn.query_params["start_date"]
-    end_date = conn.query_params["end_date"]
+    conn = prepare_query(conn)
 
-    with {:ok, token} <- bearer(conn),
-         {:ok, group_id} <- group_uuid(group_id),
-         :ok <- Access.authorize(token, group_id),
-         {:ok, period} <- Messages.validate_period(start_date, end_date),
+    with {:ok, group_id} <- authorize(conn, group_id),
+         {:ok, period} <- period(conn),
          {:ok, report} <- Messages.report(group_id, period) do
+      conn
+      |> put_resp_header("x-report-snapshot", MessageExport.snapshot(group_id, report))
+      |> json(report)
+    else
+      {:error, reason} -> failure(conn, reason)
+    end
+  end
+
+  def participation(conn, %{"group_id" => group_id}), do: query(conn, group_id, Participation)
+  def tasks(conn, %{"group_id" => group_id}), do: query(conn, group_id, Tasks)
+
+  defp query(conn, group_id, report_module) do
+    conn = prepare_query(conn)
+
+    with {:ok, group_id} <- authorize(conn, group_id),
+         {:ok, period} <- period(conn),
+         {:ok, report} <- report_module.report(group_id, period) do
       json(conn, report)
     else
-      {:error, :invalid_group} -> problem(conn, 400, "invalid-group", "Invalid group identifier")
-      {:error, :invalid_period} -> problem(conn, 400, "invalid-period", "Invalid report period")
-      {:error, :invalid_session} -> unauthorized(conn)
-      {:error, :forbidden} -> problem(conn, 403, "report-forbidden", "Report access denied")
-      {:error, _reason} -> unavailable(conn)
+      {:error, reason} -> failure(conn, reason)
     end
-  rescue
-    _error in [DBConnection.ConnectionError, Postgrex.Error] -> unavailable(conn)
+  end
+
+  defp prepare_query(conn),
+    do: conn |> fetch_query_params() |> put_resp_header("cache-control", "no-store")
+
+  defp period(conn),
+    do: Messages.validate_period(conn.query_params["start_date"], conn.query_params["end_date"])
+
+  def export_messages(conn, %{"group_id" => group_id, "file_format" => format}) do
+    with {:ok, group_id} <- authorize(conn, group_id),
+         {:ok, snapshot} <- snapshot_header(conn),
+         {:ok, report} <- MessageExport.restore(group_id, snapshot),
+         {:ok, media_type, document} <- MessageExport.render(format, report) do
+      filename = "mensajes-#{report.start_date}-#{report.end_date}.#{format}"
+
+      conn
+      |> put_resp_header("cache-control", "no-store")
+      |> send_download({:binary, document}, filename: filename, content_type: media_type)
+    else
+      {:error, reason} -> failure(conn, reason)
+    end
+  end
+
+  defp authorize(conn, group_id) do
+    with {:ok, token} <- bearer(conn),
+         {:ok, group_id} <- group_uuid(group_id),
+         :ok <- Access.authorize(token, group_id) do
+      {:ok, group_id}
+    end
+  end
+
+  defp snapshot_header(conn) do
+    case get_req_header(conn, "x-report-snapshot") do
+      [value] when byte_size(value) > 0 -> {:ok, value}
+      _ -> {:error, :invalid_snapshot}
+    end
   end
 
   defp bearer(conn) do
@@ -43,14 +86,30 @@ defmodule SonimbusReports.ReportController do
 
   defp group_uuid(_group_id), do: {:error, :invalid_group}
 
-  defp unauthorized(conn) do
+  defp failure(conn, :invalid_group),
+    do: problem(conn, 400, "invalid-group", "Invalid group identifier")
+
+  defp failure(conn, :invalid_period),
+    do: problem(conn, 400, "invalid-period", "Invalid report period")
+
+  defp failure(conn, :invalid_snapshot),
+    do: problem(conn, 400, "invalid-report-snapshot", "Refresh the report before exporting")
+
+  defp failure(conn, :invalid_format),
+    do: problem(conn, 400, "invalid-export-format", "Invalid export format")
+
+  defp failure(conn, :forbidden),
+    do: problem(conn, 403, "report-forbidden", "Report access denied")
+
+  defp failure(conn, :invalid_session) do
     conn
     |> put_resp_header("www-authenticate", "Bearer")
     |> problem(401, "invalid-session", "Invalid session")
   end
 
-  defp unavailable(conn),
-    do: problem(conn, 503, "report-unavailable", "Report unavailable")
+  defp failure(conn, reason)
+       when reason in [:unavailable, :storage_unavailable, :collection_time_zone_mismatch],
+       do: problem(conn, 503, "report-unavailable", "Report unavailable")
 
   defp problem(conn, status, type, title) do
     body = Jason.encode!(%{type: "/problems/" <> type, status: status, title: title})
