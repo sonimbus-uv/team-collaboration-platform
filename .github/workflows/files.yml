@@ -1,0 +1,99 @@
+name: Files
+
+on:
+  pull_request:
+    paths:
+      - 'services/files/**'
+      - '.github/workflows/files.yml'
+      - '.tool-versions'
+  push:
+    branches: [main]
+    paths:
+      - 'services/files/**'
+      - '.github/workflows/files.yml'
+      - '.tool-versions'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Files tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/files
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: files_test
+          POSTGRES_PASSWORD: ci-only-files-db-password
+          POSTGRES_DB: files_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U files_test -d files_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIX_ENV: test
+      FILES_DB_HOST: 127.0.0.1
+      FILES_DB_USER: files_test
+      FILES_DB_PASSWORD: ci-only-files-db-password
+      FILES_DB_NAME: files_test
+      FILES_S3_ENDPOINT: http://127.0.0.1:9000
+      MINIO_BUCKET: sonimbus-files
+      MINIO_ROOT_USER: files-ci
+      MINIO_ROOT_PASSWORD: ci-only-files-minio-password
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Install dependencies
+        run: mix deps.get --check-locked
+      - name: Check format, compilation and Credo
+        run: mix quality
+      - name: Initialize the Files schema
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -U "$FILES_DB_USER" -d "$FILES_DB_NAME" \
+            -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA files'
+          mix ecto.migrate
+      - name: Start MinIO and create the test bucket
+        env:
+          MINIO_RELEASE: RELEASE.2025-09-07T16-13-09Z
+          MINIO_SHA256: 7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f
+        run: |
+          minio_binary="$RUNNER_TEMP/minio"
+          minio_log="$RUNNER_TEMP/minio.log"
+          curl --fail --silent --show-error --location --retry 3 --output "$minio_binary" \
+            "https://github.com/minio/minio/releases/download/$MINIO_RELEASE/minio.linux-amd64.$MINIO_RELEASE"
+          printf '%s  %s\n' "$MINIO_SHA256" "$minio_binary" | sha256sum --check
+          chmod +x "$minio_binary"
+          "$minio_binary" server "$RUNNER_TEMP/minio-data" \
+            --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 > "$minio_log" 2>&1 &
+          if ! curl --fail --silent --show-error --retry 30 --retry-connrefused \
+            --retry-delay 1 --max-time 2 "$FILES_S3_ENDPOINT/minio/health/ready"; then
+            cat "$minio_log"
+            exit 1
+          fi
+          curl --fail --silent --show-error --aws-sigv4 'aws:amz:us-east-1:s3' \
+            --user "$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD" \
+            --request PUT --data-binary '' "$FILES_S3_ENDPOINT/$MINIO_BUCKET"
+      - name: Run tests and enforce coverage
+        run: mix test --cover
+      - name: Upload coverage report
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: files-coverage
+          path: services/files/cover/
+          if-no-files-found: ignore
