@@ -227,6 +227,11 @@ public class CoreApi {
         }
     }
 
+    public VoiceToken createVoiceToken(String channelId) throws ApiException {
+        return data("create-voice-token", send("create-voice-token", "POST",
+                "/channels/" + segment(channelId) + "/voice-token", null), VoiceToken.class);
+    }
+
     public Optional<Profile> myProfile() throws ApiException {
         try {
             return Optional.of(data("get-profile", send("get-profile", "GET", "/me/profile", null), Profile.class));

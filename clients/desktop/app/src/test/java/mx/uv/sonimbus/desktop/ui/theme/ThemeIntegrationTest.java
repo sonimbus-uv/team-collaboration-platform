@@ -56,6 +56,7 @@ import mx.uv.sonimbus.desktop.data.core.MessagePage;
 import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxStore;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
@@ -108,6 +109,7 @@ class ThemeIntegrationTest {
         controllers
                 .register(CoreApi.class, core)
                 .register(RealtimeClient.class, realtime)
+                .register(VoiceService.class, mock(VoiceService.class))
                 .register(OutboxService.class, new OutboxService(mock(OutboxStore.class), session))
                 .register(GoogleService.class, mock(GoogleService.class))
                 .register(

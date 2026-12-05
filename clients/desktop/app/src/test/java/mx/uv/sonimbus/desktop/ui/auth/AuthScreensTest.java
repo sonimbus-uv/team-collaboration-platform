@@ -101,6 +101,8 @@ class AuthScreensTest {
         when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
         controllers
                 .register(CoreApi.class, core)
+                .register(mx.uv.sonimbus.desktop.domain.voice.VoiceService.class,
+                        mock(mx.uv.sonimbus.desktop.domain.voice.VoiceService.class))
                 .register(RealtimeClient.class, mock(RealtimeClient.class))
                 .register(GoogleService.class, google)
                 .register(
