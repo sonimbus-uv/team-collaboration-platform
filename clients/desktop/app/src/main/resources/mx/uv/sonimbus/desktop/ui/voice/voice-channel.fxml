@@ -44,7 +44,7 @@
                 </padding>
                 <Label text="i" styleClass="info-icon" accessibleText="Información"/>
                 <Label fx:id="listenOnlyLabel"
-                    text="Estás en modo solo escucha: puedes oír a los demás, pero no transmitir audio."
+                    text="Estás en modo solo escucha: puedes oír y ver a los demás, pero no transmitir."
                     styleClass="info-text" wrapText="true" minHeight="-Infinity" minWidth="0"
                     maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
             </HBox>
@@ -78,6 +78,13 @@
                 <graphic>
                     <SVGPath fx:id="muteIcon" styleClass="icon-stroke, icon-small"
                         content="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z M5 11a7 7 0 0 0 14 0M12 18v3"/>
+                </graphic>
+            </ToggleButton>
+            <ToggleButton fx:id="cameraToggle" text="Activar cámara"
+                styleClass="button-secondary, button-large, call-button" onAction="#onToggleCamera">
+                <graphic>
+                    <SVGPath styleClass="icon-stroke, icon-small"
+                        content="M3 7h12v10H3Z M15 11l6-4v10l-6-4"/>
                 </graphic>
             </ToggleButton>
             <Button fx:id="leaveButton" text="Salir" styleClass="button-primary, call-button"

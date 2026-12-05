@@ -45,6 +45,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   private CompletableFuture<Room> connectFuture;
   private boolean hasPublishedTracks = false;
+  private final NegotiationGate negotiation = new NegotiationGate();
 
   public RtcClient() {
     this(new RoomOptions());
@@ -69,6 +70,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   /** Disconnect from the room. */
   public void disconnect() {
+    negotiation.reset();
     releaseLocalTracks();
     signalClient.sendLeave();
     signalClient.disconnect();
@@ -248,6 +250,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
     // Initialize RTC engine with ICE servers from join response
     List<IceServerConfig> iceServers = convertIceServers(response.getIceServersList());
     rtcEngine.initialize(iceServers);
+    negotiation.reset();
 
     signalHandler.onJoinResponse(response);
 
@@ -270,11 +273,14 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
         new RtcEngine.SdpCallback() {
           @Override
           public void onSuccess(RTCSessionDescription description) {
-            // Answer set successfully
+            if (negotiation.finish()) {
+              onPublisherNegotiationNeeded();
+            }
           }
 
           @Override
           public void onFailure(String error) {
+            negotiation.reset();
             onError("Failed to set answer: " + error);
           }
         });
@@ -549,7 +555,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   @Override
   public void onPublisherNegotiationNeeded() {
-    if (!hasPublishedTracks) {
+    if (!hasPublishedTracks || !negotiation.begin()) {
       return;
     }
 
@@ -567,6 +573,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
           @Override
           public void onFailure(String error) {
+            negotiation.reset();
             onError("Failed to create offer: " + error);
           }
         });

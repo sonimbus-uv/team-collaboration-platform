@@ -54,6 +54,7 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 | Navegación | Vistas, shell, diálogos, parámetros y control de acceso por sesión. |
 | Apariencia | Claro y Oscuro con cambio inmediato y preferencia local. |
 | Perfil | Cambio de contraseña, logout y vinculación de Google integrados. |
+| Voz | Audio y video de cámara con LiveKit sobre `livekit-sdk/` y token de Core; implementación falsa disponible para pruebas. |
 | Otras áreas | Conservan sus vistas; su presencia no implica conexión con sus servicios. |
 
 ## Requisitos
@@ -66,6 +67,18 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 
 - Maven 3.8.7 o posterior.
 
+- **SDK de LiveKit (`livekit-sdk/`, Gradle).** El escritorio depende de él por coordenadas
+  (`com.github.Trirrin.livekit-java-sdk:rtc:0.1.0-sonimbus.1`), así que antes del primer
+  `mvn -pl app verify`, y cada vez que cambie el fork, hay que publicarlo en `~/.m2` desde la
+  raíz del repositorio:
+
+  ```bash
+  scripts/desktop/build-livekit-sdk.sh
+  ```
+
+  Tarda cerca de un minuto. Los nativos de `webrtc-java` 0.18.0 se eligen por sistema con un
+  perfil de Maven: `linux-x86_64` o `windows-x86_64`.
+
 Los comandos Maven se ejecutan desde `clients/desktop/`. Los scripts de desarrollo
 indican su directorio de ejecución en la sección correspondiente.
 
@@ -76,6 +89,16 @@ mvn -pl app javafx:run
 ```
 
 La clase principal para la ejecución desde el IDE es `mx.uv.sonimbus.desktop.Launcher`.
+
+Los canales de voz transmiten audio y video de cámara (D-31). La cámara inicia apagada, usa el
+primer dispositivo del sistema a 640x480 y la ventana pinta como máximo unos 15 cuadros por segundo
+por participante. La pantalla compartida queda fuera.
+
+La voz usa LiveKit real por defecto. Para ejecutar con la implementación falsa:
+
+```bash
+JAVA_TOOL_OPTIONS=-Dsonimbus.voice=fake mvn -pl app javafx:run
+```
 
 ### URL de Auth Service y de Core Service
 
