@@ -12,6 +12,7 @@
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
+<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.shape.SVGPath?>
 
 
@@ -58,6 +59,12 @@
                         <Tooltip text="Cancelar respuesta"/>
                     </tooltip>
                 </Button>
+            </HBox>
+
+            <HBox fx:id="attachmentRow" spacing="8" managed="false" visible="false">
+                <ImageView fx:id="attachmentPreview" preserveRatio="true"/>
+                <Label fx:id="attachmentLabel"/>
+                <Button fx:id="removeAttachment" text="Quitar adjunto" styleClass="button-secondary"/>
             </HBox>
 
             <!-- Campo antes que su Label para que labelFor resuelva -->

@@ -46,6 +46,7 @@
                     <ColumnConstraints/>
                     <ColumnConstraints/>
                     <ColumnConstraints/>
+                    <ColumnConstraints/>
                 </columnConstraints>
 
                 <TextField fx:id="searchField" promptText="Nombre del archivo"
@@ -83,9 +84,14 @@
                 <Label text="Fecha" labelFor="$dateCombo" styleClass="filter-label"
                     GridPane.rowIndex="0" GridPane.columnIndex="2"/>
 
+                <ComboBox fx:id="channelCombo" prefWidth="190" accessibleText="Filtrar por canal"
+                    onAction="#onApplyFilters" GridPane.rowIndex="1" GridPane.columnIndex="3"/>
+                <Label text="Canal" labelFor="$channelCombo" styleClass="filter-label"
+                    GridPane.rowIndex="0" GridPane.columnIndex="3"/>
+
                 <!-- Modo de vista -->
                 <HBox styleClass="segmented" accessibleText="Vista" GridPane.rowIndex="1"
-                    GridPane.columnIndex="3">
+                    GridPane.columnIndex="4">
                     <ToggleButton fx:id="listViewToggle" text="Lista" selected="true"
                         toggleGroup="$viewModeGroup" styleClass="button-secondary, segment-left"
                         accessibleText="Ver como lista" onAction="#onViewModeChanged"/>
@@ -124,8 +130,6 @@
                                     prefWidth="140"/>
                                 <TableColumn fx:id="dateColumn" text="Fecha" prefWidth="120"/>
                                 <TableColumn fx:id="sizeColumn" text="Tamaño" prefWidth="90"/>
-                                <TableColumn fx:id="actionsColumn" text="Acciones" prefWidth="110"
-                                    sortable="false"/>
                             </columns>
                         </TableView>
 

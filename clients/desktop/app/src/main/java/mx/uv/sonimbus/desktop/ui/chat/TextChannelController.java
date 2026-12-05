@@ -2,14 +2,20 @@ package mx.uv.sonimbus.desktop.ui.chat;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.ListView;
@@ -18,6 +24,9 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.stage.FileChooser;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Message;
 import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
@@ -34,6 +43,7 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
 
     static final int PAGE_SIZE = 50;
     static final int CONTENT_MAX = 4000;
+    private static final long MAX_ATTACHMENT_BYTES = 25_000_000;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM, HH:mm")
             .withZone(ZoneId.systemDefault());
 
@@ -46,6 +56,15 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
     private ChannelConnection connection;
     private boolean joinedBefore;
     private boolean closed;
+    private Path attachmentPath;
+    private String attachmentFileId;
+    private String attachmentMessageId;
+    private boolean sendingAttachment;
+    private boolean accessDenied;
+    @FXML private Label attachmentLabel;
+    @FXML private ImageView attachmentPreview;
+    @FXML private Button removeAttachment;
+    @FXML private HBox attachmentRow;
 
     @FXML private ListView<ChatEntry> messagesList;
     @FXML private Label emptyMessagesLabel;
@@ -71,7 +90,7 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
     @FXML
     private void initialize() {
         timeline = new ChatTimeline(messagesList.getItems());
-        messagesList.setCellFactory(list -> new MessageCell(this::discard));
+        messagesList.setCellFactory(list -> new MessageCell(this::discard, this::downloadAttachment));
         messagesList.getItems().addListener((ListChangeListener<ChatEntry>) change ->
                 showEmptyState());
         messageField.setTextFormatter(new TextFormatter<String>(change ->
@@ -81,7 +100,8 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
                 close();
             }
         });
-        attachButton.setDisable(true);
+        removeAttachment.setOnAction(event -> clearAttachment());
+        clearAttachment();
     }
 
     @Override
@@ -101,12 +121,23 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
 
     private void loadHistory() {
         String channelId = params.channel().id();
-        tasks.run(() -> core.listMessages(channelId, null, PAGE_SIZE), page -> {
+        String target = joinedBefore ? null : params.messageId();
+        tasks.run(() -> target == null
+                ? core.listMessages(channelId, null, PAGE_SIZE)
+                : core.messagesAround(channelId, target, PAGE_SIZE), page -> {
             if (closed) {
                 return;
             }
             ChatTimeline.oldestFirst(page.data()).forEach(this::accept);
             scrollToEnd();
+            if (target != null) {
+                messagesList.getItems().stream()
+                        .filter(entry -> entry.message() != null && target.equals(entry.message().id()))
+                        .findFirst().ifPresent(entry -> {
+                            messagesList.getSelectionModel().select(entry);
+                            messagesList.scrollTo(entry);
+                        });
+            }
             showEmptyState();
         }, error -> {
             if (!closed) {
@@ -160,7 +191,14 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
     @FXML
     private void onSend() {
         String text = messageField.getText() == null ? "" : messageField.getText().strip();
-        if (text.isEmpty() || params == null) {
+        if (params == null || accessDenied || sendingAttachment) {
+            return;
+        }
+        if (attachmentPath != null) {
+            sendAttachment(text);
+            return;
+        }
+        if (text.isEmpty()) {
             return;
         }
         String channelId = params.channel().id();
@@ -225,6 +263,107 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
 
     @FXML
     private void onAttachFile() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Adjuntar archivo");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Archivos permitidos",
+                "*.png", "*.jpg", "*.jpeg", "*.webp", "*.pdf", "*.txt", "*.csv",
+                "*.docx", "*.xlsx", "*.pptx", "*.odt", "*.ods", "*.odp", "*.zip"));
+        File selected = chooser.showOpenDialog(messagesList.getScene().getWindow());
+        if (selected == null) {
+            return;
+        }
+        if (selected.length() < 1 || selected.length() > MAX_ATTACHMENT_BYTES) {
+            Dialogs.showError(messagesList, "El archivo debe pesar entre 1 byte y 25 MB.");
+            return;
+        }
+        clearAttachment();
+        attachmentPath = selected.toPath();
+        attachmentMessageId = UUID.randomUUID().toString();
+        attachmentLabel.setText(selected.getName() + " · " + selected.length() + " bytes");
+        String filename = selected.getName().toLowerCase(Locale.ROOT);
+        if (filename.endsWith(".png") || filename.endsWith(".jpg") || filename.endsWith(".jpeg")) {
+            attachmentPreview.setImage(new Image(selected.toURI().toString(), 64, 64, true, true, true));
+        }
+        attachmentRow.setVisible(true);
+        attachmentRow.setManaged(true);
+    }
+
+    private void sendAttachment(String content) {
+        setSendingAttachment(true);
+        if (attachmentFileId != null) {
+            publishAttachment(content);
+            return;
+        }
+        Path selected = attachmentPath;
+        String channelId = params.channel().id();
+        tasks.run(() -> core.uploadFile(channelId, selected), fileId -> {
+            if (closed) {
+                return;
+            }
+            attachmentFileId = fileId;
+            publishAttachment(content);
+        }, error -> attachmentFailed("No se pudo subir el archivo. Pulsa Enviar para reintentar."));
+    }
+
+    private void publishAttachment(String content) {
+        connection.send(attachmentMessageId, content, attachmentFileId).whenComplete((message, error) ->
+                Platform.runLater(() -> {
+                    if (closed) {
+                        return;
+                    }
+                    if (error != null) {
+                        attachmentFailed("No se pudo publicar el adjunto. Pulsa Enviar para reintentar.");
+                        return;
+                    }
+                    accept(message);
+                    messageField.clear();
+                    clearAttachment();
+                    setSendingAttachment(false);
+                }));
+    }
+
+    private void attachmentFailed(String notice) {
+        if (!closed) {
+            setSendingAttachment(false);
+            Dialogs.showError(messagesList, notice);
+        }
+    }
+
+    private void setSendingAttachment(boolean sending) {
+        sendingAttachment = sending;
+        sendButton.setDisable(sending || accessDenied);
+        attachButton.setDisable(sending || accessDenied);
+        removeAttachment.setDisable(sending);
+        messageField.setDisable(sending);
+    }
+
+    private void clearAttachment() {
+        attachmentPath = null;
+        attachmentFileId = null;
+        attachmentMessageId = null;
+        attachmentPreview.setImage(null);
+        attachmentRow.setVisible(false);
+        attachmentRow.setManaged(false);
+    }
+
+    private void downloadAttachment(String fileId) {
+        tasks.run(() -> core.downloadFile(fileId), file -> {
+            if (closed) {
+                return;
+            }
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Guardar archivo");
+            chooser.setInitialFileName(file.filename());
+            File target = chooser.showSaveDialog(messagesList.getScene().getWindow());
+            if (target != null) {
+                tasks.run(() -> Files.write(target.toPath(), file.contents()), saved -> { },
+                        error -> Dialogs.showError(messagesList, "No se pudo guardar el archivo."));
+            }
+        }, error -> {
+            if (!closed) {
+                Dialogs.showError(messagesList, CoreMessages.forError(error));
+            }
+        });
     }
 
     @FXML
@@ -287,7 +426,9 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
         public void onAccessDenied() {
             Platform.runLater(() -> {
                 if (!closed) {
+                    accessDenied = true;
                     sendButton.setDisable(true);
+                    attachButton.setDisable(true);
                     setStatus("sin acceso");
                     Dialogs.showError(messagesList, CoreMessages.NOT_FOUND);
                 }
@@ -299,10 +440,11 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
         private final Label author = new Label();
         private final Label time = new Label();
         private final Label text = new Label();
+        private final Hyperlink attachment = new Hyperlink("Descargar archivo adjunto");
         private final ContextMenu menu = new ContextMenu();
-        private final VBox box = new VBox(2, new HBox(8, author, time), text);
+        private final VBox box = new VBox(2, new HBox(8, author, time), text, attachment);
 
-        MessageCell(Consumer<ChatEntry> onDiscard) {
+        MessageCell(Consumer<ChatEntry> onDiscard, Consumer<String> onDownload) {
             MenuItem discard = new MenuItem("Descartar mensaje");
             discard.setOnAction(event -> {
                 if (getItem() != null) {
@@ -310,6 +452,12 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
                 }
             });
             menu.getItems().add(discard);
+            attachment.setOnAction(event -> {
+                ChatEntry entry = getItem();
+                if (entry != null && entry.message() != null && entry.message().fileId() != null) {
+                    onDownload.accept(entry.message().fileId());
+                }
+            });
             author.getStyleClass().add("message-author");
             time.getStyleClass().add("message-time");
             text.setWrapText(true);
@@ -341,6 +489,10 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
                 text.getStyleClass().add(message.deleted() ? "message-deleted" : "message-text");
             }
             text.setText(entry.isPending() || !entry.message().deleted() ? entry.text() : "Mensaje eliminado");
+            boolean hasAttachment = !entry.isPending() && !entry.message().deleted()
+                    && entry.message().fileId() != null;
+            attachment.setVisible(hasAttachment);
+            attachment.setManaged(hasAttachment);
             setGraphic(box);
             setAccessibleText(author.getText() + ", " + time.getText() + ": " + text.getText());
         }
