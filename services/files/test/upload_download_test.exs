@@ -5,7 +5,7 @@ defmodule SonimbusFiles.UploadDownloadTest do
   import Plug.Test
   import Ecto.Query
 
-  alias SonimbusFiles.{Attachment, Repo, Storage}
+  alias SonimbusFiles.{Attachment, Repo, SessionRevocation, Storage}
   alias SonimbusFiles.Auth.Revocations
   alias SonimbusFiles.Http.{AttachmentRouter, Router}
 
@@ -55,7 +55,7 @@ defmodule SonimbusFiles.UploadDownloadTest do
         Repo.delete!(attachment)
       end
 
-      if revocation = Repo.get(Revocations.Record, identity.session_id) do
+      if revocation = Repo.get(SessionRevocation, identity.session_id) do
         Repo.delete!(revocation)
       end
     end)

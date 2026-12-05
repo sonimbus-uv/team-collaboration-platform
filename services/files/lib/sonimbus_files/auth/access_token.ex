@@ -1,5 +1,8 @@
 defmodule SonimbusFiles.Auth.AccessToken do
+  @moduledoc false
+
   alias SonimbusFiles.Auth.PublicKeys
+  alias SonimbusFiles.Failure
 
   @audience "sonimbus-files"
   @max_token_bytes 8_192
@@ -21,7 +24,7 @@ defmodule SonimbusFiles.Auth.AccessToken do
          true <- :crypto.verify(:eddsa, :none, signing_input, signature, [key, :ed25519]) do
       {:ok, identity}
     else
-      {:error, :unavailable} = failure -> failure
+      {:error, %Failure{}} = failure -> failure
       _invalid -> {:error, :unauthorized}
     end
   end
@@ -29,7 +32,7 @@ defmodule SonimbusFiles.Auth.AccessToken do
   def verify(_token), do: {:error, :unauthorized}
 
   defp configured_issuer(issuer) when is_binary(issuer) and issuer != "", do: {:ok, issuer}
-  defp configured_issuer(_issuer), do: {:error, :unavailable}
+  defp configured_issuer(_issuer), do: Failure.error(:auth, :verify_access_token, :missing_issuer)
 
   defp validate_header(%{"alg" => "EdDSA", "typ" => "at+jwt", "kid" => key_id} = header)
        when is_binary(key_id) and key_id != "" do

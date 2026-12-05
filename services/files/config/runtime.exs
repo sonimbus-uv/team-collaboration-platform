@@ -12,6 +12,7 @@ if url = System.get_env("FILES_AMQP_URL") do
 end
 
 config :sonimbus_files, SonimbusFiles.Repo,
+  log: false,
   username: System.get_env("FILES_DB_USER", "files_service"),
   password: System.fetch_env!("FILES_DB_PASSWORD"),
   hostname: System.get_env("FILES_DB_HOST", "localhost"),

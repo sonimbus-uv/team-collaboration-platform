@@ -1,9 +1,12 @@
 defmodule SonimbusFiles.Http.AttachmentRouter do
+  @moduledoc "Handles internal attachment validation requests from the gateway."
+
   use Plug.Router
 
   alias SonimbusFiles.AttachmentLookup
   alias SonimbusFiles.Http.Response
 
+  plug(Plug.RequestId)
   plug(:match)
   plug(:dispatch)
 
@@ -38,15 +41,13 @@ defmodule SonimbusFiles.Http.AttachmentRouter do
          {:ok, file_id} <- cast_id(file_id),
          {:ok, channel_id} <- cast_id(channel_id),
          {:ok, author_id} <- cast_id(author_id),
-         {:ok, details} <- AttachmentLookup.ready_for_message(file_id, channel_id, author_id) do
-      data = if details, do: Map.put(details, :allowed, true), else: %{allowed: false}
-
+         {:ok, data} <- AttachmentLookup.check_for_message(file_id, channel_id, author_id) do
       conn
       |> put_resp_header("cache-control", "no-store")
       |> put_resp_content_type("application/json")
       |> send_resp(200, Jason.encode!(%{data: data}))
     else
-      {:error, :unavailable} -> Response.error(conn, :unavailable)
+      {:error, reason} -> Response.error(conn, reason)
       _invalid -> Response.error(conn, :not_found)
     end
   end

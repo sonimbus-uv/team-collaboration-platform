@@ -1,4 +1,6 @@
 defmodule SonimbusFiles.FileFormat do
+  @moduledoc "Identifies the formats accepted for attachment uploads."
+
   @media_types %{
     ".png" => "image/png",
     ".jpg" => "image/jpeg",

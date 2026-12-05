@@ -1,4 +1,6 @@
 defmodule SonimbusFiles.Auth.Identity do
+  @moduledoc "Authenticates an access token and checks whether its session is active."
+
   alias SonimbusFiles.Auth.{AccessToken, Revocations, SessionCheck}
 
   def authenticate(token) do

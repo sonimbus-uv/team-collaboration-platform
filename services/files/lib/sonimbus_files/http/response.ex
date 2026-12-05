@@ -1,5 +1,9 @@
 defmodule SonimbusFiles.Http.Response do
+  @moduledoc "Renders Files HTTP responses and logs failures with request context."
+
   import Plug.Conn
+
+  alias SonimbusFiles.Failure
 
   @errors %{
     unauthorized: {401, "unauthorized", "An active session is required."},
@@ -23,6 +27,11 @@ defmodule SonimbusFiles.Http.Response do
     |> put_resp_header("x-content-type-options", "nosniff")
     |> put_resp_header("cache-control", "no-store")
     |> send_resp(200, contents)
+  end
+
+  def error(conn, %Failure{} = failure) do
+    Failure.log(failure)
+    error(conn, :unavailable)
   end
 
   def error(conn, reason) do

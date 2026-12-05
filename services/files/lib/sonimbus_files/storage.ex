@@ -1,4 +1,8 @@
 defmodule SonimbusFiles.Storage do
+  @moduledoc false
+
+  alias SonimbusFiles.{DependencyHttp, Failure}
+
   @spec put(String.t(), binary(), String.t()) :: :ok | {:error, term()}
   def put(key, contents, media_type) when is_binary(contents) do
     case request(:put, key, body: contents, headers: [{"content-type", media_type}]) do
@@ -29,7 +33,7 @@ defmodule SonimbusFiles.Storage do
     secret = System.get_env("MINIO_ROOT_PASSWORD")
 
     if access_key in [nil, ""] or secret in [nil, ""] do
-      {:error, :missing_storage_credentials}
+      Failure.error(:object_storage, method, :missing_credentials)
     else
       endpoint = config |> Keyword.fetch!(:endpoint) |> String.trim_trailing("/")
       segments = [Keyword.fetch!(config, :bucket) | String.split(key, "/")]
@@ -51,6 +55,9 @@ defmodule SonimbusFiles.Storage do
         retry: false
       ]
 
+      request_id_header = DependencyHttp.request_id_header()
+      options = Keyword.update(options, :headers, request_id_header, &(&1 ++ request_id_header))
+
       case Req.request(request_options ++ options) do
         {:ok, %Req.Response{status: status} = response} when status in 200..299 ->
           {:ok, response}
@@ -59,10 +66,10 @@ defmodule SonimbusFiles.Storage do
           {:error, :not_found}
 
         {:ok, %Req.Response{status: status}} ->
-          {:error, {:storage_http_status, status}}
+          Failure.error(:object_storage, method, :unexpected_status, status: status)
 
-        {:error, %{__struct__: type}} ->
-          {:error, {:storage_request_failed, type}}
+        {:error, exception} ->
+          DependencyHttp.transport_failure(:object_storage, method, exception)
       end
     end
   end

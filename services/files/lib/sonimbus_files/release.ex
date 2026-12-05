@@ -1,4 +1,6 @@
 defmodule SonimbusFiles.Release do
+  @moduledoc "Runs database migrations from the Files release."
+
   def migrate do
     Application.load(:sonimbus_files)
 

@@ -1,24 +1,35 @@
 defmodule SonimbusFiles.Download do
-  alias SonimbusFiles.{Attachment, ChannelPermissions, Repo, Storage}
+  @moduledoc false
+
+  alias SonimbusFiles.{ChannelPermissions, Failure, Storage}
+  alias SonimbusFiles.Repositories.Attachments
 
   def fetch(file_id, user_id) do
-    with %Attachment{} = attachment <- Repo.get(Attachment, file_id),
+    with {:ok, attachment} <- Attachments.fetch(file_id),
          :ok <- ChannelPermissions.authorize(user_id, attachment.channel_id, :download_file),
          :ready <- attachment.status,
          {:ok, contents} <- read_object(attachment) do
       {:ok, attachment.original_name, contents}
     else
-      state when state in [nil, :pending] -> {:error, :not_found}
+      :pending -> {:error, :not_found}
+      {:error, %Failure{} = failure} -> {:error, %{failure | attachment_id: file_id}}
       {:error, _reason} = failure -> failure
     end
-  rescue
-    DBConnection.ConnectionError -> {:error, :unavailable}
   end
 
   defp read_object(attachment) do
     case Storage.get(attachment.object_key) do
-      {:ok, contents} when byte_size(contents) == attachment.size_bytes -> {:ok, contents}
-      _failure -> {:error, :unavailable}
+      {:ok, contents} when is_binary(contents) and byte_size(contents) == attachment.size_bytes ->
+        {:ok, contents}
+
+      {:ok, _contents} ->
+        Failure.error(:object_storage, :read_attachment, :size_mismatch)
+
+      {:error, :not_found} ->
+        Failure.error(:object_storage, :read_attachment, :missing_object)
+
+      {:error, _reason} = failure ->
+        failure
     end
   end
 end

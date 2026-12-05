@@ -1,10 +1,10 @@
 defmodule SonimbusFiles.PendingUploadCleanup do
+  @moduledoc false
+
   use GenServer
 
-  import Ecto.Query, only: [from: 2]
-  require Logger
-
-  alias SonimbusFiles.{Attachment, Repo, Storage}
+  alias SonimbusFiles.{Failure, PendingUploads}
+  alias SonimbusFiles.Repositories.Attachments
 
   @interval_ms :timer.minutes(10)
   @pending_max_age_seconds 24 * 60 * 60
@@ -26,53 +26,16 @@ defmodule SonimbusFiles.PendingUploadCleanup do
   end
 
   def clean_expired(cutoff) do
-    expired =
-      from attachment in Attachment,
-        where: attachment.status == :pending and attachment.inserted_at < ^cutoff
-
-    expired
-    |> oldest_batch()
-    |> Enum.each(&discard_pending(expired, &1))
-  rescue
-    error in [DBConnection.ConnectionError, Postgrex.Error] ->
-      Logger.warning("Files could not clean pending uploads: #{inspect(error.__struct__)}")
+    case Attachments.expired_pending_ids(cutoff, @batch_size) do
+      {:ok, attachment_ids} -> Enum.each(attachment_ids, &discard_expired(&1, cutoff))
+      {:error, failure} -> Failure.log(failure)
+    end
   end
 
-  defp oldest_batch(expired) do
-    Repo.all(
-      from attachment in expired,
-        order_by: [asc: attachment.inserted_at, asc: attachment.id],
-        limit: @batch_size,
-        select: attachment.id
-    )
-  end
-
-  defp discard_pending(expired, id) do
-    result =
-      Repo.transact(fn ->
-        query =
-          from attachment in expired, where: attachment.id == ^id, lock: "FOR UPDATE SKIP LOCKED"
-
-        case Repo.one(query) do
-          nil ->
-            {:ok, :skipped}
-
-          attachment ->
-            with :ok <- Storage.delete(attachment.object_key) do
-              Repo.delete(attachment)
-            else
-              {:error, :not_found} -> Repo.delete(attachment)
-              {:error, _reason} = failure -> failure
-            end
-        end
-      end)
-
-    case result do
-      {:ok, _attachment_or_skip} ->
-        :ok
-
-      {:error, reason} ->
-        Logger.warning("Files could not discard a pending upload: #{inspect(reason)}")
+  defp discard_expired(attachment_id, cutoff) do
+    case Attachments.with_expired_pending_lock(attachment_id, cutoff, &PendingUploads.discard/1) do
+      {:ok, _result} -> :ok
+      {:error, failure} -> Failure.log(failure, attachment_id: attachment_id)
     end
   end
 

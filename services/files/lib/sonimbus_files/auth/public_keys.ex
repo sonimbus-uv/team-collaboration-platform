@@ -1,5 +1,7 @@
 defmodule SonimbusFiles.Auth.PublicKeys do
-  @timeout_ms 1_500
+  @moduledoc false
+
+  alias SonimbusFiles.{DependencyHttp, Failure}
 
   def fetch(url, key_id) when is_binary(url) and url != "" do
     case URI.parse(url) do
@@ -11,34 +13,22 @@ defmodule SonimbusFiles.Auth.PublicKeys do
         fetch_key(uri, key_id)
 
       _invalid ->
-        {:error, :unavailable}
+        invalid_configuration()
     end
   end
 
-  def fetch(_url, _key_id), do: {:error, :unavailable}
+  def fetch(_url, _key_id), do: invalid_configuration()
+
+  defp invalid_configuration, do: Failure.error(:auth, :fetch_jwks, :invalid_configuration)
 
   defp fetch_key(url, key_id) do
-    case Req.get(url,
-           connect_options: connection_options(),
-           receive_timeout: @timeout_ms,
-           compressed: false,
-           redirect: false,
-           retry: false
-         ) do
-      {:ok, %Req.Response{status: 200, body: %{"keys" => [_ | _] = keys}}} when is_list(keys) ->
-        select_key(keys, key_id)
-
-      _failure ->
-        {:error, :unavailable}
-    end
-  end
-
-  defp connection_options do
     config = Application.fetch_env!(:sonimbus_files, SonimbusFiles.Auth.AccessToken)
+    options = DependencyHttp.options(config[:jwks_ca_file])
 
-    case config[:jwks_ca_file] do
-      nil -> [timeout: @timeout_ms]
-      path -> [timeout: @timeout_ms, transport_opts: [cacertfile: path]]
+    case url |> Req.get(options) |> DependencyHttp.json_body(:auth, :fetch_jwks) do
+      {:ok, %{"keys" => [_ | _] = keys}} when is_list(keys) -> select_key(keys, key_id)
+      {:ok, _body} -> Failure.error(:auth, :fetch_jwks, :invalid_response)
+      {:error, _reason} = failure -> failure
     end
   end
 
@@ -46,7 +36,7 @@ defmodule SonimbusFiles.Auth.PublicKeys do
     case Enum.filter(keys, &match?(%{"kid" => ^key_id}, &1)) do
       [key] -> decode_key(key)
       [] -> {:error, :unauthorized}
-      _duplicates -> {:error, :unavailable}
+      _duplicates -> Failure.error(:auth, :fetch_jwks, :duplicate_key_id)
     end
   end
 
@@ -58,9 +48,11 @@ defmodule SonimbusFiles.Auth.PublicKeys do
          {:ok, <<_::256>> = public_key} <- Base.url_decode64(encoded_key, padding: false) do
       {:ok, public_key}
     else
-      _invalid -> {:error, :unavailable}
+      _invalid -> invalid_key()
     end
   end
 
-  defp decode_key(_key), do: {:error, :unavailable}
+  defp decode_key(_key), do: invalid_key()
+
+  defp invalid_key, do: Failure.error(:auth, :fetch_jwks, :invalid_public_key)
 end

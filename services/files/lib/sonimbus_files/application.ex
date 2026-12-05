@@ -1,4 +1,6 @@
 defmodule SonimbusFiles.Application do
+  @moduledoc "Starts Files and its configured background workers and HTTP listeners."
+
   use Application
 
   @impl true
@@ -39,7 +41,7 @@ defmodule SonimbusFiles.Application do
 
       config ->
         [
-          SonimbusFiles.Auth.Revocations,
+          SonimbusFiles.RevocationCleanup,
           {SonimbusFiles.RevocationConsumer, Keyword.fetch!(config, :url)}
         ]
     end

@@ -1,11 +1,15 @@
 defmodule SonimbusFiles.Http.MultipartUpload do
+  @moduledoc "Parses a single file from a size-limited multipart request."
+
+  alias Plug.Conn.Utils
   alias Plug.Parsers
+  alias SonimbusFiles.Failure
   alias SonimbusFiles.Upload
 
   def parse(conn) do
     with [content_type] <- Plug.Conn.get_req_header(conn, "content-type"),
          {:ok, "multipart", "form-data", %{"boundary" => boundary}}
-         when boundary != "" <- Plug.Conn.Utils.content_type(content_type) do
+         when boundary != "" <- Utils.content_type(content_type) do
       parse_body(conn)
     else
       _invalid -> {:error, :invalid_upload}
@@ -36,8 +40,19 @@ defmodule SonimbusFiles.Http.MultipartUpload do
         {:error, :invalid_upload}
     end
   rescue
-    Parsers.RequestTooLargeError -> {:error, :file_too_large}
-    Plug.UploadError -> {:error, :unavailable}
-    _exception in [Parsers.BadEncodingError, Parsers.ParseError] -> {:error, :invalid_upload}
+    Parsers.RequestTooLargeError ->
+      {:error, :file_too_large}
+
+    exception in Plug.UploadError ->
+      Failure.from_exception(
+        :filesystem,
+        :parse_multipart_upload,
+        :temporary_upload_error,
+        exception,
+        __STACKTRACE__
+      )
+
+    _exception in [Parsers.BadEncodingError, Parsers.ParseError] ->
+      {:error, :invalid_upload}
   end
 end

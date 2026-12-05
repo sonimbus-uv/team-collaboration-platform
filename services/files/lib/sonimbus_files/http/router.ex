@@ -4,6 +4,7 @@ defmodule SonimbusFiles.Http.Router do
   alias SonimbusFiles.{Auth.Identity, ChannelPermissions, Download, Upload}
   alias SonimbusFiles.Http.{MultipartUpload, Response}
 
+  plug(Plug.RequestId)
   plug(:match)
   plug(:dispatch)
 
@@ -15,8 +16,9 @@ defmodule SonimbusFiles.Http.Router do
     with {:ok, %{user_id: user_id} = identity} <- authenticate(conn),
          {:ok, channel_id} <- resource_id(channel_id),
          :ok <- ChannelPermissions.authorize(user_id, channel_id, :upload_file),
-         {:ok, upload, parsed_conn} <- MultipartUpload.parse(conn),
-         {:ok, file_id} <- Upload.create(upload, channel_id, identity) do
+         {:ok, %Plug.Upload{filename: filename, path: temporary_path}, parsed_conn} <-
+           MultipartUpload.parse(conn),
+         {:ok, file_id} <- Upload.create(filename, temporary_path, channel_id, identity) do
       Response.uploaded(parsed_conn, file_id)
     else
       {:error, reason} -> Response.error(conn, reason)
@@ -36,20 +38,12 @@ defmodule SonimbusFiles.Http.Router do
   match(_, do: Response.error(conn, :not_found))
 
   defp authenticate(conn) do
-    case get_req_header(conn, "authorization") do
-      [header] ->
-        case String.split(header, " ", parts: 2) do
-          [scheme, token] when token != "" ->
-            if String.downcase(scheme) == "bearer",
-              do: Identity.authenticate(token),
-              else: {:error, :unauthorized}
-
-          _invalid ->
-            {:error, :unauthorized}
-        end
-
-      _missing_or_duplicate ->
-        {:error, :unauthorized}
+    with [header] <- get_req_header(conn, "authorization"),
+         [scheme, token] when token != "" <- String.split(header, " ", parts: 2),
+         "bearer" <- String.downcase(scheme) do
+      Identity.authenticate(token)
+    else
+      _invalid -> {:error, :unauthorized}
     end
   end
 
