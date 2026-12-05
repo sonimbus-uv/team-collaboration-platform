@@ -19,7 +19,7 @@ defmodule SonimbusFiles.Auth.PublicKeys do
 
   defp fetch_key(url, key_id) do
     case Req.get(url,
-           connect_options: [timeout: @timeout_ms],
+           connect_options: connection_options(),
            receive_timeout: @timeout_ms,
            compressed: false,
            redirect: false,
@@ -30,6 +30,15 @@ defmodule SonimbusFiles.Auth.PublicKeys do
 
       _failure ->
         {:error, :unavailable}
+    end
+  end
+
+  defp connection_options do
+    config = Application.fetch_env!(:sonimbus_files, SonimbusFiles.Auth.AccessToken)
+
+    case config[:jwks_ca_file] do
+      nil -> [timeout: @timeout_ms]
+      path -> [timeout: @timeout_ms, transport_opts: [cacertfile: path]]
     end
   end
 

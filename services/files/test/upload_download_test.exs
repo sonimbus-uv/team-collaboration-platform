@@ -3,9 +3,11 @@ defmodule SonimbusFiles.UploadDownloadTest do
 
   import Plug.Conn
   import Plug.Test
+  import Ecto.Query
 
   alias SonimbusFiles.{Attachment, Repo, Storage}
-  alias SonimbusFiles.Http.Router
+  alias SonimbusFiles.Auth.Revocations
+  alias SonimbusFiles.Http.{AttachmentRouter, Router}
 
   @boundary "sonimbus-files-test-boundary"
 
@@ -15,7 +17,12 @@ defmodule SonimbusFiles.UploadDownloadTest do
   end
 
   defmodule SessionChecker do
-    def confirm(_identity), do: Process.get(:test_session_result, :ok)
+    def confirm(identity) do
+      case Process.get(:test_session_result, :ok) do
+        result when is_function(result, 1) -> result.(identity)
+        result -> result
+      end
+    end
   end
 
   defmodule Permissions do
@@ -24,7 +31,11 @@ defmodule SonimbusFiles.UploadDownloadTest do
     @impl true
     def check(request) do
       send(self(), {:permission_check, request})
-      Process.get(:test_permission_result, {:ok, true})
+
+      case Process.get(:test_permission_result, {:ok, true}) do
+        result when is_function(result, 1) -> result.(request)
+        result -> result
+      end
     end
   end
 
@@ -38,16 +49,18 @@ defmodule SonimbusFiles.UploadDownloadTest do
     override_config(:channel_permissions, Permissions)
 
     on_exit(fn ->
-      import Ecto.Query
-
       for attachment <-
             Repo.all(from attachment in Attachment, where: attachment.channel_id == ^channel_id) do
         :ok = Storage.delete(attachment.object_key)
         Repo.delete!(attachment)
       end
+
+      if revocation = Repo.get(Revocations.Record, identity.session_id) do
+        Repo.delete!(revocation)
+      end
     end)
 
-    %{channel_id: channel_id, user_id: identity.user_id}
+    %{channel_id: channel_id, user_id: identity.user_id, session_id: identity.session_id}
   end
 
   test "stores an authorized upload and downloads it using the stored channel", context do
@@ -87,6 +100,95 @@ defmodule SonimbusFiles.UploadDownloadTest do
     refute_receive {:permission_check, _request}
   end
 
+  test "Core can associate only a ready attachment from its author and channel", context do
+    %{channel_id: channel_id, user_id: user_id} = context
+    token = "svc_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+    override_config(AttachmentRouter, %{
+      gateway_ip: {127, 0, 0, 1},
+      token_digest: :crypto.hash(:sha256, token)
+    })
+
+    assert %{status: 201, resp_body: body} = upload(channel_id, "data.csv", "a,b")
+    assert %{"data" => %{"file_id" => file_id}} = Jason.decode!(body)
+
+    check = fn channel, author, credential ->
+      query = URI.encode_query(channel_id: channel, author_id: author)
+
+      conn(:get, "/internal/v1/files/#{file_id}/attachment?" <> query)
+      |> put_req_header("authorization", "Bearer " <> credential)
+      |> AttachmentRouter.call(AttachmentRouter.init([]))
+    end
+
+    assert %{status: 401} = check.(channel_id, user_id, "invalid")
+    assert %{status: 200, resp_body: allowed} = check.(channel_id, user_id, token)
+    assert %{"data" => %{"allowed" => true}} = Jason.decode!(allowed)
+
+    assert %{status: 200, resp_body: wrong_channel} = check.(Ecto.UUID.generate(), user_id, token)
+    assert %{"data" => %{"allowed" => false}} = Jason.decode!(wrong_channel)
+
+    assert %{status: 200, resp_body: wrong_author} =
+             check.(channel_id, Ecto.UUID.generate(), token)
+
+    assert %{"data" => %{"allowed" => false}} = Jason.decode!(wrong_author)
+
+    Repo.get!(Attachment, file_id) |> Ecto.Changeset.change(status: :pending) |> Repo.update!()
+    assert %{status: 200, resp_body: pending} = check.(channel_id, user_id, token)
+    assert %{"data" => %{"allowed" => false}} = Jason.decode!(pending)
+  end
+
+  test "pending cleanup deletes staged objects and preserves ready uploads", %{
+    channel_id: channel_id
+  } do
+    assert %{status: 201} = upload(channel_id, "staged.csv", "x,y")
+    assert %{status: 201} = upload(channel_id, "ready.csv", "a,b")
+
+    staged = Repo.get_by!(Attachment, channel_id: channel_id, original_name: "staged.csv")
+    cutoff = ~U[2001-01-01 00:00:00.000000Z]
+    expired_at = DateTime.add(cutoff, -2, :day)
+
+    staged
+    |> Ecto.Changeset.change(status: :pending, inserted_at: expired_at)
+    |> Repo.update!()
+
+    SonimbusFiles.PendingUploadCleanup.clean_expired(cutoff)
+
+    assert Repo.get(Attachment, staged.id) == nil
+    assert {:error, :not_found} = Storage.get(staged.object_key)
+
+    assert %{status: :ready} =
+             Repo.get_by(Attachment, channel_id: channel_id, original_name: "ready.csv")
+  end
+
+  test "discards a staged upload when Auth reports revocation at finalization", context do
+    assert_upload_discards_staged_object(context, fn _identity -> {:error, :unauthorized} end)
+  end
+
+  test "a RabbitMQ revocation prevents finalization even if the Auth response was active",
+       context do
+    assert_upload_discards_staged_object(context, fn identity ->
+      record_revocation(identity.session_id)
+      :ok
+    end)
+  end
+
+  test "a download already authorized for the session finishes after revocation", context do
+    %{channel_id: channel_id, session_id: session_id} = context
+    contents = "a,b\n1,2\n"
+    assert %{status: 201, resp_body: body} = upload(channel_id, "data.csv", contents)
+    assert %{"data" => %{"file_id" => file_id}} = Jason.decode!(body)
+
+    Process.put(:test_permission_result, fn %{action: :download_file} ->
+      record_revocation(session_id)
+      {:ok, true}
+    end)
+
+    path = "/api/v1/files/#{file_id}"
+    assert %{status: 200, resp_body: ^contents} = conn(:get, path) |> authorize() |> dispatch()
+    assert %{status: 401} = conn(:get, path) |> authorize() |> dispatch()
+    assert upload(channel_id, "data.csv", contents).status == 401
+  end
+
   test "fails closed when Core denies access or cannot return a decision", %{
     channel_id: channel_id
   } do
@@ -109,6 +211,32 @@ defmodule SonimbusFiles.UploadDownloadTest do
     override_config(SonimbusFiles.Upload, Keyword.put(config, :max_file_bytes, 8))
 
     assert upload(channel_id, "data.txt", "ninebytes").status == 413
+  end
+
+  defp assert_upload_discards_staged_object(%{channel_id: channel_id}, final_check) do
+    attachments = from attachment in Attachment, where: attachment.channel_id == ^channel_id
+
+    Process.put(:test_session_result, fn identity ->
+      case Repo.one(attachments) do
+        nil ->
+          :ok
+
+        %Attachment{status: :pending, object_key: object_key} ->
+          assert {:ok, "a,b"} = Storage.get(object_key)
+          send(self(), {:staged_upload, object_key})
+          final_check.(identity)
+      end
+    end)
+
+    assert upload(channel_id, "data.csv", "a,b").status == 401
+    assert_received {:staged_upload, object_key}
+    refute Repo.exists?(attachments)
+    assert {:error, :not_found} = Storage.get(object_key)
+  end
+
+  defp record_revocation(session_id) do
+    expiration = DateTime.add(DateTime.utc_now(), 60, :second)
+    assert {:ok, :recorded} = Revocations.record(session_id, expiration)
   end
 
   defp upload(channel_id, filename, contents) do

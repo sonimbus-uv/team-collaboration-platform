@@ -92,6 +92,62 @@ if url = System.get_env("CORE_SESSION_CHECK_URL") do
   }
 end
 
+if files_origin = System.get_env("CORE_FILES_ATTACHMENT_URL") do
+  origin = URI.parse(files_origin)
+
+  unless match?(
+           %URI{scheme: "https", host: host, userinfo: nil, query: nil, fragment: nil}
+           when is_binary(host),
+           origin
+         ) and origin.path in [nil, "", "/"] do
+    raise "CORE_FILES_ATTACHMENT_URL must be an HTTPS origin"
+  end
+
+  credential =
+    "CORE_FILES_ATTACHMENT_TOKEN_FILE" |> System.fetch_env!() |> File.read!() |> String.trim()
+
+  case credential do
+    "svc_" <> encoded ->
+      unless match?({:ok, <<_::256>>}, Base.url_decode64(encoded, padding: false)),
+        do: raise("Invalid Files attachment credential")
+
+    _invalid ->
+      raise "Invalid Files attachment credential"
+  end
+
+  config :core, Core.Messaging.AttachmentAuthority, %{
+    origin: origin,
+    credential: credential,
+    ca_file: System.fetch_env!("CORE_FILES_ATTACHMENT_CA_FILE")
+  }
+end
+
+if address = System.get_env("CORE_FILES_CHECK_IP") do
+  {:ok, ip} = :inet.parse_ipv4_address(String.to_charlist(address))
+
+  {:ok, gateway_ip} =
+    "CORE_FILES_CHECK_GATEWAY_IP"
+    |> System.fetch_env!()
+    |> String.to_charlist()
+    |> :inet.parse_ipv4_address()
+
+  {:ok, <<_::256>> = token_digest} =
+    "CORE_FILES_TOKEN_HASH_FILE"
+    |> System.fetch_env!()
+    |> File.read!()
+    |> String.trim()
+    |> Base.decode16(case: :mixed)
+
+  config :core, CoreWeb.ChannelAccessRouter, %{
+    ip: ip,
+    gateway_ip: gateway_ip,
+    port: String.to_integer(System.get_env("CORE_FILES_CHECK_PORT", "3444")),
+    certfile: System.fetch_env!("CORE_FILES_CHECK_CERT_PATH"),
+    keyfile: System.fetch_env!("CORE_FILES_CHECK_KEY_PATH"),
+    token_digest: token_digest
+  }
+end
+
 livekit_api_key = System.get_env("LIVEKIT_API_KEY")
 livekit_api_secret = System.get_env("LIVEKIT_API_SECRET")
 livekit_url = System.get_env("LIVEKIT_URL")

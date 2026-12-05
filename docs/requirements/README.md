@@ -42,7 +42,7 @@ Contexto mínimo para trabajar cada módulo de forma independiente. Los contrato
 - **Requisitos:** RF-GRP-01 a 08 · RF-MSG-01, 02, 03, 05, 06, 07 · RF-PRJ-01, 02 · RF-NOT-01 · RF-VOZ-01, 02 · RNF-SEG-02, 03, 04 · RNF-REN-01 a 03 · RNF-CON-01, 02 · RNF-DIS-01, 02.
 - **Decisiones:** D-01, D-04, D-05 (ScyllaDB), D-08 (orden en el servidor), D-13 (esquema `core`), D-15 (token de LiveKit).
 - **Escenarios de concurrencia:** del 1 al 8 ([`docs/architecture/`](../architecture/README.md#escenarios-de-concurrencia)).
-- **Produce:** `contracts/openapi/core.yaml`, los canales y eventos WebSocket, `checkAccess` (gRPC) y eventos de dominio en RabbitMQ.
+- **Produce:** `contracts/openapi/core.yaml`, los canales y eventos WebSocket, `checkAccess` por HTTPS privado (D-32) y eventos de dominio en RabbitMQ.
 
 ### File Service
 

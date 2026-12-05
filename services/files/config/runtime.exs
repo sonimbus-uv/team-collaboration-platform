@@ -1,5 +1,16 @@
 import Config
 
+if url = System.get_env("FILES_AMQP_URL") do
+  unless match?(
+           %URI{scheme: scheme, host: host} when scheme in ["amqp", "amqps"] and is_binary(host),
+           URI.parse(url)
+         ) do
+    raise "FILES_AMQP_URL must identify an AMQP broker"
+  end
+
+  config :sonimbus_files, SonimbusFiles.RevocationConsumer, url: url
+end
+
 config :sonimbus_files, SonimbusFiles.Repo,
   username: System.get_env("FILES_DB_USER", "files_service"),
   password: System.fetch_env!("FILES_DB_PASSWORD"),
@@ -20,9 +31,47 @@ config :sonimbus_files, SonimbusFiles.Http.Router,
 
 config :sonimbus_files, SonimbusFiles.Auth.AccessToken,
   issuer: System.get_env("FILES_JWT_ISSUER"),
-  jwks_url: System.get_env("FILES_JWKS_URL")
+  jwks_url: System.get_env("FILES_JWKS_URL"),
+  jwks_ca_file: System.get_env("FILES_JWKS_CA_FILE")
 
 config :sonimbus_files, SonimbusFiles.Auth.SessionCheck,
   url: System.get_env("FILES_AUTH_SESSION_CHECK_URL"),
   service_token_file: System.get_env("FILES_AUTH_SERVICE_TOKEN_FILE"),
   ca_file: System.get_env("FILES_AUTH_CA_FILE")
+
+if url = System.get_env("FILES_CORE_ACCESS_URL") do
+  config :sonimbus_files, :channel_permissions, SonimbusFiles.CoreChannelAccess
+
+  config :sonimbus_files, SonimbusFiles.CoreChannelAccess,
+    url: url,
+    token_file: System.fetch_env!("FILES_CORE_ACCESS_TOKEN_FILE"),
+    ca_file: System.fetch_env!("FILES_CORE_ACCESS_CA_FILE")
+end
+
+if address = System.get_env("FILES_ATTACHMENT_IP") do
+  {:ok, ip} = :inet.parse_address(String.to_charlist(address))
+
+  {:ok, gateway_ip} =
+    "FILES_ATTACHMENT_GATEWAY_IP"
+    |> System.fetch_env!()
+    |> String.to_charlist()
+    |> :inet.parse_address()
+
+  token_digest =
+    "FILES_ATTACHMENT_TOKEN_HASH_FILE"
+    |> System.fetch_env!()
+    |> File.read!()
+    |> String.trim()
+    |> Base.decode16!(case: :mixed)
+
+  unless byte_size(token_digest) == 32, do: raise("Invalid Files attachment credential digest")
+
+  config :sonimbus_files, SonimbusFiles.Http.AttachmentRouter, %{
+    ip: ip,
+    gateway_ip: gateway_ip,
+    token_digest: token_digest,
+    port: String.to_integer(System.get_env("FILES_ATTACHMENT_PORT", "3445")),
+    certfile: System.fetch_env!("FILES_ATTACHMENT_CERT_PATH"),
+    keyfile: System.fetch_env!("FILES_ATTACHMENT_KEY_PATH")
+  }
+end

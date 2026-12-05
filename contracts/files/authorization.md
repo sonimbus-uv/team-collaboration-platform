@@ -16,23 +16,17 @@ devuelve HTTP 503.
 
 ## Comprobación de permisos con Core
 
-Una vez confirmada la sesión, File Service llama a `checkAccess` una vez por
-cada operación de archivo, sin usar una caché de permisos. La llamada utiliza
-una conexión privada y autenticada entre servicios. Core acepta la identidad
-del usuario únicamente si proviene de un servicio autenticado y autorizado
-para solicitar comprobaciones de permisos de archivos.
+Una vez confirmada la sesión, Files consulta `checkAccess` por HTTPS en
+`https://auth-gateway:8446`. Nginx expone esta entrada en la red privada de
+consumidores, verifica el certificado de Core y reenvía la consulta por HTTPS.
+Core verifica la credencial de servicio de Files y evalúa los permisos vigentes
+del usuario en el canal. Las consultas se hacen por operación.
 
-El ejemplo en JSON ilustra los campos con independencia del formato de
-transmisión. Ambos identificadores son UUID obligatorios. Las acciones
-admitidas son `upload_file` y `download_file`.
-
-```json
-{
-  "user_id": "11111111-1111-4111-8111-111111111111",
-  "channel_id": "22222222-2222-4222-8222-222222222222",
-  "action": "upload_file"
-}
-```
+La consulta es `GET /internal/v1/channels/{channel_id}/access` con `user_id`
+y `action=write` para subir o `action=read` para descargar. Los dos
+identificadores son UUID. El encabezado `Authorization: Bearer svc_<secreto>`
+contiene la credencial exclusiva de Files. Véase el
+[OpenAPI privado de Core](../openapi/core-internal.yaml).
 
 En las subidas, File Service toma el identificador del canal de la ruta de la
 solicitud. En las descargas, busca el adjunto por `file_id` y toma el
@@ -43,13 +37,13 @@ con el permiso para la acción solicitada.
 Si Core concede el permiso, devuelve lo siguiente.
 
 ```json
-{"allowed": true}
+{"data":{"allowed":true,"group_id":"33333333-3333-4333-8333-333333333333","role":"member"}}
 ```
 
 Si Core deniega el permiso, devuelve lo siguiente.
 
 ```json
-{"allowed": false, "reason": "insufficient_permissions"}
+{"data":{"allowed":false}}
 ```
 
 File Service solo permite la subida o descarga tras recibir una respuesta
@@ -57,5 +51,13 @@ válida que conceda el permiso. Si Core lo deniega, File Service devuelve
 HTTP 403. Si vence el tiempo de espera, Core está inaccesible o la respuesta
 es inválida, devuelve HTTP 503.
 
-Quedan por definir el esquema de transmisión y las credenciales de servicio
-para la consulta a Core.
+## Validación del adjunto al publicar un mensaje
+
+Core llama a `GET /internal/v1/files/{file_id}/attachment` por la entrada
+privada `https://auth-gateway:8447`. Envía `channel_id` y `author_id`
+como UUID y una credencial Bearer exclusiva de Core. Files verifica que el
+archivo esté listo y pertenezca al canal y autor indicados. Un resultado
+negativo responde `200 {"data":{"allowed":false}}`. Un resultado positivo
+responde `allowed: true` junto con `filename`, `media_type` y `size_bytes`.
+Core usa esos metadatos para el listado del grupo y verifica que cada archivo
+del listado siga asociado a un mensaje visible.

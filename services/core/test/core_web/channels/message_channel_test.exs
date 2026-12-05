@@ -1,5 +1,5 @@
 defmodule CoreWeb.MessageChannelTest do
-  use CoreWeb.ChannelCase, async: true
+  use CoreWeb.ChannelCase, async: false
 
   import Core.Fixtures
   import Core.AccessTokenHelpers
@@ -9,6 +9,14 @@ defmodule CoreWeb.MessageChannelTest do
   require Phoenix.ConnTest
 
   @moduletag :scylla
+
+  defmodule AttachmentAuthority do
+    def check(file_id, channel_id, author_id) do
+      if Application.fetch_env!(:core, :test_attachment) == {file_id, channel_id, author_id},
+        do: {:ok, %{filename: "test.csv", media_type: "text/csv", size_bytes: 3}},
+        else: {:error, :invalid_attachment}
+    end
+  end
 
   setup_all do
     Core.ScyllaHelpers.await_scylla!()
@@ -63,20 +71,42 @@ defmodule CoreWeb.MessageChannelTest do
   test "envía un mensaje con archivo y lo difunde con su file_id", ctx do
     {:ok, _, socket} = subscribe_and_join(ctx.socket, "channel:#{ctx.channel.id}", %{})
     file_id = Ecto.UUID.generate()
+    previous_authority = Application.get_env(:core, :attachment_authority)
+    Application.put_env(:core, :attachment_authority, AttachmentAuthority)
+    Application.put_env(:core, :test_attachment, {file_id, ctx.channel.id, ctx.owner})
 
-    ref =
-      push(socket, "message.create", %{
-        "client_message_id" => Ecto.UUID.generate(),
-        "content" => "",
-        "file_id" => file_id
-      })
+    on_exit(fn ->
+      Application.delete_env(:core, :test_attachment)
 
+      if previous_authority,
+        do: Application.put_env(:core, :attachment_authority, previous_authority),
+        else: Application.delete_env(:core, :attachment_authority)
+    end)
+
+    payload = %{
+      "client_message_id" => Ecto.UUID.generate(),
+      "content" => "",
+      "file_id" => file_id
+    }
+
+    ref = push(socket, "message.create", %{payload | "file_id" => Ecto.UUID.generate()})
+    assert_reply ref, :error, %{type: "invalid-attachment"}
+    refute_broadcast "message.created", _
+
+    ref = push(socket, "message.create", payload)
     assert_reply ref, :ok, %{message: %{id: id, content: "", file_id: ^file_id}}
 
     assert_broadcast "message.created", %{
       type: "message.created",
       payload: %{id: ^id, file_id: ^file_id}
     }
+
+    assert {:ok, %{data: [%{file_id: ^file_id, message_id: ^id}]}} =
+             Core.Messaging.SharedAttachments.list(ctx.group.id, ctx.owner, %{})
+
+    ref = push(socket, "message.create", payload)
+    assert_reply ref, :ok, %{message: %{id: ^id}}
+    refute_broadcast "message.created", _
   end
 
   test "un mensaje sin texto ni archivo es un error de validación", ctx do

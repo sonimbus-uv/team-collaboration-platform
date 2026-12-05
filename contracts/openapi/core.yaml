@@ -480,6 +480,47 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/groups/{group_id}/files:
+    get:
+      summary: Lista los archivos compartidos en canales visibles del grupo (CU-24)
+      description: Orden descendente por fecha de publicación. El cursor puede continuar una página sin resultados visibles.
+      parameters:
+        - { name: group_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: before, in: query, schema: { type: string, format: uuid } }
+        - { name: channel_id, in: query, schema: { type: string, format: uuid } }
+        - { name: media_type, in: query, schema: { type: string } }
+        - { name: filename, in: query, schema: { type: string, maxLength: 255 } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Hasta 30 archivos visibles, con un cursor de continuación.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [file_id, message_id, channel_id, author_id, filename, media_type, size_bytes, shared_at]
+                      properties:
+                        file_id: { type: string, format: uuid }
+                        message_id: { type: string, format: uuid }
+                        channel_id: { type: string, format: uuid }
+                        author_id: { type: string, format: uuid }
+                        author_name: { type: [string, 'null'] }
+                        filename: { type: string }
+                        media_type: { type: string }
+                        size_bytes: { type: integer, minimum: 1 }
+                        shared_at: { type: string, format: date-time }
+                  next_cursor: { type: [string, 'null'], format: uuid }
+        '401': { description: Sesión inválida. }
+        '404': { description: Grupo no disponible para el usuario. }
+        '422': { description: Filtros o cursor inválidos. }
+        '503': { description: Dependencia temporalmente no disponible. }
   /api/v1/groups/{group_id}/channels:
     parameters:
       - $ref: "#/components/parameters/GroupId"

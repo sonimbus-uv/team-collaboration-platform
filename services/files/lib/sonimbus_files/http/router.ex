@@ -7,12 +7,16 @@ defmodule SonimbusFiles.Http.Router do
   plug(:match)
   plug(:dispatch)
 
+  get "/health" do
+    conn |> put_resp_content_type("application/json") |> send_resp(200, ~s({"status":"ok"}))
+  end
+
   post "/api/v1/channels/:channel_id/files" do
-    with {:ok, user_id} <- authenticate(conn),
+    with {:ok, %{user_id: user_id} = identity} <- authenticate(conn),
          {:ok, channel_id} <- resource_id(channel_id),
          :ok <- ChannelPermissions.authorize(user_id, channel_id, :upload_file),
          {:ok, upload, parsed_conn} <- MultipartUpload.parse(conn),
-         {:ok, file_id} <- Upload.create(upload, channel_id, user_id) do
+         {:ok, file_id} <- Upload.create(upload, channel_id, identity) do
       Response.uploaded(parsed_conn, file_id)
     else
       {:error, reason} -> Response.error(conn, reason)
@@ -20,7 +24,7 @@ defmodule SonimbusFiles.Http.Router do
   end
 
   get "/api/v1/files/:file_id" do
-    with {:ok, user_id} <- authenticate(conn),
+    with {:ok, %{user_id: user_id}} <- authenticate(conn),
          {:ok, file_id} <- resource_id(file_id),
          {:ok, filename, contents} <- Download.fetch(file_id, user_id) do
       Response.download(conn, filename, contents)

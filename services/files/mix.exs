@@ -9,6 +9,7 @@ defmodule SonimbusFiles.MixProject do
       start_permanent: Mix.env() == :prod,
       deps: [
         {:bandit, "~> 1.5"},
+        {:broadway_rabbitmq, "~> 0.8.2"},
         {:ecto_sql, "~> 3.13"},
         {:jason, "~> 1.4"},
         {:plug, "~> 1.20"},

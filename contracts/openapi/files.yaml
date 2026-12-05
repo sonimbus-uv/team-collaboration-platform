@@ -24,7 +24,9 @@ paths:
         Accepts one file up to 25 MB (25,000,000 bytes), excluding multipart
         overhead. Supported formats are PNG, JPEG, WebP, PDF, TXT, CSV, DOCX,
         XLSX, PPTX, ODT, ODS, ODP, and ZIP. File Service validates the file
-        content. The attachment ID is returned once the file is available for download.
+        content. Before making the attachment available, Files checks the Auth
+        session again. A session revoked by that point receives a 401 and the
+        attachment stays unavailable.
       requestBody:
         required: true
         content:
@@ -68,7 +70,8 @@ paths:
       summary: Download a complete file
       description: >-
         File Service checks download permission against the channel recorded in
-        the attachment metadata.
+        the attachment metadata. A download already authorized for the session
+        can finish after revocation. Subsequent requests require an active session.
       responses:
         "200":
           description: File bytes
@@ -97,5 +100,5 @@ components:
       description: Core denied the requested action.
     Unavailable:
       description: >-
-        File Service could not confirm authorization because Auth or Core was
-        unavailable, timed out, or returned an invalid response. The operation is denied.
+        File Service could not confirm authorization or complete the operation
+        because a dependency was unavailable or returned an invalid response.

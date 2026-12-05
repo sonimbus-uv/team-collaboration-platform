@@ -3,10 +3,46 @@ defmodule SonimbusFiles.Application do
 
   @impl true
   def start(_type, _args) do
-    Supervisor.start_link([SonimbusFiles.Repo, http_server()],
+    children =
+      [SonimbusFiles.Repo, SonimbusFiles.PendingUploadCleanup, http_server()] ++
+        revocation_workers() ++ attachment_listener()
+
+    Supervisor.start_link(children,
       strategy: :one_for_one,
       name: SonimbusFiles.Supervisor
     )
+  end
+
+  defp attachment_listener do
+    case Application.get_env(:sonimbus_files, SonimbusFiles.Http.AttachmentRouter) do
+      nil ->
+        []
+
+      config ->
+        listener =
+          {Bandit,
+           scheme: :https,
+           plug: SonimbusFiles.Http.AttachmentRouter,
+           ip: config.ip,
+           port: config.port,
+           certfile: config.certfile,
+           keyfile: config.keyfile}
+
+        [Supervisor.child_spec(listener, id: SonimbusFiles.Http.AttachmentRouter)]
+    end
+  end
+
+  defp revocation_workers do
+    case Application.get_env(:sonimbus_files, SonimbusFiles.RevocationConsumer) do
+      nil ->
+        []
+
+      config ->
+        [
+          SonimbusFiles.Auth.Revocations,
+          {SonimbusFiles.RevocationConsumer, Keyword.fetch!(config, :url)}
+        ]
+    end
   end
 
   defp http_server do
