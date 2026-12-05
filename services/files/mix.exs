@@ -7,9 +7,13 @@ defmodule SonimbusFiles.MixProject do
       version: "0.1.0",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
+      aliases: [
+        quality: ["format --check-formatted", "compile --warnings-as-errors", "credo --strict"]
+      ],
       deps: [
         {:bandit, "~> 1.5"},
         {:broadway_rabbitmq, "~> 0.8.2"},
+        {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
         {:ecto_sql, "~> 3.13"},
         {:jason, "~> 1.4"},
         {:plug, "~> 1.20"},
