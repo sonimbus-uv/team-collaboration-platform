@@ -45,24 +45,22 @@ Ver la trazabilidad completa en [`docs/requirements/`](../../docs/requirements/R
 
 El primer corte del CU-29 incluye deduplicación transaccional y conteo diario
 por grupo. La consulta HTTP requiere configurar Auth y Core. La ingesta consume el evento
-`message.created` de Core mediante RabbitMQ. La consulta de mensajes se
-exporta en PDF o CSV desde la misma copia firmada que recibió el cliente.
-Reports implementa participación y tareas por estado y recibe sus eventos
-por RabbitMQ. Queda habilitar el productor y la instantánea inicial en Core.
+`message.created` y los eventos de tareas de Core mediante RabbitMQ.
+Los tres reportes se exportan en PDF o CSV desde la misma consulta que
+recibió el cliente.
 
 Para participación se cuentan mensajes, creaciones de tareas y cambios de
 estado. Cada acción se atribuye a quien la realizó y se conserva en el
 histórico si esa persona deja el grupo. El reporte de tareas muestra el
 estado al cierre del periodo, incluyendo las tareas creadas antes y las
 completadas que sigan vigentes. Las tareas eliminadas o archivadas al
-cierre se excluyen. Para alimentar ambos reportes, Core debe implementar
-el ciclo de tareas y publicar eventos durables. El reporte de estado
-también necesita una fuente inicial si ya existen tareas al arrancar la
-recopilación.
+cierre se excluyen. Core registra una instantánea inicial por grupo y
+guarda los cambios de tareas junto con la operación que los generó.
+RabbitMQ puede reentregar eventos y Reports deduplica por identificador.
 
 Consulta el [contrato de participación y tareas](../../contracts/reports/task-activity.md)
 y la [exportación de mensajes](../../contracts/reports/message-activity.md#exportación-de-la-consulta).
-Las copias para exportar vencen a los 15 minutos. Configura el mismo
+Las copias para exportar vencen a los 15 minutos. Para mensajes, configura el mismo
 `REPORTS_EXPORT_SECRET` de al menos 32 bytes en todas las réplicas y
 reinicios que deban aceptar copias ya emitidas. En local, si se omite, el
 servicio genera una clave para ese arranque.
@@ -82,15 +80,19 @@ Compose espera a que `postgres-init` aprovisione el esquema, aplica las
 migraciones con la release y arranca el servidor. `REPORTS_HTTP_PORT` en
 `infrastructure/.env` cambia el puerto publicado en el host.
 
-Para enrutar la consulta de mensajes desde el gateway local:
+Para enrutar las consultas desde el gateway público y la autorización de
+Reports desde el gateway privado, combina los overlays de Auth y Reports:
 
 ```sh
-docker compose -f compose.yaml -f compose.reports-gateway.yaml up -d --build reports nginx
+docker compose -f compose.yaml -f compose.auth-tls.yaml -f compose.auth.yaml \
+  -f compose.reports-gateway.yaml -f compose.reports-internal.yaml \
+  up -d --build --wait auth core reports nginx
 ```
 
-Aplica `database/scylla/005_reports_message_outbox.cql` antes de activar
-la publicación de Core con `CORE_REPORTS_AMQP_URL`. Para un Core que se
-ejecuta en el host de Docker, usa el puerto local `RABBITMQ_PORT`.
+El overlay de Reports configura la conexión de Core con RabbitMQ.
+`CORE_REPORTS_AMQP_URL` permite sobreescribirla. Si Core se ejecuta fuera de
+Compose, aplica `database/scylla/005_reports_message_outbox.cql` antes de
+activar el publicador y usa el puerto local `RABBITMQ_PORT`.
 
 El Compose compartido aprovisiona la topología con `rabbitmq-init`. Define
 `RABBITMQ_REPORTS_PASSWORD` para que el inicializador cree la credencial de
@@ -131,14 +133,16 @@ exporta `MIX_DEPS_PATH=/tmp/sonimbus-reports-deps` y
 
 | Servicio | Configuración |
 | --- | --- |
-| Auth | Habilitar `reports` en el documento de credenciales con `sessions:check` y emitir el JWT con audiencia `sonimbus-reports`. Permitir el origen de red de Reports en el listener HTTPS privado. |
-| Core | Habilitar el listener HTTPS privado con `CORE_REPORTS_CHECK_TOKEN_SHA256`, `CORE_REPORTS_INTERNAL_CERT_FILE` y `CORE_REPORTS_INTERNAL_KEY_FILE`. Por defecto escucha en `127.0.0.1:3442`. Configura `CORE_REPORTS_INTERNAL_IP` y `CORE_REPORTS_INTERNAL_PORT` según la red privada. |
+| Auth | Habilitar `reports` en el documento de credenciales con `sessions:check` y emitir el JWT con audiencia `sonimbus-reports`. Reports usa las entradas privadas de Nginx en `8444` y `8445`. |
+| Core | Escucha en `3442` en la red privada `reports_core_gateway`. `CORE_REPORTS_GATEWAY_IP` identifica a Nginx y `CORE_REPORTS_TOKEN_HASH_FILE` contiene el SHA-256 hexadecimal de la credencial de Reports. |
 | Reports, para Auth | Definir `REPORTS_AUTH_INTERNAL_URL`, `REPORTS_AUTH_JWKS_URL`, `REPORTS_AUTH_JWT_ISSUER` y `REPORTS_AUTH_SERVICE_TOKEN_FILE`. Si Auth o el JWKS usan una CA propia, `REPORTS_AUTH_CA_FILE` apunta al PEM que reúne las CA necesarias para las dos conexiones. |
-| Reports, para Core | Definir `REPORTS_CORE_INTERNAL_URL` y `REPORTS_CORE_SERVICE_TOKEN_FILE`. Usar `REPORTS_CORE_CA_FILE` si Core usa una CA propia. |
+| Reports, para Core | `REPORTS_CORE_INTERNAL_URL` apunta al origen HTTPS privado de Nginx, `https://auth-gateway:8448` en Compose. `REPORTS_CORE_SERVICE_TOKEN_FILE` contiene la credencial y `REPORTS_CORE_CA_FILE` indica la CA del gateway. |
 
-Para la release en Compose, pasa estas variables al contenedor y monta
-los archivos de credenciales y certificados de CA como solo lectura.
-Usa una credencial distinta para cada llamada entre servicios.
+El overlay usa la PKI de Auth y monta como solo lectura `REPORTS_AUTH_TOKEN_FILE`,
+`REPORTS_CORE_TOKEN_FILE` y `CORE_REPORTS_TOKEN_HASH_FILE`. Las dos credenciales
+son independientes y usan el formato `svc_` seguido de 32 bytes aleatorios en
+base64url sin relleno. Los archivos de las credenciales deben ser legibles por
+el UID `65534` de Reports, y el archivo del hash por el UID `10001` de Core.
 
 ## Registro de cobertura
 
@@ -173,7 +177,7 @@ predeterminada.
 mix lint
 mix compile --warnings-as-errors
 MIX_ENV=test mix ecto.migrate --prefix reports
-mix test
+mix test --cover
 ```
 
 Las pruebas de persistencia usan PostgreSQL real en esa base. La prueba de
@@ -181,7 +185,15 @@ concurrencia usa dos conexiones y transacciones independientes con datos
 propios. La ingesta y las respuestas de Auth y Core se simulan en las
 pruebas, sin conectar RabbitMQ, Auth ni Core.
 
-`mix lint` verifica el formato y ejecuta Credo. En HTTP, `x-request-id`
-permite correlacionar la respuesta con los logs de Reports. Los errores de
-persistencia registran la operación, la clase de excepción y la traza sin
-argumentos. La API devuelve el problema documentado para la operación.
+El workflow Reports ejecuta estos controles con PostgreSQL y exige un mínimo
+del 70 % de cobertura de líneas del servicio. El informe HTML queda disponible
+como artefacto de GitHub Actions.
+
+`mix lint` verifica el formato y ejecuta Credo y Dialyzer. Puedes ejecutar
+solo el análisis de tipos con `mix dialyzer`. La primera ejecución construye
+la caché de tipos de Erlang, Elixir y las dependencias del servicio.
+
+En HTTP, `x-request-id` permite correlacionar la respuesta con los logs de
+Reports. Los errores de persistencia registran la operación, la clase de
+excepción y la traza sin argumentos. La API devuelve el problema documentado
+para la operación.
