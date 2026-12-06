@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 import 'package:http/http.dart' as http;
@@ -17,7 +21,14 @@ import 'ui/theme/theme-controller.dart';
 import 'ui/theme/theme-scope.dart';
 import 'ui/voice/voice-channel.dart';
 
-void main() {
+Future<void> main() async {
+  if (kDebugMode && _SonimbusAppState._authBase == 'https://localhost:8443') {
+    WidgetsFlutterBinding.ensureInitialized();
+    final ca = await rootBundle.load('assets/local_gateway/ca.crt');
+    SecurityContext.defaultContext.setTrustedCertificatesBytes(
+      ca.buffer.asUint8List(ca.offsetInBytes, ca.lengthInBytes),
+    );
+  }
   runApp(const SonimbusApp());
 }
 
