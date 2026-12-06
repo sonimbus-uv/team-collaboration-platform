@@ -34,3 +34,8 @@ flutter pub get
 flutter devices
 flutter run -d ID_DEL_DISPOSITIVO --dart-define=AUTH_BASE_URL=https://gateway.example.com
 ```
+
+El APK usa ese mismo gateway para subir y descargar adjuntos, consultar los
+grupos y conectarse al chat por WebSocket. Si Core tiene otra entrada pública
+HTTPS, define también `CORE_BASE_URL` al compilar. Android abre el selector de
+documentos del sistema para adjuntar archivos y elegir dónde guardarlos.

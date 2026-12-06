@@ -232,7 +232,7 @@ public final class GoogleLinkController {
                             ? "Google vinculado"
                             : reauthenticationRequired
                                     ? "Confirmar y vincular Google"
-                                    : "Vincular Google");
+                                    : "Google no vinculado");
         }
     }
 

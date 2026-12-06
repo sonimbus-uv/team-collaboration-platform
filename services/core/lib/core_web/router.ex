@@ -26,6 +26,7 @@ defmodule CoreWeb.Router do
     end
 
     post "/groups/:id/archive", GroupController, :archive
+    get "/groups/:group_id/files", SharedAttachmentController, :index
     delete "/groups/:group_id/members/me", MemberController, :leave
     patch "/groups/:group_id/members/:user_id", MemberController, :update
     post "/groups/:group_id/members/:user_id/expel", ModerationController, :expel

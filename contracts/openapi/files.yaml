@@ -1,0 +1,104 @@
+openapi: 3.1.0
+info:
+  title: Sonimbus File Service
+  version: 0.1.0
+  description: >-
+    Draft REST API for uploading and downloading channel attachments (CU-23).
+    Both operations require a valid Auth access token, an active session
+    confirmed by Auth, and channel authorization from Core.
+servers:
+  - url: https://api.example.invalid
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/channels/{channel_id}/files:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: uploadChannelFile
+      summary: Upload a file to a channel
+      description: >-
+        Accepts one file up to 25 MB (25,000,000 bytes), excluding multipart
+        overhead. Supported formats are PNG, JPEG, WebP, PDF, TXT, CSV, DOCX,
+        XLSX, PPTX, ODT, ODS, ODP, and ZIP. File Service validates the file
+        content. Before making the attachment available, Files checks the Auth
+        session again. A session revoked by that point receives a 401 and the
+        attachment stays unavailable.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Attachment available for download
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [file_id]
+                    properties:
+                      file_id: { type: string, format: uuid }
+        "400":
+          description: The multipart body is invalid or the file field is missing.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The file exceeds the size limit.
+        "415":
+          description: The file type is not supported.
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/files/{file_id}:
+    parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: downloadFile
+      summary: Download a complete file
+      description: >-
+        File Service checks download permission against the channel recorded in
+        the attachment metadata. A download already authorized for the session
+        can finish after revocation. Subsequent requests require an active session.
+      responses:
+        "200":
+          description: File bytes
+          headers:
+            Content-Disposition:
+              description: Indicates that the response is a download and specifies the filename.
+              schema: { type: string }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: The attachment does not exist or is still pending.
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: A valid Auth access token and an active session are required.
+    Forbidden:
+      description: Core denied the requested action.
+    Unavailable:
+      description: >-
+        File Service could not confirm authorization or complete the operation
+        because a dependency was unavailable or returned an invalid response.

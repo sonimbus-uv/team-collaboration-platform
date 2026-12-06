@@ -224,6 +224,7 @@ defmodule Core.ModerationTest do
 
     test "unbanning lets the user return with an invitation and is recorded", ctx do
       :ok = Community.ban_member(ctx.group.id, ctx.owner, ctx.member, %{})
+      assert [%ModerationAction{action: :ban}] = actions(ctx.group)
 
       assert :ok = Community.unban_member(ctx.group.id, ctx.moderator, ctx.member)
       assert {:ok, []} = Community.list_bans(ctx.group.id, ctx.owner)
@@ -232,8 +233,7 @@ defmodule Core.ModerationTest do
       invitation = invitation_fixture(ctx.group, ctx.owner)
       assert {:ok, :joined, _, :member} = Community.join_group(invitation.code, ctx.member)
 
-      assert [:ban, :unban] ==
-               ctx.group |> actions() |> Enum.sort_by(& &1.created_at) |> Enum.map(& &1.action)
+      assert [:ban, :unban] == ctx.group |> actions() |> Enum.map(& &1.action) |> Enum.sort()
     end
 
     test "unbanning someone who is not banned is not_found and members cannot unban", ctx do

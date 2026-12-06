@@ -1,0 +1,100 @@
+# Use with compose.yaml, compose.auth-tls.yaml and compose.auth.yaml.
+services:
+  files:
+    build:
+      context: ../services/files
+    image: sonimbus-files:local
+    profiles: [files]
+    restart: unless-stopped
+    environment:
+      FILES_DB_HOST: postgres
+      FILES_DB_NAME: ${POSTGRES_DB:-team_collaboration}
+      FILES_DB_PASSWORD: ${FILES_DB_PASSWORD:?Set FILES_DB_PASSWORD}
+      FILES_S3_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: ${MINIO_BUCKET:-sonimbus-files}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change_this_minio_password}
+      FILES_HTTP_IP: 172.30.253.3
+      FILES_JWT_ISSUER: ${CORE_JWT_ISSUER:?Set the Auth JWT issuer}
+      FILES_JWKS_URL: https://auth-gateway:8445/.well-known/jwks.json
+      FILES_JWKS_CA_FILE: /run/service-ca/ca.crt
+      FILES_AUTH_SESSION_CHECK_URL: https://auth-gateway:8444/internal/v1/sessions/check
+      FILES_AUTH_SERVICE_TOKEN_FILE: /run/files-auth/credential
+      FILES_AUTH_CA_FILE: /run/service-ca/ca.crt
+      FILES_CORE_ACCESS_URL: https://auth-gateway:8446
+      FILES_CORE_ACCESS_TOKEN_FILE: /run/files-core/credential
+      FILES_CORE_ACCESS_CA_FILE: /run/service-ca/ca.crt
+      FILES_ATTACHMENT_IP: 172.30.253.3
+      FILES_ATTACHMENT_GATEWAY_IP: 172.30.253.2
+      FILES_ATTACHMENT_CERT_PATH: /run/files-pki/files.crt
+      FILES_ATTACHMENT_KEY_PATH: /run/files-pki/files.key
+      FILES_ATTACHMENT_TOKEN_HASH_FILE: /run/files-attachment/credential.sha256
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, curl, -fsS, http://172.30.253.3:3003/health]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    volumes:
+      - ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/public:/run/service-ca:ro
+      - ${FILES_AUTH_TOKEN_FILE:?Set the Files credential for Auth}:/run/files-auth/credential:ro
+      - ${FILES_CORE_TOKEN_FILE:?Set the Files credential for Core}:/run/files-core/credential:ro
+      - ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/files:/run/files-pki:ro
+      - ${FILES_ATTACHMENT_TOKEN_HASH_FILE:?Set the SHA-256 of the Core credential for Files}:/run/files-attachment/credential.sha256:ro
+    networks:
+      backend: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.4
+      files_gateway:
+        ipv4_address: 172.30.253.3
+        aliases: [files-upstream]
+
+  core:
+    environment:
+      CORE_FILES_CHECK_IP: 172.30.252.3
+      CORE_FILES_CHECK_GATEWAY_IP: 172.30.252.2
+      CORE_FILES_CHECK_CERT_PATH: /run/core-pki/core.crt
+      CORE_FILES_CHECK_KEY_PATH: /run/core-pki/core.key
+      CORE_FILES_TOKEN_HASH_FILE: /run/core-files/credential.sha256
+      CORE_FILES_ATTACHMENT_URL: https://auth-gateway:8447
+      CORE_FILES_ATTACHMENT_TOKEN_FILE: /run/core-attachment/credential
+      CORE_FILES_ATTACHMENT_CA_FILE: /run/core-attachment-ca/ca.crt
+    volumes:
+      - ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/core:/run/core-pki:ro
+      - ${CORE_FILES_TOKEN_HASH_FILE:?Set the SHA-256 of the Files credential}:/run/core-files/credential.sha256:ro
+      - ${CORE_FILES_ATTACHMENT_TOKEN_FILE:?Set the Core credential for Files}:/run/core-attachment/credential:ro
+      - ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/public:/run/core-attachment-ca:ro
+    networks:
+      core_gateway:
+        ipv4_address: 172.30.252.3
+        aliases: [core-upstream]
+
+  nginx:
+    volumes:
+      - ../gateway/nginx/tls/core-access-server.conf:/etc/nginx/auth-servers/core-access.conf:ro
+      - ../gateway/nginx/tls/files-attachment-server.conf:/etc/nginx/auth-servers/files-attachment.conf:ro
+      - ../gateway/nginx/tls/files-container-public.conf:/etc/nginx/files-public/container.conf:ro
+      - ../gateway/nginx/tls/files-core-public.conf:/etc/nginx/files-public/core.conf:ro
+      - ../gateway/nginx/tls/files-core-proxy-headers.conf:/etc/nginx/files-core-proxy-headers.conf:ro
+    networks:
+      core_gateway:
+        ipv4_address: 172.30.252.2
+      files_gateway:
+        ipv4_address: 172.30.253.2
+
+networks:
+  core_gateway:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.252.0/29
+  files_gateway:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.253.0/29

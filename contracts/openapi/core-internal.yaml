@@ -3,13 +3,12 @@ info:
   title: Sonimbus Core, API interna de acceso a canales
   version: 0.1.0
   description: >-
-    Contrato propuesto de `checkAccess` (D-32). File Service, y después
-    Reports, preguntan a Core si un usuario puede subir o ver archivos de un
-    canal. Solo red privada, sin pasar por Nginx. Sin implementar: Core no sirve
-    esta consulta hasta que exista File Service (SIM-04). Errores con Problem
+    Contrato de `checkAccess` (D-32). File Service pregunta a Core si un
+    usuario puede subir o ver archivos de un canal. Nginx sirve la entrada
+    HTTPS privada y reenvía a Core por HTTPS. Errores con Problem
     Details; `type` es una referencia relativa `/problems/<nombre>`.
 servers:
-  - url: https://core.internal.invalid
+  - url: https://auth-gateway:8446
 security:
   - ServiceBearer: []
 paths:
@@ -77,7 +76,7 @@ components:
       scheme: bearer
       description: >-
         Token `svc_` seguido de base64url sin padding de 32 bytes aleatorios,
-        uno por servicio consumidor (`files`, `reports`), como en
+        asignado a Files, como en
         `auth-internal.yaml`. Solo backend y red privada; nunca se registra.
   schemas:
     AccessDecision:

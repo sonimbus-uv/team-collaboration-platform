@@ -36,6 +36,7 @@ import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
 import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.Initials;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
+import mx.uv.sonimbus.desktop.ui.files.SharedFilesController;
 import mx.uv.sonimbus.desktop.ui.groups.GroupDialogParams;
 import mx.uv.sonimbus.desktop.ui.navigation.ContentHost;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
@@ -300,11 +301,15 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void openTextChannel(Channel channel) {
+        openTextChannel(channel, null);
+    }
+
+    private void openTextChannel(Channel channel, String messageId) {
         Group group = currentGroup;
         if (group == null) {
             return;
         }
-        viewManager.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel));
+        viewManager.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel, messageId));
         setSectionHeader("# " + channel.name(), group.name());
     }
 
@@ -332,7 +337,15 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onShowSharedFiles() {
-        viewManager.showContent(View.SHARED_FILES);
+        Group group = currentGroup;
+        if (group == null) {
+            return;
+        }
+        List<Channel> channels = List.copyOf(textChannelsList.getItems());
+        viewManager.showContent(View.SHARED_FILES,
+                new SharedFilesController.Params(group.id(), channels, file ->
+                        channels.stream().filter(channel -> channel.id().equals(file.channelId()))
+                                .findFirst().ifPresent(channel -> openTextChannel(channel, file.messageId()))));
     }
 
     @FXML

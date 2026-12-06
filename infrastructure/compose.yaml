@@ -96,6 +96,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     logging:
       driver: json-file
       options:

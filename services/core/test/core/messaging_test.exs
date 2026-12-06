@@ -1,6 +1,7 @@
 defmodule Core.MessagingTest do
-  use Core.DataCase, async: true
+  use Core.DataCase, async: false
 
+  import Core.AttachmentAuthorityHelpers
   import Core.Fixtures
 
   alias Core.Messaging
@@ -15,7 +16,11 @@ defmodule Core.MessagingTest do
   setup do
     owner = user_id()
     group = group_fixture(owner)
-    %{owner: owner, group: group, channel: channel_fixture(group, owner)}
+    channel = channel_fixture(group, owner)
+    file_id = Ecto.UUID.generate()
+    allow_attachment(file_id, channel.id, owner)
+
+    %{owner: owner, group: group, channel: channel, file_id: file_id}
   end
 
   defp send_message(ctx, content, extra \\ %{}) do
@@ -74,9 +79,7 @@ defmodule Core.MessagingTest do
   end
 
   describe "attachments (CU-23)" do
-    test "stores a message with text and a file", ctx do
-      file_id = Ecto.UUID.generate()
-
+    test "stores a message with text and a file", %{file_id: file_id} = ctx do
       assert {:ok, message, :created} = send_message(ctx, "mira esto", %{"file_id" => file_id})
       assert message.file_id == file_id
       assert message.content == "mira esto"
@@ -86,9 +89,7 @@ defmodule Core.MessagingTest do
       assert stored.content == "mira esto"
     end
 
-    test "text is optional when there is a file", ctx do
-      file_id = Ecto.UUID.generate()
-
+    test "text is optional when there is a file", %{file_id: file_id} = ctx do
       assert {:ok, message, :created} = send_message(ctx, "", %{"file_id" => file_id})
       assert message.content == ""
       assert message.file_id == file_id
@@ -122,15 +123,14 @@ defmodule Core.MessagingTest do
     test "text is still capped at 4000 characters with a file", ctx do
       assert {:error, changeset} =
                send_message(ctx, String.duplicate("a", 4_001), %{
-                 "file_id" => Ecto.UUID.generate()
+                 "file_id" => ctx.file_id
                })
 
       assert %{content: [_]} = errors_on(changeset)
     end
 
-    test "a retry returns the stored message and keeps its file", ctx do
+    test "a retry returns the stored message and keeps its file", %{file_id: file_id} = ctx do
       client_id = Ecto.UUID.generate()
-      file_id = Ecto.UUID.generate()
 
       assert {:ok, first, :created} =
                send_message(ctx, "foto", %{"client_message_id" => client_id, "file_id" => file_id})
@@ -147,7 +147,7 @@ defmodule Core.MessagingTest do
 
     test "a deleted message serves neither text nor file", ctx do
       {:ok, message, :created} =
-        send_message(ctx, "secreto", %{"file_id" => Ecto.UUID.generate()})
+        send_message(ctx, "secreto", %{"file_id" => ctx.file_id})
 
       {:ok, datetime} = TimeUUID.to_datetime(message.id)
 
@@ -209,7 +209,7 @@ defmodule Core.MessagingTest do
     end
 
     test "a message with a file may be edited down to empty text", ctx do
-      {:ok, message, :created} = send_message(ctx, "foto", %{"file_id" => Ecto.UUID.generate()})
+      {:ok, message, :created} = send_message(ctx, "foto", %{"file_id" => ctx.file_id})
 
       assert {:ok, %{content: ""}} =
                Messaging.edit_message(ctx.channel, ctx.group, ctx.owner, message.id, %{
@@ -235,7 +235,7 @@ defmodule Core.MessagingTest do
 
     test "deleting leaves a notice without text or file", ctx do
       {:ok, message, :created} =
-        send_message(ctx, "secreto", %{"file_id" => Ecto.UUID.generate()})
+        send_message(ctx, "secreto", %{"file_id" => ctx.file_id})
 
       assert {:ok, deleted} =
                Messaging.delete_message(ctx.channel, ctx.group, ctx.owner, :admin, message.id)

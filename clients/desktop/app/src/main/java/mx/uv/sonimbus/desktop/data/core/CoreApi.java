@@ -9,14 +9,17 @@ import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.type.CollectionType;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +56,20 @@ public class CoreApi {
     }
 
     private record ContactVerification(UUID verificationAttemptId) {
+    }
+
+    private record UploadedFile(String fileId) {
+    }
+
+    public record DownloadedFile(String filename, byte[] contents) {
+    }
+
+    public record SharedAttachment(String fileId, String messageId, String channelId,
+            String authorId, String authorName, String filename, String mediaType,
+            long sizeBytes, String sharedAt) {
+    }
+
+    public record SharedAttachmentPage(List<SharedAttachment> data, String nextCursor) {
     }
 
     private final HttpClient http;
@@ -111,6 +128,103 @@ public class CoreApi {
         HttpResponse<String> response = send("list-messages", "GET",
                 "/channels/" + segment(channelId) + "/messages" + query, null);
         return parse("list-messages", response.body(), MessagePage.class);
+    }
+
+    public MessagePage messagesAround(String channelId, String messageId, int limit) throws ApiException {
+        var response = send("list-messages", "GET",
+                "/channels/" + segment(channelId) + "/messages?limit=" + limit + "&around=" + segment(messageId),
+                null);
+        return parse("list-messages", response.body(), MessagePage.class);
+    }
+
+    public SharedAttachmentPage sharedAttachments(String groupId, Map<String, String> filters, String before)
+            throws ApiException {
+        Map<String, String> params = new LinkedHashMap<>(filters);
+        if (before != null) {
+            params.put("before", before);
+        }
+        String query = params.entrySet().stream()
+                .map(entry -> segment(entry.getKey()) + "=" + segment(entry.getValue()))
+                .collect(java.util.stream.Collectors.joining("&"));
+        var response = send("shared-files", "GET", "/groups/" + segment(groupId) + "/files"
+                + (query.isEmpty() ? "" : "?" + query), null);
+        return parse("shared-files", response.body(), SharedAttachmentPage.class);
+    }
+
+    public String uploadFile(String channelId, Path file) throws ApiException {
+        String operation = "upload-file";
+        String filename = file.getFileName().toString();
+        String boundary = UUID.randomUUID().toString();
+        String header = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+
+        if (filename.contains("\"") || filename.chars().anyMatch(Character::isISOControl)) {
+            throw new ApiException(ApiErrorKind.UNEXPECTED, operation, null);
+        }
+        HttpRequest.BodyPublisher publisher;
+        try {
+            publisher = HttpRequest.BodyPublishers.concat(
+                    HttpRequest.BodyPublishers.ofString(header),
+                    HttpRequest.BodyPublishers.ofFile(file),
+                    HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
+        } catch (IOException error) {
+            throw new ApiException(ApiErrorKind.UNEXPECTED, operation, error);
+        }
+
+        var response = transfer(operation, "/channels/" + segment(channelId) + "/files", "POST",
+                publisher, "multipart/form-data; boundary=" + boundary, HttpResponse.BodyHandlers.ofString());
+        return data(operation, response, UploadedFile.class).fileId();
+    }
+
+    public DownloadedFile downloadFile(String fileId) throws ApiException {
+        var response = transfer("download-file", "/files/" + segment(fileId), "GET",
+                HttpRequest.BodyPublishers.noBody(), null, HttpResponse.BodyHandlers.ofByteArray());
+        String filename = response.headers().firstValue("Content-Disposition")
+                .filter(value -> value.startsWith("attachment; filename*=UTF-8''"))
+                .map(value -> URLDecoder.decode(value.substring("attachment; filename*=UTF-8''".length()),
+                        StandardCharsets.UTF_8))
+                .orElse("archivo");
+        return new DownloadedFile(Path.of(filename).getFileName().toString(), response.body());
+    }
+
+    private <T> HttpResponse<T> transfer(String operation, String path, String method,
+            HttpRequest.BodyPublisher publisher, String contentType, HttpResponse.BodyHandler<T> handler)
+            throws ApiException {
+        String token = session.accessToken();
+        HttpResponse<T> response = executeTransfer(operation, path, method, publisher, contentType, handler, token);
+        if (response.statusCode() == 401) {
+            response = executeTransfer(operation, path, method, publisher, contentType, handler,
+                    session.renewAfterRejection(token));
+        }
+        int status = response.statusCode();
+        if (status / 100 != 2) {
+            throw new ApiException(new ApiException.ResponseDetails(status, null, null),
+                    classify(status, null), operation);
+        }
+        return response;
+    }
+
+    private <T> HttpResponse<T> executeTransfer(String operation, String path, String method,
+            HttpRequest.BodyPublisher publisher, String contentType, HttpResponse.BodyHandler<T> handler,
+            String token) throws ApiException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(authBaseUrl + PREFIX + path))
+                .timeout(Duration.ofSeconds(65))
+                .header("Authorization", "Bearer " + token)
+                .method(method, publisher);
+        if (contentType != null) {
+            request.header("Content-Type", contentType);
+        }
+        try {
+            return http.send(request.build(), handler);
+        } catch (HttpTimeoutException error) {
+            throw new ApiException(ApiErrorKind.TIMEOUT, operation, error);
+        } catch (IOException error) {
+            throw new ApiException(ApiErrorKind.NETWORK, operation, error);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(ApiErrorKind.NETWORK, operation, error);
+        }
     }
 
     public VoiceToken createVoiceToken(String channelId) throws ApiException {

@@ -1,13 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../data/files/channel_files_api.dart';
 import '../theme/app-theme-extension.dart';
 
 class TextChannelView extends StatefulWidget {
+  final ChannelFilesApi api;
+  final String channelId;
+  final String? aroundMessageId;
   final String channelName;
   final String channelDescription;
 
   const TextChannelView({
     super.key,
+    required this.api,
+    required this.channelId,
+    this.aroundMessageId,
     this.channelName = 'general',
     this.channelDescription = 'Avisos y conversación general del grupo',
   });
@@ -18,61 +27,188 @@ class TextChannelView extends StatefulWidget {
 
 class _TextChannelViewState extends State<TextChannelView> {
   final TextEditingController _messageController = TextEditingController();
-  final List<ChatMessage> _messages = [
-    ChatMessage(
-      author: 'Ana López',
-      time: '10:00',
-      text: '¿Ya revisaron el documento de especificación? Faltan los diagramas de secuencia.',
-      reactions: const ['De acuerdo (3)', 'Visto (1)'],
-    ),
-    ChatMessage(
-      author: 'Luis Vázquez (tú)',
-      time: '10:05',
-      text: 'Sí, ya agregué la sección de casos de uso. Los diagramas los subo hoy.',
-      isSelf: true,
-      replyTo: 'Ana López: ¿Ya revisaron el documento...?',
-    ),
-    ChatMessage(
-      author: 'Carlos Ruiz',
-      time: '10:11',
-      text: 'Perfecto, lo reviso en la tarde y dejo comentarios.',
-    ),
-  ];
+  final List<ChatMessage> _messages = [];
+  ChatChannel? _connection;
+  Future<ChatChannel>? _joining;
+  SelectedFile? _attachment;
+  String? _uploadedId;
+  String? _outgoingId;
+  String? _replyingToId;
+  String? _notice;
+  bool _sending = false;
 
   bool _isReplying = false;
   String? _replyingToAuthor;
   String? _replyingToText;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      await _connect();
+      final history = await widget.api.messages(
+        widget.channelId,
+        around: widget.aroundMessageId,
+      );
+      final target = widget.aroundMessageId;
+      final ordered = history.reversed.toList();
+      final position = target == null
+          ? -1
+          : ordered.indexWhere((message) => message['id'] == target);
+      for (final message in position < 0 ? ordered : ordered.skip(position)) {
+        _accept(message);
+      }
+    } catch (error) {
+      _showFailure(error);
+    }
+  }
+
+  Future<ChatChannel> _connect() {
+    final connection = _connection;
+    if (connection != null && connection.connected)
+      return Future.value(connection);
+    return _joining ??= _openChannel();
+  }
+
+  Future<ChatChannel> _openChannel() async {
+    try {
+      final connection = await widget.api.open(widget.channelId, _accept);
+      if (!mounted) {
+        await connection.close();
+        throw const FilesFailure('El chat se cerró.');
+      }
+      _connection = connection;
+      return connection;
+    } finally {
+      _joining = null;
+    }
+  }
+
+  void _accept(Map<String, dynamic> data) {
+    if (!mounted) return;
+    final id = data['id'];
+    if (id is! String) return;
+    final index = _messages.indexWhere((message) => message.id == id);
+    if (data['deleted'] == true && index < 0) return;
+    final author = data['author'];
+    final date = DateTime.tryParse(data['created_at'] as String? ?? '')
+        ?.toLocal();
+    final previous = index < 0 ? null : _messages[index];
+    final message = ChatMessage(
+      id: id,
+      author: author is Map
+          ? (author['display_name'] as String? ?? 'Usuario')
+          : previous?.author ?? 'Usuario',
+      time: date == null
+          ? (previous?.time ?? '')
+          : TimeOfDay.fromDateTime(date).format(context),
+      text: data['deleted'] == true
+          ? 'Mensaje eliminado'
+          : data['content'] as String? ?? '',
+      replyTo: (data['reply_preview'] as Map?)?['content'] as String?,
+      fileId: data['deleted'] == true ? null : data['file_id'] as String?,
+    );
+    setState(() {
+      if (index < 0) {
+        _messages.add(message);
+      } else {
+        _messages[index] = message;
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    final connection = _connection;
+    if (connection != null) unawaited(connection.close());
     _messageController.dispose();
     super.dispose();
   }
 
-  void _sendMessage() {
+  Future<void> _sendMessage() async {
     final trimmed = _messageController.text.trim();
-    if (trimmed.isEmpty) return;
-
+    final attachment = _attachment;
+    if (_sending || (trimmed.isEmpty && attachment == null)) return;
     setState(() {
-      _messages.add(
-        ChatMessage(
-          author: 'Luis Vázquez (tú)',
-          time: TimeOfDay.now().format(context),
-          text: trimmed,
-          isSelf: true,
-          replyTo: _isReplying ? '$_replyingToAuthor: $_replyingToText' : null,
-        ),
-      );
-      _messageController.clear();
-      _isReplying = false;
-      _replyingToAuthor = null;
-      _replyingToText = null;
+      _sending = true;
+      _notice = null;
     });
+    try {
+      _outgoingId ??= messageId();
+      final connection = await _connect();
+      if (attachment != null) {
+        _uploadedId ??= await widget.api.upload(widget.channelId, attachment);
+      }
+      final message = await connection.send(
+        _outgoingId!,
+        trimmed,
+        fileId: _uploadedId,
+        replyTo: _replyingToId,
+      );
+      if (!mounted) return;
+      _accept(message);
+      _messageController.clear();
+      _cancelReply();
+      _clearAttachment();
+    } catch (error) {
+      if (error is TimeoutException) {
+        final connection = _connection;
+        _connection = null;
+        if (connection != null) unawaited(connection.close());
+      }
+      _showFailure(error);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _pick() async {
+    try {
+      final selected = await widget.api.pick();
+      if (selected == null || !mounted) return;
+      _clearAttachment();
+      setState(() => _attachment = selected);
+    } catch (error) {
+      _showFailure(error);
+    }
+  }
+
+  void _clearAttachment() {
+    setState(() {
+      _attachment = null;
+      _uploadedId = null;
+      _outgoingId = null;
+    });
+  }
+
+  Future<void> _download(String fileId) async {
+    try {
+      final file = await widget.api.download(fileId);
+      if (mounted) await widget.api.save(file);
+    } catch (error) {
+      _showFailure(error);
+    }
+  }
+
+  void _showFailure(Object error) {
+    if (!mounted) return;
+    final message = switch (error) {
+      FilesFailure(:final message) => message,
+      TimeoutException() => 'La operación tardó demasiado. Puedes reintentar.',
+      _ => 'No se pudo completar la operación. Puedes reintentar.',
+    };
+    debugPrint('Sonimbus chat: ${error.runtimeType}');
+    setState(() => _notice = message);
   }
 
   void _cancelReply() {
     setState(() {
       _isReplying = false;
+      _replyingToId = null;
       _replyingToAuthor = null;
       _replyingToText = null;
     });
@@ -139,9 +275,13 @@ class _TextChannelViewState extends State<TextChannelView> {
                       final msg = _messages[index];
                       return MessageBubble(
                         message: msg,
+                        download: msg.fileId == null
+                            ? null
+                            : () => _download(msg.fileId!),
                         onReply: () {
                           setState(() {
                             _isReplying = true;
+                            _replyingToId = msg.id;
                             _replyingToAuthor = msg.author;
                             _replyingToText = msg.text;
                           });
@@ -225,7 +365,35 @@ class _TextChannelViewState extends State<TextChannelView> {
                       ),
                     ),
 
-                  // Label descriptivo para accesibilidad (WCAG 2.2)
+                  if (_notice case final notice?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        notice,
+                        style: TextStyle(color: colorScheme.error),
+                      ),
+                    ),
+                  if (_attachment case final attachment?)
+                    ListTile(
+                      leading: attachment.isImage
+                          ? Image.memory(
+                              attachment.bytes,
+                              width: 42,
+                              height: 42,
+                              cacheWidth: 126,
+                            )
+                          : const Icon(Icons.attach_file),
+                      title: Text(
+                        attachment.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text('${attachment.bytes.length} bytes'),
+                      trailing: IconButton(
+                        tooltip: 'Quitar adjunto',
+                        onPressed: _sending ? null : _clearAttachment,
+                        icon: const Icon(Icons.close),
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
@@ -243,9 +411,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                     children: [
                       // Botón Adjuntar (CU-23 / RF-MSG-04)
                       OutlinedButton.icon(
-                        onPressed: () {
-                          // Lógica para adjuntar archivos o imágenes
-                        },
+                        onPressed: _sending ? null : _pick,
                         icon: const Icon(Icons.attach_file, size: 18),
                         label: const Text('Adjuntar'),
                         style: OutlinedButton.styleFrom(
@@ -266,6 +432,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                       Expanded(
                         child: TextField(
                           controller: _messageController,
+                          enabled: !_sending,
                           style: TextStyle(
                             color: colorScheme.onSurface,
                             fontSize: 14,
@@ -309,7 +476,7 @@ class _TextChannelViewState extends State<TextChannelView> {
 
                       // Botón Enviar (CU-16 / RF-MSG-01)
                       ElevatedButton(
-                        onPressed: _sendMessage,
+                        onPressed: _sending ? null : _sendMessage,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: colorScheme.primary,
                           foregroundColor: colorScheme.onPrimary,
@@ -338,6 +505,8 @@ class _TextChannelViewState extends State<TextChannelView> {
 
 // Modelo auxiliar para representar un mensaje
 class ChatMessage {
+  final String id;
+  final String? fileId;
   final String author;
   final String time;
   final String text;
@@ -346,6 +515,8 @@ class ChatMessage {
   final List<String> reactions;
 
   ChatMessage({
+    required this.id,
+    this.fileId,
     required this.author,
     required this.time,
     required this.text,
@@ -359,11 +530,13 @@ class ChatMessage {
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback onReply;
+  final VoidCallback? download;
 
   const MessageBubble({
     super.key,
     required this.message,
     required this.onReply,
+    this.download,
   });
 
   @override
@@ -398,6 +571,12 @@ class MessageBubble extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (download != null)
+                  TextButton.icon(
+                    onPressed: download,
+                    icon: const Icon(Icons.download),
+                    label: const Text('Descargar adjunto'),
+                  ),
                 // Cabecera del mensaje (Autor y hora)
                 Row(
                   children: [

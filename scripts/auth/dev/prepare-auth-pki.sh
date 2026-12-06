@@ -17,7 +17,7 @@ install -d -m 0700 "$root"
 exec 9>"$root/.lock"
 flock 9
 install -d -m 0700 "$root/ca"
-install -d -m 0755 "$root/auth" "$root/nginx" "$root/public"
+install -d -m 0755 "$root/auth" "$root/core" "$root/files" "$root/nginx" "$root/public"
 stage="$(mktemp -d "$root/.stage.XXXXXX")"
 trap 'rm -f -- "$stage"/*; rmdir -- "$stage"' EXIT
 
@@ -70,3 +70,5 @@ issue() {
 renew="${2:-}"
 issue auth auth-upstream 10001:10001
 issue nginx auth-gateway 0:0
+issue core core-upstream 10001:10001
+issue files files-upstream 10001:10001

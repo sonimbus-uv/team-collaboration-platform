@@ -47,7 +47,7 @@ cierra el canal. El cliente debe renovar el token y reconectar el socket.
 | `client_message_id` | UUID que genera el cliente por mensaje; se reutiliza en cada reintento (RNF-CON-01) |
 | `content` | 1–4000 caracteres (D-22); puede ir vacío solo si se envía `file_id` (CU-23 paso 4) |
 | `reply_to` | Opcional: `id` de un mensaje del mismo canal (CU-17) |
-| `file_id` | Opcional: UUID del archivo ya subido a File Service (CU-23, D-32). Core no comprueba que exista; lo valida Files. Un reintento con el mismo `client_message_id` devuelve el mensaje ya guardado y no cambia su `file_id` |
+| `file_id` | Opcional. UUID del archivo ya subido a Files (CU-23, D-32). Core solicita a Files que confirme que está listo y pertenece al autor y al canal. Un reintento con el mismo `client_message_id` devuelve el mensaje guardado con su `file_id` original. |
 
 Respuesta `ok`: `{"message": Message}`. Un reintento con el mismo
 `client_message_id` devuelve el mismo mensaje, con el mismo `id`, y no se
@@ -62,6 +62,7 @@ por campo.
 | `not-found` | El usuario perdió el acceso al canal o el mensaje no existe |
 | `group-archived` | El grupo está archivado (solo lectura) |
 | `client-message-id-conflict` | Ese `client_message_id` ya se usó en otro canal |
+| `invalid-attachment` | Files rechazó la asociación con el autor y el canal |
 | `token-expired` | El access token venció |
 | `messages-unavailable` | ScyllaDB no responde; reintentar con el mismo `client_message_id` |
 

@@ -1,504 +1,292 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app-theme-extension.dart';
+import '../../data/files/channel_files_api.dart';
+import '../text/text-channel.dart';
 
 class SharedFilesScreen extends StatefulWidget {
-  const SharedFilesScreen({super.key});
+  const SharedFilesScreen({
+    super.key,
+    required this.api,
+    required this.groupId,
+    required this.channels,
+  });
+
+  final ChannelFilesApi api;
+  final String? groupId;
+  final List<Map<String, dynamic>> channels;
 
   @override
   State<SharedFilesScreen> createState() => _SharedFilesScreenState();
 }
 
 class _SharedFilesScreenState extends State<SharedFilesScreen> {
-  final TextEditingController _searchController = TextEditingController();
-
-  String _selectedType = 'Todos';
-  String _selectedChannel = 'Todos los canales';
-  String _selectedDate = 'Cualquier fecha';
-
-  // Cambia este valor a 'false' para ver los datos de prueba, o 'true' para el estado vacío.
-  final bool _isEmpty = false;
+  final _entries = <Map<String, dynamic>>[];
+  String? _channel;
+  String? _type;
+  String? _next;
+  DateTimeRange? _dates;
+  String? _error;
+  bool _loading = false;
+  int _request = 0;
 
   @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _load(reset: true);
   }
+
+  @override
+  void didUpdateWidget(covariant SharedFilesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.groupId != widget.groupId) {
+      _channel = null;
+      _load(reset: true);
+    }
+  }
+
+  Future<void> _load({required bool reset}) async {
+    final request = ++_request;
+    final groupId = widget.groupId;
+    if (reset) {
+      _entries.clear();
+      _next = null;
+    }
+    setState(() {
+      _loading = groupId != null;
+      _error = null;
+    });
+    if (groupId == null) return;
+
+    final dates = _dates;
+    try {
+      final page = await widget.api.shared(groupId, {
+        if (_next != null) 'before': _next!,
+        if (_channel != null) 'channel_id': _channel!,
+        if (_type != null) 'media_type': _type!,
+        if (dates != null) 'from': _day(dates.start),
+        if (dates != null) 'to': _day(dates.end),
+      });
+      if (!mounted || request != _request) return;
+      setState(() {
+        _entries.addAll(page.items);
+        _next = page.next;
+      });
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() => _error = 'No se pudieron cargar los archivos.');
+      }
+    } finally {
+      if (mounted && request == _request) setState(() => _loading = false);
+    }
+  }
+
+  static String _day(DateTime value) =>
+      value.toIso8601String().split('T').first;
+
+  Future<void> _selectDates() async {
+    final selection = await showDateRangePicker(
+      context: context,
+      initialDateRange: _dates,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (mounted && selection != null) {
+      _dates = selection;
+      await _load(reset: true);
+    }
+  }
+
+  Future<void> _open(Map<String, dynamic> entry) async {
+    final filename = entry['filename'] as String;
+    final fileId = entry['file_id'] as String;
+    final channelId = entry['channel_id'] as String;
+    final mediaType = entry['media_type'] as String;
+    final image = mediaType.startsWith('image/')
+        ? widget.api.download(fileId)
+        : null;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(filename),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${entry['size_bytes']} bytes · ${entry['shared_at']}'),
+            Text('Compartido por ${entry['author_name'] ?? 'Usuario'}'),
+            if (image != null)
+              FutureBuilder<SelectedFile>(
+                future: image,
+                builder: (context, snapshot) {
+                  if (snapshot.hasData) {
+                    return Image.memory(
+                      snapshot.data!.bytes,
+                      height: 180,
+                      cacheWidth: 720,
+                    );
+                  }
+                  if (snapshot.hasError)
+                    return const Text('Vista previa no disponible.');
+                  return const LinearProgressIndicator();
+                },
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => TextChannelView(
+                    api: widget.api,
+                    channelId: channelId,
+                    channelName: _channelName(channelId),
+                    aroundMessageId: entry['message_id'] as String,
+                  ),
+                ),
+              );
+            },
+            child: const Text('Ir al mensaje'),
+          ),
+          TextButton(
+            onPressed: () async {
+              try {
+                final file = await widget.api.download(fileId);
+                if (mounted) await widget.api.save(file);
+              } catch (_) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('No se pudo descargar el archivo.'),
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Descargar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _channelName(String id) =>
+      widget.channels
+          .where((channel) => channel['id'] == id)
+          .map((channel) => channel['name'] as String)
+          .firstOrNull ??
+      'Canal';
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final appColors = theme.extension<AppThemeColors>()!;
+    if (widget.groupId == null) {
+      return const Center(
+        child: Text('Selecciona un grupo para ver sus archivos.'),
+      );
+    }
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: IconThemeData(color: colorScheme.onSurface),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: appColors.divider),
-        ),
-        title: Text(
-          'Archivos compartidos',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-        ),
-      ),
-      body: Column(
-        children: [
-          _buildFiltersSection(colorScheme, appColors),
-          Divider(height: 1, color: appColors.divider),
-          Expanded(
-            child: _isEmpty
-                ? _buildEmptyState(colorScheme)
-                : _buildFilesList(colorScheme, appColors),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFiltersSection(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16.0),
-      color: appColors.highlight,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  cursorColor: colorScheme.primary,
-                  style: TextStyle(color: colorScheme.onSurface),
-                  decoration: InputDecoration(
-                    hintText: 'Nombre del archivo',
-                    prefixIcon: Icon(
-                      Icons.search,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    filled: true,
-                    fillColor: colorScheme.surface,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              ElevatedButton(
-                onPressed: () {
-                  // TODO: Implementar búsqueda real de archivos compartidos (MinIO / Core Service)
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colorScheme.primary,
-                  foregroundColor: colorScheme.onPrimary,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
-                  ),
-                ),
-                child: const Text(
-                  'Buscar',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _buildDropdown(
-                  'Tipo',
-                  [
-                    'Todos',
-                    'Documentos',
-                    'Imágenes',
-                    'Hojas de cálculo',
-                    'Otros',
-                  ],
-                  _selectedType,
-                  (v) => setState(() => _selectedType = v!),
-                  colorScheme,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildDropdown(
-                  'Canal',
-                  ['Todos los canales', '# general', '# tareas'],
-                  _selectedChannel,
-                  (v) => setState(() => _selectedChannel = v!),
-                  colorScheme,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _buildDropdown(
-            'Fecha',
-            [
-              'Cualquier fecha',
-              'Últimos 7 días',
-              'Últimos 30 días',
-              'Rango personalizado…',
-            ],
-            _selectedDate,
-            (v) => setState(() => _selectedDate = v!),
-            colorScheme,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDropdown(
-    String label,
-    List<String> options,
-    String currentValue,
-    ValueChanged<String?> onChanged,
-    ColorScheme colorScheme,
-  ) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-            color: colorScheme.onSurface,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(
+            spacing: 12,
+            children: [
+              DropdownButton<String?>(
+                value: _channel,
+                onChanged: (value) {
+                  _channel = value;
+                  _load(reset: true);
+                },
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('Todos los canales'),
+                  ),
+                  for (final channel in widget.channels.where(
+                    (channel) => channel['type'] == 'text',
+                  ))
+                    DropdownMenuItem(
+                      value: channel['id'] as String,
+                      child: Text('# ${channel['name']}'),
+                    ),
+                ],
+              ),
+              DropdownButton<String?>(
+                value: _type,
+                onChanged: (value) {
+                  _type = value;
+                  _load(reset: true);
+                },
+                items: const [
+                  DropdownMenuItem(value: null, child: Text('Todos los tipos')),
+                  DropdownMenuItem(value: 'image/png', child: Text('PNG')),
+                  DropdownMenuItem(value: 'image/jpeg', child: Text('JPEG')),
+                  DropdownMenuItem(value: 'image/webp', child: Text('WebP')),
+                  DropdownMenuItem(
+                    value: 'application/pdf',
+                    child: Text('PDF'),
+                  ),
+                  DropdownMenuItem(value: 'text/csv', child: Text('CSV')),
+                  DropdownMenuItem(value: 'text/plain', child: Text('TXT')),
+                  DropdownMenuItem(
+                    value: 'application/zip',
+                    child: Text('ZIP'),
+                  ),
+                ],
+              ),
+              TextButton(
+                onPressed: _selectDates,
+                child: Text(
+                  _dates == null ? 'Elegir fechas' : 'Cambiar fechas',
+                ),
+              ),
+              if (_dates != null)
+                TextButton(
+                  onPressed: () {
+                    _dates = null;
+                    _load(reset: true);
+                  },
+                  child: const Text('Quitar fechas'),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
-        Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            border: Border.all(color: colorScheme.outline),
-            borderRadius: BorderRadius.circular(8),
-            color: colorScheme.surface,
+        if (_loading) const LinearProgressIndicator(),
+        if (_error != null)
+          TextButton(
+            onPressed: () => _load(reset: _entries.isEmpty),
+            child: Text('$_error Reintentar'),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: currentValue,
-              isExpanded: true,
-              dropdownColor: colorScheme.surface,
-              icon: Icon(
-                Icons.arrow_drop_down,
-                color: colorScheme.onSurfaceVariant,
-              ),
-              style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
-              items: options
-                  .map(
-                    (s) => DropdownMenuItem(
-                      value: s,
-                      child: Text(s, style: const TextStyle(fontSize: 14)),
-                    ),
-                  )
-                  .toList(),
-              onChanged: onChanged,
-            ),
+        if (!_loading && _error == null && _entries.isEmpty && _next == null)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('No hay archivos compartidos.'),
+          ),
+        Expanded(
+          child: ListView(
+            children: [
+              for (final entry in _entries)
+                ListTile(
+                  leading: const Icon(Icons.attach_file),
+                  title: Text(entry['filename'] as String),
+                  subtitle: Text(
+                    '# ${_channelName(entry['channel_id'] as String)} · ${entry['size_bytes']} bytes',
+                  ),
+                  onTap: () => _open(entry),
+                ),
+              if (_next != null && !_loading)
+                TextButton(
+                  onPressed: () => _load(reset: false),
+                  child: const Text('Ver más archivos'),
+                ),
+            ],
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildEmptyState(ColorScheme colorScheme) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32.0),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.folder_off_outlined,
-            size: 64,
-            color: colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'No hay archivos que coincidan',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Prueba con otros filtros o comparte un archivo desde un canal con el botón Adjuntar.',
-            style: TextStyle(fontSize: 14, color: colorScheme.onSurfaceVariant),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton(
-            onPressed: () {
-              setState(() {
-                _searchController.clear();
-                _selectedType = 'Todos';
-                _selectedChannel = 'Todos los canales';
-                _selectedDate = 'Cualquier fecha';
-              });
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colorScheme.primary,
-              foregroundColor: colorScheme.onPrimary,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            ),
-            child: const Text(
-              'Limpiar filtros',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilesList(ColorScheme colorScheme, AppThemeColors appColors) {
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: 4,
-      separatorBuilder: (context, index) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        return Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: appColors.divider),
-          ),
-          color: colorScheme.surface,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            hoverColor: appColors.highlight,
-            highlightColor: appColors.highlight,
-            onTap: () =>
-                _showFilePreviewBottomSheet(context, colorScheme, appColors),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: appColors.selectedItem,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.picture_as_pdf,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'plantilla_especificacion.pdf',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: colorScheme.onSurface,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Compartido por Ana López en # general',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '20/09/2026 • 1.2 MB',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.more_vert, color: colorScheme.onSurfaceVariant),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _showFilePreviewBottomSheet(
-    BuildContext context,
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      backgroundColor: colorScheme.surface,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Vista previa',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Cerrar vista previa',
-                      icon: Icon(
-                        Icons.close,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      onPressed: () => Navigator.pop(sheetContext),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Container(
-                  height: 200,
-                  decoration: BoxDecoration(
-                    color: appColors.highlight,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: appColors.divider),
-                  ),
-                  alignment: Alignment.center,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.picture_as_pdf,
-                        size: 64,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: appColors.selectedItem,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Text(
-                          'Documento',
-                          style: TextStyle(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  'plantilla_especificacion.pdf',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Compartido por Ana López en # general el 20 de Septiembre, 2026. Tamaño: 1.2 MB.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    // TODO: Descargar archivo desde MinIO / Core Service
-                  },
-                  icon: const Icon(Icons.download),
-                  label: const Text(
-                    'Descargar',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    // TODO: Navegar al canal / mensaje origen
-                    Navigator.pop(sheetContext);
-                  },
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('Ir al mensaje'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.onSurface,
-                    side: BorderSide(color: colorScheme.outline),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
