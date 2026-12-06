@@ -10,6 +10,10 @@ defmodule SonimbusReports.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       aliases: [lint: ["format --check-formatted", "credo", "dialyzer"]],
       dialyzer: [plt_add_apps: [:mix]],
+      test_coverage: [
+        summary: [threshold: 70],
+        ignore_modules: [SonimbusReports.TestPermissions, SonimbusReports.TestSession]
+      ],
       deps: [
         {:sonimbus_access_tokens, path: "../shared/access_tokens"},
         {:amqp, "~> 4.3"},

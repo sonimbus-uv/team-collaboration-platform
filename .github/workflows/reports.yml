@@ -1,0 +1,79 @@
+name: Reports
+
+on:
+  pull_request:
+    paths:
+      - 'services/reports/**'
+      - 'services/shared/access_tokens/**'
+      - '.github/workflows/reports.yml'
+      - '.tool-versions'
+  push:
+    branches: [main]
+    paths:
+      - 'services/reports/**'
+      - 'services/shared/access_tokens/**'
+      - '.github/workflows/reports.yml'
+      - '.tool-versions'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Reports tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/reports
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: reports_test
+          POSTGRES_PASSWORD: ci-only-reports-db-password
+          POSTGRES_DB: sonimbus_reports_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U reports_test -d sonimbus_reports_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIX_ENV: test
+      REPORTS_DB_HOST: 127.0.0.1
+      REPORTS_DB_USER: reports_test
+      REPORTS_DB_PASSWORD: ci-only-reports-db-password
+      REPORTS_TEST_DB_NAME: sonimbus_reports_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Install dependencies
+        run: mix deps.get --check-locked
+      - name: Compile without warnings
+        run: mix compile --warnings-as-errors
+      - name: Check formatting and run static analysis
+        run: mix lint
+      - name: Initialize the Reports schema
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql --username "$REPORTS_DB_USER" \
+            --dbname "$REPORTS_TEST_DB_NAME" --set ON_ERROR_STOP=1 -c 'CREATE SCHEMA reports'
+          mix ecto.migrate --prefix reports
+      - name: Run tests and enforce coverage
+        run: mix test --cover
+      - name: Upload coverage report
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-coverage
+          path: services/reports/cover/
+          if-no-files-found: ignore
