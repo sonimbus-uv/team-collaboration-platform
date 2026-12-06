@@ -3,7 +3,7 @@
   "info": {
     "title": "Sonimbus Reports",
     "version": "0.1.0",
-    "description": "CU-29 y CU-30. Reportes por grupo y exportación del reporte de mensajes."
+    "description": "CU-29 y CU-30. Reportes por grupo y exportaci?n en PDF y CSV."
   },
   "paths": {
     "/health": {
@@ -125,105 +125,21 @@
         "description": "Exporta la misma copia consultada. Vuelve a comprobar la sesión y el permiso para el grupo.",
         "parameters": [
           {
-            "name": "group_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "#/components/parameters/ExportGroup"
           },
           {
-            "name": "file_format",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "csv",
-                "pdf"
-              ]
-            }
+            "$ref": "#/components/parameters/ExportFormat"
           },
           {
-            "name": "X-Report-Snapshot",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/ExportSnapshot"
           }
         ],
         "responses": {
           "200": {
-            "description": "Archivo adjunto.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              },
-              "Content-Disposition": {
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "example": "attachment; filename=\"mensajes-2026-11-21-2026-11-21.pdf\""
-                }
-              }
-            },
-            "content": {
-              "application/pdf": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "text/csv": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ReportDownload"
           },
           "400": {
-            "description": "Grupo o formato inválido, o copia ausente, vencida, alterada o de otro grupo.",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "type",
-                    "status",
-                    "title"
-                  ],
-                  "properties": {
-                    "type": {
-                      "enum": [
-                        "/problems/invalid-group",
-                        "/problems/invalid-export-format",
-                        "/problems/invalid-report-snapshot"
-                      ]
-                    },
-                    "status": {
-                      "const": 400
-                    },
-                    "title": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/InvalidReportExport"
           },
           "401": {
             "$ref": "#/components/responses/InvalidSession"
@@ -287,6 +203,14 @@
                 "schema": {
                   "type": "string",
                   "const": "no-store"
+                }
+              },
+              "X-Report-Snapshot": {
+                "required": true,
+                "description": "Identificador temporal del resultado consultado para este grupo y tipo de reporte. V?lido durante 15 minutos.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
                 }
               }
             },
@@ -364,6 +288,14 @@
                   "type": "string",
                   "const": "no-store"
                 }
+              },
+              "X-Report-Snapshot": {
+                "required": true,
+                "description": "Identificador temporal del resultado consultado para este grupo y tipo de reporte. V?lido durante 15 minutos.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
               }
             },
             "content": {
@@ -376,6 +308,84 @@
           },
           "400": {
             "$ref": "#/components/responses/InvalidReportQuery"
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidSession"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReportForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReportUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/reports/participation/export/{file_format}": {
+      "post": {
+        "operationId": "exportParticipationReport",
+        "security": [
+          {
+            "UserBearer": []
+          }
+        ],
+        "description": "Exporta la misma copia consultada. Vuelve a comprobar la sesión y el permiso para el grupo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ExportGroup"
+          },
+          {
+            "$ref": "#/components/parameters/ExportFormat"
+          },
+          {
+            "$ref": "#/components/parameters/ExportSnapshot"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReportDownload"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidReportExport"
+          },
+          "401": {
+            "$ref": "#/components/responses/InvalidSession"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReportForbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReportUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/reports/tasks/export/{file_format}": {
+      "post": {
+        "operationId": "exportTaskStatusReport",
+        "security": [
+          {
+            "UserBearer": []
+          }
+        ],
+        "description": "Exporta la misma copia consultada. Vuelve a comprobar la sesión y el permiso para el grupo.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ExportGroup"
+          },
+          {
+            "$ref": "#/components/parameters/ExportFormat"
+          },
+          {
+            "$ref": "#/components/parameters/ExportSnapshot"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReportDownload"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidReportExport"
           },
           "401": {
             "$ref": "#/components/responses/InvalidSession"
@@ -897,6 +907,107 @@
               }
             }
           }
+        }
+      },
+      "ReportDownload": {
+        "description": "Archivo adjunto.",
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "Content-Disposition": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "attachment; filename=\"tareas-2026-11-21-2026-11-21.pdf\""
+            }
+          }
+        },
+        "content": {
+          "application/pdf": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          },
+          "text/csv": {
+            "schema": {
+              "type": "string",
+              "format": "binary"
+            }
+          }
+        }
+      },
+      "InvalidReportExport": {
+        "description": "Grupo o formato inv?lido, o copia ausente, vencida, alterada, de otro grupo o de otro tipo de reporte.",
+        "headers": {
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "type",
+                "status",
+                "title"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "/problems/invalid-group",
+                    "/problems/invalid-export-format",
+                    "/problems/invalid-report-snapshot"
+                  ]
+                },
+                "status": {
+                  "const": 400
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "ExportGroup": {
+        "name": "group_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ExportFormat": {
+        "name": "file_format",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "csv",
+            "pdf"
+          ]
+        }
+      },
+      "ExportSnapshot": {
+        "name": "X-Report-Snapshot",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
         }
       }
     }

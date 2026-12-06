@@ -1,7 +1,15 @@
 defmodule SonimbusReports.ReportController do
   use Phoenix.Controller, formats: [:json]
 
-  alias SonimbusReports.{Access, MessageExport, Messages, Participation, Tasks}
+  alias SonimbusReports.{
+    Access,
+    ActivityExport,
+    ExportSnapshot,
+    MessageExport,
+    Messages,
+    Participation,
+    Tasks
+  }
 
   def health(conn, _params), do: json(conn, %{status: "ok"})
 
@@ -19,16 +27,45 @@ defmodule SonimbusReports.ReportController do
     end
   end
 
-  def participation(conn, %{"group_id" => group_id}), do: query(conn, group_id, Participation)
-  def tasks(conn, %{"group_id" => group_id}), do: query(conn, group_id, Tasks)
+  def participation(conn, %{"group_id" => group_id}),
+    do: query(conn, group_id, "participation", Participation)
 
-  defp query(conn, group_id, report_module) do
+  def tasks(conn, %{"group_id" => group_id}), do: query(conn, group_id, "tasks", Tasks)
+
+  defp query(conn, group_id, kind, report_module) do
     conn = prepare_query(conn)
 
     with {:ok, group_id} <- authorize(conn, group_id),
          {:ok, period} <- period(conn),
-         {:ok, report} <- report_module.report(group_id, period) do
-      json(conn, report)
+         {:ok, report} <- report_module.report(group_id, period),
+         {:ok, snapshot} <- ExportSnapshot.store(group_id, kind, report) do
+      conn
+      |> put_resp_header("x-report-snapshot", snapshot)
+      |> json(report)
+    else
+      {:error, reason} -> failure(conn, reason)
+    end
+  end
+
+  def export_participation(conn, params),
+    do: export_activity(conn, params, "participation", "participacion")
+
+  def export_tasks(conn, params), do: export_activity(conn, params, "tasks", "tareas")
+
+  defp export_activity(conn, %{"group_id" => group_id, "file_format" => format}, kind, filename) do
+    with {:ok, group_id} <- authorize(conn, group_id),
+         {:ok, snapshot} <- snapshot_header(conn),
+         {:ok, report} <- ExportSnapshot.restore(group_id, kind, snapshot),
+         {:ok, media_type, document} <- ActivityExport.render(kind, format, report) do
+      download(
+        conn,
+        document,
+        media_type,
+        filename,
+        report["start_date"],
+        report["end_date"],
+        format
+      )
     else
       {:error, reason} -> failure(conn, reason)
     end
@@ -45,14 +82,19 @@ defmodule SonimbusReports.ReportController do
          {:ok, snapshot} <- snapshot_header(conn),
          {:ok, report} <- MessageExport.restore(group_id, snapshot),
          {:ok, media_type, document} <- MessageExport.render(format, report) do
-      filename = "mensajes-#{report.start_date}-#{report.end_date}.#{format}"
-
-      conn
-      |> put_resp_header("cache-control", "no-store")
-      |> send_download({:binary, document}, filename: filename, content_type: media_type)
+      download(conn, document, media_type, "mensajes", report.start_date, report.end_date, format)
     else
       {:error, reason} -> failure(conn, reason)
     end
+  end
+
+  defp download(conn, document, media_type, filename, start_date, end_date, format) do
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> send_download({:binary, document},
+      filename: "#{filename}-#{start_date}-#{end_date}.#{format}",
+      content_type: media_type
+    )
   end
 
   defp authorize(conn, group_id) do

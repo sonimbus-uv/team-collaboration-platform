@@ -4,7 +4,7 @@ defmodule SonimbusReports.Application do
   use Application
 
   alias Sonimbus.AccessTokens.JWKS
-  alias SonimbusReports.{Endpoint, MessageConsumer, Repo}
+  alias SonimbusReports.{Endpoint, ExportCleanup, MessageConsumer, Repo}
   alias SonimbusReports.Access.AuthSession
 
   @impl true
@@ -13,7 +13,7 @@ defmodule SonimbusReports.Application do
       raise ArgumentError, "REPORTS_TIME_ZONE must be a known IANA time zone"
     end
 
-    children = [Repo] ++ session_children() ++ consumer_children() ++ [Endpoint]
+    children = [Repo, ExportCleanup] ++ session_children() ++ consumer_children() ++ [Endpoint]
 
     Supervisor.start_link(children,
       strategy: :one_for_one,

@@ -21,11 +21,20 @@ límite inclusivo y `observed_until` es exclusivo. Sin cobertura común,
 
 Cuenta las tareas vigentes por estado al cierre del día final. Incluye
 tareas anteriores al inicio del periodo y tareas completadas vigentes.
-Excluye las eliminadas o archivadas al corte. El corte es la medianoche
+Excluye las eliminadas y las tareas de proyectos archivados al corte. El corte es la medianoche
 local posterior al día final y se trata como límite exclusivo. Si el día
 final está en curso, el corte es el instante de consulta y la cobertura es
 parcial. Sin una instantánea anterior al corte o con fecha final futura,
 `statuses` y `total` son `null`.
+
+## Exportación
+
+La consulta devuelve `X-Report-Snapshot`. Para descargar exactamente esa
+copia, envía la cabecera en un `POST` a
+`/api/v1/groups/{group_id}/reports/{participation|tasks}/export/{csv|pdf}`.
+La copia dura 15 minutos y la descarga comprueba la sesión y el permiso
+vigente para el grupo. Ante `invalid-report-snapshot`, vuelve a consultar el
+reporte antes de exportar.
 
 ## Contrato de ingesta
 
@@ -46,7 +55,12 @@ en su cola durable. [Esquema JSON de los eventos](../events/task-reporting.amqp.
   transiciones efectivas y emite los cambios posteriores a la instantánea
   sin dejar huecos entre ambos pasos.
 
+Core guarda la instantánea antes del primer cambio de tareas de cada grupo y
+completa las instantáneas faltantes en lotes cuando el publicador está activo.
+El archivo de un proyecto emite `archived` para cada tarea que seguía vigente,
+incluidas las completadas. Todos los eventos de archivo de ese proyecto
+comparten `occurred_at`.
+
 Reports admite eventos fuera de orden y confirma tras persistir. La cobertura
 describe el intervalo de recopilación. Los resultados pueden actualizarse
-cuando lleguen eventos tardíos. El productor de tareas en Core y la
-publicación de sus instantáneas iniciales siguen pendientes.
+cuando lleguen eventos tardíos.
