@@ -52,22 +52,26 @@ if config_env() in [:dev, :prod] do
   config :core, CoreWeb.Endpoint, check_origin: ws_origins
 end
 
-if config_env() != :test and System.get_env("CORE_REPORTS_CHECK_TOKEN_SHA256") do
-  digest = System.fetch_env!("CORE_REPORTS_CHECK_TOKEN_SHA256")
-
-  credential_digest =
-    case Base.decode16(digest, case: :mixed) do
-      {:ok, <<_::binary-size(32)>> = hash} -> hash
-      _ -> raise ArgumentError, "CORE_REPORTS_CHECK_TOKEN_SHA256 must be a SHA-256 digest"
-    end
-
+if config_env() != :test and System.get_env("CORE_REPORTS_INTERNAL_IP") do
   {:ok, ip} =
-    :inet.parse_address(
-      String.to_charlist(System.get_env("CORE_REPORTS_INTERNAL_IP", "127.0.0.1"))
-    )
+    :inet.parse_ipv4_address(String.to_charlist(System.fetch_env!("CORE_REPORTS_INTERNAL_IP")))
+
+  {:ok, gateway_ip} =
+    "CORE_REPORTS_GATEWAY_IP"
+    |> System.fetch_env!()
+    |> String.to_charlist()
+    |> :inet.parse_ipv4_address()
+
+  {:ok, <<_::256>> = credential_digest} =
+    "CORE_REPORTS_TOKEN_HASH_FILE"
+    |> System.fetch_env!()
+    |> File.read!()
+    |> String.trim()
+    |> Base.decode16(case: :mixed)
 
   config :core, CoreWeb.ReportsAccess,
     credential_digest: credential_digest,
+    gateway_ip: gateway_ip,
     listener: [
       plug: CoreWeb.ReportsAccess,
       scheme: :https,

@@ -1,0 +1,78 @@
+# Use with compose.yaml, compose.auth-tls.yaml and compose.auth.yaml.
+services:
+  reports:
+    environment:
+      REPORTS_AUTH_INTERNAL_URL: https://auth-gateway:8444
+      REPORTS_AUTH_JWKS_URL: https://auth-gateway:8445/.well-known/jwks.json
+      REPORTS_AUTH_JWT_ISSUER: ${CORE_JWT_ISSUER:?Set the Auth JWT issuer}
+      REPORTS_AUTH_SERVICE_TOKEN_FILE: /run/reports-auth/credential
+      REPORTS_AUTH_CA_FILE: /run/reports-ca/ca.crt
+      REPORTS_CORE_INTERNAL_URL: https://auth-gateway:8448
+      REPORTS_CORE_SERVICE_TOKEN_FILE: /run/reports-core/credential
+      REPORTS_CORE_CA_FILE: /run/reports-ca/ca.crt
+    volumes:
+      - type: bind
+        source: ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/public
+        target: /run/reports-ca
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${REPORTS_AUTH_TOKEN_FILE:?Set the Reports credential for Auth}
+        target: /run/reports-auth/credential
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${REPORTS_CORE_TOKEN_FILE:?Set the Reports credential for Core}
+        target: /run/reports-core/credential
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      backend: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.5
+
+  core:
+    depends_on:
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      CORE_REPORTS_AMQP_URL: ${CORE_REPORTS_AMQP_URL:-amqp://core_service:${RABBITMQ_CORE_PASSWORD:?Set the Core RabbitMQ password}@rabbitmq:5672}
+      CORE_REPORTS_INTERNAL_IP: 172.30.254.3
+      CORE_REPORTS_GATEWAY_IP: 172.30.254.2
+      CORE_REPORTS_INTERNAL_CERT_FILE: /run/core-pki/core.crt
+      CORE_REPORTS_INTERNAL_KEY_FILE: /run/core-pki/core.key
+      CORE_REPORTS_TOKEN_HASH_FILE: /run/core-reports/credential.sha256
+    volumes:
+      - type: bind
+        source: ${AUTH_PKI_DIR:?Set AUTH_PKI_DIR}/core
+        target: /run/core-pki
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CORE_REPORTS_TOKEN_HASH_FILE:?Set the SHA-256 of the Reports credential}
+        target: /run/core-reports/credential.sha256
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      reports_core_gateway:
+        ipv4_address: 172.30.254.3
+        aliases: [reports-core-upstream]
+
+  nginx:
+    volumes:
+      - ../gateway/nginx/tls/reports-core-access-server.conf:/etc/nginx/auth-servers/reports-core-access.conf:ro
+    networks:
+      reports_core_gateway:
+        ipv4_address: 172.30.254.2
+
+networks:
+  reports_core_gateway:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.254.0/29

@@ -9,6 +9,7 @@ defmodule CoreWeb.ReportsAccess do
 
   plug Plug.RequestId
   plug :match
+  plug :require_gateway
   plug :authenticate
   plug Plug.Parsers, parsers: [:json], json_decoder: Jason, length: 2_048
   plug :dispatch
@@ -24,11 +25,22 @@ defmodule CoreWeb.ReportsAccess do
     send_resp(conn, 404, "")
   end
 
+  defp require_gateway(conn, _opts) do
+    gateway_ip = Application.fetch_env!(:core, __MODULE__)[:gateway_ip]
+
+    if get_peer_data(conn).address == gateway_ip do
+      conn
+    else
+      conn |> respond({:error, :not_found}) |> halt()
+    end
+  end
+
   defp authenticate(conn, _opts) do
     digest = Application.fetch_env!(:core, __MODULE__)[:credential_digest]
 
-    with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
-         true <- Plug.Crypto.secure_compare(:crypto.hash(:sha256, token), digest) do
+    with ["Bearer svc_" <> encoded] <- get_req_header(conn, "authorization"),
+         {:ok, <<_::256>>} <- Base.url_decode64(encoded, padding: false),
+         true <- Plug.Crypto.secure_compare(:crypto.hash(:sha256, "svc_" <> encoded), digest) do
       delete_req_header(conn, "authorization")
     else
       _ ->
@@ -65,6 +77,7 @@ defmodule CoreWeb.ReportsAccess do
   defp respond(conn, {:ok, allowed}), do: json(conn, 200, %{allowed: allowed})
   defp respond(conn, {:error, :invalid_request}), do: json(conn, 400, %{error: "invalid-request"})
   defp respond(conn, {:error, :unauthorized}), do: json(conn, 401, %{error: "unauthorized"})
+  defp respond(conn, {:error, :not_found}), do: json(conn, 404, %{error: "not-found"})
   defp respond(conn, {:error, :unavailable}), do: json(conn, 503, %{error: "unavailable"})
 
   defp json(conn, status, response) do

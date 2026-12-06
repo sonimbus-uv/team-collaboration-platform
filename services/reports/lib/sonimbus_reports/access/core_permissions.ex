@@ -1,5 +1,5 @@
 defmodule SonimbusReports.Access.CorePermissions do
-  @moduledoc "Checks group report permissions over the private Core API."
+  @moduledoc "Checks group report permissions through the private HTTPS gateway."
 
   @behaviour SonimbusReports.Access.Permissions
 

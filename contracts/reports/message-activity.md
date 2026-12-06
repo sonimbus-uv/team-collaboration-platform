@@ -56,9 +56,11 @@ a días, a partir de las fechas UTC almacenadas.
   sesión activa. Una sesión inactiva o un JWT inválido producen 401.
   Los rechazos de credenciales del servicio, límites y errores de Auth se
   traducen en indisponibilidad para Reports, con respuesta 503.
-- **Core.** Configurar el listener HTTPS privado para
-  `POST /internal/v1/groups/check-access`. Reports envía `user_id`,
-  `group_id` y la acción `view_reports` con una credencial exclusiva. Core
+- **Core.** Reports envía `user_id`, `group_id` y la acción `view_reports`
+  a `POST https://auth-gateway:8448/internal/v1/groups/check-access` con una
+  credencial exclusiva. Nginx verifica el certificado de Core y reenvía
+  por HTTPS al listener `3442` en la red privada. Core acepta la dirección
+  de origen de Nginx y valida la credencial. Core
   devuelve `200` con `{"allowed": true}` si la membresía sigue vigente y
   tiene rol de administrador, o `{"allowed": false}` en los demás casos.
   Reports traduce la denegación a 403 y los fallos de la integración a 503.
