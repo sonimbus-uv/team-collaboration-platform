@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../data/files/channel_files_api.dart';
+import '../../data/groups/groupRepository.dart';
+import '../../ViewModels/groups/invitationPanelViewModel.dart';
 
 class InvitationPanel extends StatefulWidget {
   const InvitationPanel({
     super.key,
-    required this.api,
+    required this.repository,
     required this.groupId,
     required this.archived,
   });
-  final ChannelFilesApi api;
+  final GroupRepository repository;
   final String groupId;
   final bool archived;
 
@@ -19,49 +20,28 @@ class InvitationPanel extends StatefulWidget {
 }
 
 class _InvitationPanelState extends State<InvitationPanel> {
-  List<Map<String, dynamic>>? _items;
-  bool _busy = false;
-  String? _error;
-  int _seconds = 86400;
-  int _uses = 1;
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
+  }
+
+  late final InvitationPanelViewModel model;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    model = InvitationPanelViewModel(widget.repository, widget.groupId)
+      ..addListener(_refresh);
+    model.load();
   }
 
-  Future<void> _perform(Future<void> Function() action) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await action();
-    } catch (e) {
-      if (mounted)
-        setState(
-          () => _error = e is FilesFailure ? e.message : 'No se pudo confirmar la operación. Actualiza las invitaciones.',
-        );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _load() => _perform(() async {
-    final rows = await widget.api.invitations(widget.groupId);
-    if (mounted) _items = rows;
-  });
-
-  Future<void> _create() => _perform(() async {
-    final row = await widget.api.createInvitation(
-      widget.groupId,
-      _seconds,
-      _uses == 0 ? null : _uses,
-    );
-    if (mounted) _items = [row, ...?_items];
-  });
+  int _seconds = 86400;
+  int _uses = 1;
 
   Future<void> _revoke(Map<String, dynamic> row) async {
     final confirmed = await showDialog<bool>(
@@ -84,11 +64,7 @@ class _InvitationPanelState extends State<InvitationPanel> {
       ),
     );
     if (!mounted || confirmed != true) return;
-    await _perform(() async {
-      await widget.api.revokeInvitation(widget.groupId, row['id'] as String);
-      if (mounted)
-        _items = _items!.where((item) => item['id'] != row['id']).toList();
-    });
+    await model.revoke(row['id'] as String);
   }
 
   @override
@@ -96,20 +72,20 @@ class _InvitationPanelState extends State<InvitationPanel> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        if (_busy) const LinearProgressIndicator(),
-        if (_error != null)
+        if (model.busy) const LinearProgressIndicator(),
+        if (model.error != null)
           Text(
-            _error!,
+            model.error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: _busy ? null : _load,
+            onPressed: model.busy ? null : model.load,
             child: const Text('Actualizar invitaciones'),
           ),
         ),
-        if (_items != null && !widget.archived) ...[
+        if (model.items != null && !widget.archived) ...[
           DropdownButtonFormField<int>(
             initialValue: _uses,
             decoration: const InputDecoration(labelText: 'Usos máximos'),
@@ -119,7 +95,7 @@ class _InvitationPanelState extends State<InvitationPanel> {
               DropdownMenuItem(value: 10, child: Text('10 usos')),
               DropdownMenuItem(value: 0, child: Text('Sin límite')),
             ],
-            onChanged: _busy ? null : (v) => setState(() => _uses = v!),
+            onChanged: model.busy ? null : (v) => setState(() => _uses = v!),
           ),
           DropdownButtonFormField<int>(
             initialValue: _seconds,
@@ -130,15 +106,16 @@ class _InvitationPanelState extends State<InvitationPanel> {
               DropdownMenuItem(value: 604800, child: Text('7 días')),
               DropdownMenuItem(value: 2592000, child: Text('30 días')),
             ],
-            onChanged: _busy ? null : (v) => setState(() => _seconds = v!),
+            onChanged: model.busy ? null : (v) => setState(() => _seconds = v!),
           ),
           FilledButton(
-            onPressed: _busy ? null : _create,
+            onPressed: model.busy ? null : () => model.create(_seconds, _uses),
             child: const Text('Generar código'),
           ),
         ],
-        if (_items?.isEmpty == true) const Text('No hay invitaciones activas.'),
-        for (final row in _items ?? <Map<String, dynamic>>[])
+        if (model.items?.isEmpty == true)
+          const Text('No hay invitaciones activas.'),
+        for (final row in model.items ?? <Map<String, dynamic>>[])
           Card(
             child: ListTile(
               title: SelectableText(row['code'] as String),
@@ -164,7 +141,7 @@ class _InvitationPanelState extends State<InvitationPanel> {
                     IconButton(
                       tooltip: 'Revocar invitación',
                       icon: const Icon(Icons.block),
-                      onPressed: _busy ? null : () => _revoke(row),
+                      onPressed: model.busy ? null : () => _revoke(row),
                     ),
                 ],
               ),

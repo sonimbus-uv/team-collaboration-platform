@@ -1,3 +1,6 @@
+import 'data/groups/groupRepository.dart';
+import 'data/groups/groupApiClient.dart';
+
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -63,6 +66,10 @@ class _SonimbusAppState extends State<SonimbusApp> {
     Uri.parse(_authBase),
     Uri.parse(_coreBase),
   );
+  late final _groups = GroupRepository(
+    _auth,
+    GroupApiClient(_client, Uri.parse(_coreBase)),
+  );
   final ThemeController _themeController = ThemeController();
   late final Future<AuthSession?> _restoredSession = _auth.restoreSession();
 
@@ -95,7 +102,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
                   );
                 }
                 if (snapshot.data != null)
-                  return MainShellScreen(files: _files);
+                  return MainShellScreen(files: _files, repository: _groups);
                 return LoginScreen(repository: _auth);
               },
             ),
@@ -105,11 +112,12 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/recover-password': (context) =>
                   RecoverPasswordScreen(repository: _auth),
               '/voice-channel': (context) => const VoiceChannelView(),
-              '/main-menu': (context) => MainShellScreen(files: _files),
+              '/main-menu': (context) =>
+                  MainShellScreen(files: _files, repository: _groups),
               '/notifications': (context) => const NotificationsScreen(),
               '/profile': (context) => ProfileScreen(repository: _auth),
               '/group-settings': (context) => GroupSettingsScreen(
-                api: _files,
+                repository: _groups,
                 groupId: ModalRoute.of(context)!.settings.arguments as String,
               ),
             },

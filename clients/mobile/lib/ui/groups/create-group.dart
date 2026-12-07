@@ -1,53 +1,46 @@
 import 'package:flutter/material.dart';
 
-import '../../data/files/channel_files_api.dart';
+import '../../data/groups/groupRepository.dart';
+import '../../ViewModels/groups/createGroupViewModel.dart';
 import '../theme/app-theme-extension.dart';
 
 class CreateGroupDialog extends StatefulWidget {
-  const CreateGroupDialog({super.key, required this.api});
-  final ChannelFilesApi api;
+  const CreateGroupDialog({super.key, required this.repository});
+  final GroupRepository repository;
 
   @override
   State<CreateGroupDialog> createState() => _CreateGroupDialogState();
 }
 
 class _CreateGroupDialogState extends State<CreateGroupDialog> {
+  late final CreateGroupViewModel model;
+
+  @override
+  void initState() {
+    super.initState();
+    model = CreateGroupViewModel(widget.repository)..addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
 
-  bool _saving = false;
-  String? _error;
-
   Future<void> _submit() async {
-    if (_saving) return;
-    final name = _nameController.text.trim();
-    if (name.characters.length < 2) {
-      setState(() => _error = 'Escribe un nombre de al menos 2 caracteres.');
-      return;
-    }
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final group = await widget.api.createGroup(
-        name,
-        _descController.text.trim(),
-      );
-      if (mounted) Navigator.pop(context, group);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _error = error is FilesFailure ? error.message : 'No se pudo confirmar la creación. Revisa el listado antes de reintentar.';
-      });
-    }
+    final group = await model.submit(
+      _nameController.text,
+      _descController.text,
+    );
+    if (mounted && group != null) Navigator.pop(context, group);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _descController.dispose();
+    model.dispose();
     super.dispose();
   }
 
@@ -58,7 +51,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
     final appColors = theme.extension<AppThemeColors>()!;
 
     return PopScope(
-      canPop: !_saving,
+      canPop: !model.busy,
       child: Dialog(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
@@ -93,7 +86,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                     ),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
-                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    onPressed: model.busy ? null : () => Navigator.pop(context),
                   ),
                 ],
               ),
@@ -109,7 +102,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
               const SizedBox(height: 8),
               TextField(
                 controller: _nameController,
-                enabled: !_saving,
+                enabled: !model.busy,
                 maxLength: 100,
                 cursorColor: colorScheme.primary,
                 style: TextStyle(color: colorScheme.onSurface),
@@ -132,7 +125,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
               const SizedBox(height: 8),
               TextField(
                 controller: _descController,
-                enabled: !_saving,
+                enabled: !model.busy,
                 maxLength: 500,
                 maxLines: 4,
                 cursorColor: colorScheme.primary,
@@ -146,8 +139,8 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (_error != null)
-                Text(_error!, style: TextStyle(color: colorScheme.error)),
+              if (model.error != null)
+                Text(model.error!, style: TextStyle(color: colorScheme.error)),
               Text(
                 'Serás el administrador del grupo.',
                 style: TextStyle(
@@ -162,7 +155,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    onPressed: model.busy ? null : () => Navigator.pop(context),
                     style: TextButton.styleFrom(
                       foregroundColor: colorScheme.onSurfaceVariant,
                     ),
@@ -170,7 +163,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
-                    onPressed: _saving ? null : _submit,
+                    onPressed: model.busy ? null : _submit,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: colorScheme.primary,
                       foregroundColor: colorScheme.onPrimary,
@@ -180,7 +173,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                       elevation: 0,
                     ),
                     child: Text(
-                      _saving ? 'Creando…' : 'Crear grupo',
+                      model.busy ? 'Creando…' : 'Crear grupo',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),

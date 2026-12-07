@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/data/files/channel_files_api.dart';
+import 'package:mobile/data/groups/groupRepository.dart';
 import 'package:mobile/ui/groups/group-access-panel.dart';
 
-class AccessApi extends Fake implements ChannelFilesApi {
+class AccessApi extends Fake implements GroupRepository {
   AccessApi(this.role, {this.archived = false});
   final String role;
   final bool archived;
@@ -52,7 +52,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: GroupAccessPanel(
-            api: api,
+            repository: api,
             groupId: 'g',
             moderation: moderation,
             onChanged: () async {},

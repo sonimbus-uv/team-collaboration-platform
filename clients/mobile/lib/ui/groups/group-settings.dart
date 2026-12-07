@@ -3,16 +3,17 @@ import 'group-access-panel.dart';
 import 'package:flutter/material.dart';
 
 import 'invitation-panel.dart';
-import '../../data/files/channel_files_api.dart';
+import '../../data/groups/groupRepository.dart';
+import '../../ViewModels/groups/groupSettingsViewModel.dart';
 import '../theme/app-theme-extension.dart';
 
 class GroupSettingsScreen extends StatefulWidget {
   const GroupSettingsScreen({
     super.key,
-    required this.api,
+    required this.repository,
     required this.groupId,
   });
-  final ChannelFilesApi api;
+  final GroupRepository repository;
   final String groupId;
 
   @override
@@ -20,6 +21,20 @@ class GroupSettingsScreen extends StatefulWidget {
 }
 
 class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
+  late final GroupSettingsViewModel model;
+
+  @override
+  void initState() {
+    super.initState();
+    model = GroupSettingsViewModel(widget.repository, widget.groupId)
+      ..addListener(_refresh);
+    _load();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
   // Controladores para la pestaña General
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
@@ -30,42 +45,14 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   String _channelType = 'text';
 
-  Map<String, dynamic>? _group;
-  String? _error;
-  bool _busy = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  Future<void> _load() async {
+    if (await model.load() && mounted) _display();
   }
 
-  Future<void> _load() => _run(() async {
-    final group = await widget.api.group(widget.groupId);
-    if (mounted) _display(group);
-  });
-
-  void _display(Map<String, dynamic> group) {
-    _group = group;
+  void _display() {
+    final group = model.group!;
     _nameController.text = group['name'] as String;
     _descController.text = group['description'] as String? ?? '';
-  }
-
-  Future<void> _run(Future<void> Function() action) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await action();
-    } catch (e) {
-      if (mounted)
-        setState(
-          () => _error = e is FilesFailure ? e.message : 'No se pudo confirmar la operación. Vuelve a consultar el grupo.',
-        );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   @override
@@ -74,6 +61,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     _descController.dispose();
     _newChannelController.dispose();
 
+    model.dispose();
     super.dispose();
   }
 
@@ -120,7 +108,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 16.0, top: 10, bottom: 10),
               child: OutlinedButton(
-                onPressed: _busy || _group == null ? null : _leave,
+                onPressed: model.busy || model.group == null ? null : _leave,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: colorScheme.onSurface,
                   side: BorderSide(color: colorScheme.outline),
@@ -166,20 +154,20 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
         body: TabBarView(
           children: [
             _buildGeneralTab(colorScheme, appColors),
-            if (_group != null)
+            if (model.group != null)
               InvitationPanel(
-                api: widget.api,
+                repository: widget.repository,
                 groupId: widget.groupId,
-                archived: _group!['archived_at'] != null,
+                archived: model.archived,
               )
             else
               const SizedBox.shrink(),
             _buildChannelsTab(colorScheme, appColors),
             for (final moderation in [false, true])
-              if (_group != null)
+              if (model.group != null)
                 GroupAccessPanel(
                   key: ValueKey((moderation, _accessVersion)),
-                  api: widget.api,
+                  repository: widget.repository,
                   groupId: widget.groupId,
                   moderation: moderation,
                   onChanged: () async {
@@ -197,18 +185,18 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   // ===================== PESTAÑA 1: GENERAL =====================
   Widget _buildGeneralTab(ColorScheme colorScheme, AppThemeColors appColors) {
-    final group = _group;
-    final admin = group?['role'] == 'admin';
-    final archived = group?['archived_at'] != null;
-    final editable = admin && !archived && !_busy;
+    final group = model.group;
+    final admin = model.admin;
+    final archived = model.archived;
+    final editable = model.editable;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        if (_busy) const LinearProgressIndicator(),
-        if (_error != null) ...[
-          Text(_error!, style: TextStyle(color: colorScheme.error)),
+        if (model.busy) const LinearProgressIndicator(),
+        if (model.error != null) ...[
+          Text(model.error!, style: TextStyle(color: colorScheme.error)),
           TextButton(
-            onPressed: _busy ? null : _load,
+            onPressed: model.busy ? null : _load,
             child: const Text('Volver a consultar'),
           ),
         ],
@@ -235,8 +223,8 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             TextButton(
               onPressed: editable
                   ? () => setState(() {
-                      _display(group);
-                      _error = null;
+                      _display();
+                      model.clearError();
                     })
                   : null,
               child: const Text('Descartar'),
@@ -248,7 +236,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           ],
           if (admin)
             TextButton(
-              onPressed: _busy ? null : () => _confirm(true),
+              onPressed: model.busy ? null : () => _confirm(true),
               child: Text(
                 'Eliminar grupo',
                 style: TextStyle(color: colorScheme.error),
@@ -264,7 +252,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('¿Abandonar el grupo?'),
-        content: Text('Perderás el acceso a «${_group!['name']}».'),
+        content: Text('Perderás el acceso a «${model.group!['name']}».'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
@@ -278,36 +266,26 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
       ),
     );
     if (!mounted || ok != true) return;
-    await _run(() async {
-      await widget.api.leaveGroup(widget.groupId);
-      if (mounted) Navigator.pop(context);
-    });
-    if (mounted && _error != null)
+    if (await model.leave() && mounted) {
+      Navigator.pop(context);
+      return;
+    }
+    if (mounted && model.error != null)
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_error!)));
+          .showSnackBar(SnackBar(content: Text(model.error!)));
   }
 
   Future<void> _save() async {
-    final name = _nameController.text.trim();
-    if (name.characters.length < 2) {
-      setState(() => _error = 'Escribe al menos 2 caracteres para el nombre.');
-      return;
-    }
-    await _run(() async {
-      final group = await widget.api.updateGroup(
-        widget.groupId,
-        name,
-        _descController.text.trim(),
-      );
-      if (!mounted) return;
-      _display(group);
+    if (await model.save(_nameController.text, _descController.text) &&
+        mounted) {
+      _display();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Cambios guardados.')));
-    });
+    }
   }
 
   Future<void> _confirm(bool deleting) async {
-    final name = _group!['name'] as String;
+    final name = model.group!['name'] as String;
     var typed = '';
     final confirmed = await showDialog<bool>(
       context: context,
@@ -340,15 +318,11 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _run(() async {
-      if (deleting) {
-        await widget.api.deleteGroup(widget.groupId, typed);
-        if (mounted) Navigator.pop(context);
-      } else {
-        final group = await widget.api.archiveGroup(widget.groupId);
-        if (mounted) _display(group);
-      }
-    });
+    if (deleting) {
+      if (await model.delete(typed) && mounted) Navigator.pop(context);
+    } else if (await model.archive() && mounted) {
+      _display();
+    }
   }
 
   Widget _buildChannelsTab(ColorScheme colorScheme, AppThemeColors appColors) {

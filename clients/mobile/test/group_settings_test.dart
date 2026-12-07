@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/data/files/channel_files_api.dart';
+import 'package:mobile/data/groups/groupRepository.dart';
 import 'package:mobile/ui/groups/group-settings.dart';
 import 'package:mobile/ui/theme/app-theme.dart';
 
-class GroupApi extends Fake implements ChannelFilesApi {
+class GroupApi extends Fake implements GroupRepository {
   GroupApi(String role) : data = {'name': 'Original', 'role': role};
   final Map<String, dynamic> data;
   String? deleted;
@@ -44,7 +44,7 @@ Future<void> open(WidgetTester tester, GroupApi api) async {
             context,
             MaterialPageRoute<void>(
               builder: (_) =>
-                  GroupSettingsScreen(api: api, groupId: 'group-id'),
+                  GroupSettingsScreen(repository: api, groupId: 'group-id'),
             ),
           ),
           child: const Text('Abrir'),

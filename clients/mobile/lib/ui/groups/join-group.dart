@@ -1,54 +1,42 @@
 import 'package:flutter/material.dart';
 
-import '../../data/files/channel_files_api.dart';
+import '../../data/groups/groupRepository.dart';
+import '../../ViewModels/groups/joinGroupViewModel.dart';
 import '../theme/app-theme-extension.dart';
 
 class JoinGroupDialog extends StatefulWidget {
-  const JoinGroupDialog({super.key, required this.api});
-  final ChannelFilesApi api;
+  const JoinGroupDialog({super.key, required this.repository});
+  final GroupRepository repository;
 
   @override
   State<JoinGroupDialog> createState() => _JoinGroupDialogState();
 }
 
 class _JoinGroupDialogState extends State<JoinGroupDialog> {
-  final _codeController = TextEditingController();
+  late final JoinGroupViewModel model;
 
-  bool _busy = false;
-  bool _hasError = false;
-  String _errorMessage = '';
+  @override
+  void initState() {
+    super.initState();
+    model = JoinGroupViewModel(widget.repository)..addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  final _codeController = TextEditingController();
 
   @override
   void dispose() {
     _codeController.dispose();
+    model.dispose();
     super.dispose();
   }
 
   Future<void> _handleJoin() async {
-    if (_busy) return;
-    if (_codeController.text.trim().isEmpty) {
-      setState(() {
-        _hasError = true;
-        _errorMessage = 'Ingresa un código de invitación válido.';
-      });
-      return;
-    }
-
-    setState(() {
-      _busy = true;
-      _hasError = false;
-    });
-    try {
-      final group = await widget.api.joinGroup(_codeController.text.trim());
-      if (mounted) Navigator.pop(context, group['id'] as String);
-    } catch (e) {
-      if (mounted)
-        setState(() {
-          _busy = false;
-          _hasError = true;
-          _errorMessage = e is FilesFailure ? e.message : 'No se pudo confirmar la unión. Consulta tus grupos o vuelve a intentar.';
-        });
-    }
+    final id = await model.submit(_codeController.text);
+    if (mounted && id != null) Navigator.pop(context, id);
   }
 
   @override
@@ -58,7 +46,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
     final appColors = theme.extension<AppThemeColors>()!;
 
     return PopScope(
-      canPop: !_busy,
+      canPop: !model.busy,
       child: AlertDialog(
         backgroundColor: colorScheme.surface,
         surfaceTintColor: Colors.transparent,
@@ -88,7 +76,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
               ),
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(),
-              onPressed: _busy ? null : () => Navigator.of(context).pop(),
+              onPressed: model.busy ? null : () => Navigator.of(context).pop(),
             ),
           ],
         ),
@@ -107,7 +95,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
               ),
               const SizedBox(height: 16),
 
-              if (_hasError)
+              if (model.error != null)
                 Container(
                   padding: const EdgeInsets.all(10),
                   margin: const EdgeInsets.only(bottom: 16),
@@ -126,7 +114,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _errorMessage,
+                          model.error!,
                           style: TextStyle(
                             color: colorScheme.error,
                             fontSize: 13,
@@ -149,7 +137,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
               const SizedBox(height: 6),
               TextFormField(
                 controller: _codeController,
-                enabled: !_busy,
+                enabled: !model.busy,
                 cursorColor: colorScheme.primary,
                 style: TextStyle(color: colorScheme.onSurface),
                 decoration: const InputDecoration(
@@ -173,7 +161,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
         actionsPadding: const EdgeInsets.only(right: 24, bottom: 24, left: 24),
         actions: [
           OutlinedButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            onPressed: model.busy ? null : () => Navigator.of(context).pop(),
             style: OutlinedButton.styleFrom(
               foregroundColor: colorScheme.onSurface,
               side: BorderSide(color: colorScheme.outline),
@@ -188,7 +176,7 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
             ),
           ),
           ElevatedButton(
-            onPressed: _busy ? null : _handleJoin,
+            onPressed: model.busy ? null : _handleJoin,
             style: ElevatedButton.styleFrom(
               backgroundColor: colorScheme.primary,
               foregroundColor: colorScheme.onPrimary,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../data/files/channel_files_api.dart';
+import '../../data/groups/groupRepository.dart';
+import '../../ViewModels/groups/groupAccessPanelViewModel.dart';
 
 const _roles = {
   'member': 'Miembro',
@@ -19,12 +20,12 @@ const _permissions = {
 class GroupAccessPanel extends StatefulWidget {
   const GroupAccessPanel({
     super.key,
-    required this.api,
+    required this.repository,
     required this.groupId,
     required this.moderation,
     required this.onChanged,
   });
-  final ChannelFilesApi api;
+  final GroupRepository repository;
   final String groupId;
   final bool moderation;
   final Future<void> Function() onChanged;
@@ -33,74 +34,31 @@ class GroupAccessPanel extends StatefulWidget {
 }
 
 class _GroupAccessPanelState extends State<GroupAccessPanel> {
-  List<Map<String, dynamic>> _members = [], _roleRows = [], _bans = [];
-  String _myRole = '', _query = '';
-  bool _writable = false, _busy = true, _ready = false;
-  String? _error;
-  bool _can(String permission) => _roleRows.any(
-    (r) => r['role'] == _myRole && r['permissions'][permission] == true,
-  );
-  String _name(Map<String, dynamic> person) =>
-      person['display_name'] as String? ?? person['user_id'] as String;
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
+  }
+
+  late final GroupAccessPanelViewModel model;
+
   @override
   void initState() {
     super.initState();
-    _load();
+    model = GroupAccessPanelViewModel(
+      widget.repository,
+      widget.groupId,
+      widget.moderation,
+    )..addListener(_refresh);
+    model.load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-      _ready = false;
-    });
-    try {
-      final api = widget.api, id = widget.groupId;
-      final detail = await api.group(id);
-      final roles = await api.roles(id);
-      final role = detail['role'] as String;
-      final moderate = roles.any(
-        (r) => r['role'] == role && r['permissions']['moderate'] == true,
-      );
-      final members = !widget.moderation || moderate
-          ? await api.members(id)
-          : <Map<String, dynamic>>[];
-      final bans = widget.moderation && moderate
-          ? await api.bans(id)
-          : <Map<String, dynamic>>[];
-      if (!mounted) return;
-      setState(() {
-        _myRole = role;
-        _writable = detail['archived_at'] == null;
-        _members = members;
-        _roleRows = roles;
-        _bans = bans;
-        _ready = true;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = _message(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
-  String _message(Object error) => error is FilesFailure
-      ? error.message
-      : 'No se pudo confirmar la operación. Actualiza los datos.';
-  Future<void> _apply(Future<void> Function() action) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await action();
-      if (mounted) await widget.onChanged();
-    } catch (e) {
-      if (mounted) setState(() => _error = _message(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+  Future<void> _refreshAfter(Future<bool> result) async {
+    if (await result && mounted) await widget.onChanged();
   }
 
   Future<String?> _confirm(String title, String text, {bool reason = false}) {
@@ -142,78 +100,60 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
   Future<void> _role(Map<String, dynamic> member, String next) async {
     final ok = await _confirm(
       '¿Cambiar rol?',
-      '${_name(member)} tendrá el rol ${_roles[next]}.',
+      '${model.name(member)} tendrá el rol ${_roles[next]}.',
     );
     if (ok != null && mounted)
-      await _apply(
-        () => widget.api.changeMemberRole(
-          widget.groupId,
-          member['user_id'],
-          next,
-        ),
-      );
+      await _refreshAfter(model.changeRole(member['user_id'], next));
   }
 
   Future<void> _moderate(Map<String, dynamic> member, bool ban) async {
     final reason = await _confirm(
       ban ? '¿Bloquear integrante?' : '¿Expulsar integrante?',
       ban
-          ? '${_name(member)} perderá el acceso y no podrá volver mientras esté bloqueado.'
-          : '${_name(member)} saldrá del grupo y podrá volver con una invitación válida.',
+          ? '${model.name(member)} perderá el acceso y no podrá volver mientras esté bloqueado.'
+          : '${model.name(member)} saldrá del grupo y podrá volver con una invitación válida.',
       reason: true,
     );
     if (reason != null && mounted)
-      await _apply(
-        () => widget.api.moderateMember(
-          widget.groupId,
-          member['user_id'],
-          ban: ban,
-          reason: reason,
-        ),
-      );
+      await _refreshAfter(model.moderateMember(member['user_id'], ban, reason));
   }
 
   @override
   Widget build(BuildContext context) {
-    final editable = !_busy && _writable;
-    final rank = const {'member': 0, 'moderator': 1, 'admin': 2};
-    final matches = _members.where(
-      (m) =>
-          _name(m).toLowerCase().contains(_query.toLowerCase()) ||
-          m['user_id'].toString().contains(_query),
-    );
+    final editable = model.editable;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: _busy ? null : _load,
+            onPressed: model.busy ? null : model.load,
             child: const Text('Actualizar'),
           ),
         ),
-        if (_busy) const LinearProgressIndicator(),
-        if (_error != null)
+        if (model.busy) const LinearProgressIndicator(),
+        if (model.error != null)
           Text(
-            _error!,
+            model.error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if (_ready && widget.moderation && !_can('moderate'))
+        if (model.ready && widget.moderation && !model.can('moderate'))
           const Text('Tu rol no tiene permiso para moderar.'),
-        if (_ready && (!widget.moderation || _can('moderate'))) ...[
+        if (model.ready && (!widget.moderation || model.can('moderate'))) ...[
           TextField(
             decoration: const InputDecoration(
               labelText: 'Buscar por nombre o identificador',
             ),
-            onChanged: (s) => setState(() => _query = s),
+            onChanged: model.filter,
           ),
-          if (matches.isEmpty) const Text('Sin integrantes que coincidan.'),
-          for (final m in matches)
+          if (model.matches.isEmpty)
+            const Text('Sin integrantes que coincidan.'),
+          for (final m in model.matches)
             ListTile(
-              title: Text(_name(m)),
+              title: Text(model.name(m)),
               subtitle: Text(_roles[m['role']] ?? ''),
               trailing: widget.moderation
-                  ? (editable && (rank[_myRole] ?? -1) > (rank[m['role']] ?? 3)
+                  ? (model.canModerate(m['role'])
                         ? PopupMenuButton<bool>(
                             tooltip: 'Moderar integrante',
                             onSelected: (ban) => _moderate(m, ban),
@@ -229,7 +169,7 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
                             ],
                           )
                         : null)
-                  : (editable && _can('manage_roles')
+                  : (editable && model.can('manage_roles')
                         ? PopupMenuButton<String>(
                             tooltip: 'Cambiar rol',
                             onSelected: (role) => _role(m, role),
@@ -247,7 +187,7 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
           if (!widget.moderation) ...[
             const Divider(),
             const Text('Permisos por rol'),
-            for (final row in _roleRows)
+            for (final row in model.roleRows)
               ExpansionTile(
                 title: Text(_roles[row['role']] ?? ''),
                 children: [
@@ -255,16 +195,9 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
                     SwitchListTile(
                       title: Text(permission.value),
                       value: row['permissions'][permission.key] == true,
-                      onChanged:
-                          editable &&
-                              _can('manage_roles') &&
-                              !{
-                                'manage_group',
-                                'manage_roles',
-                              }.contains(permission.key)
-                          ? (enabled) => _apply(
-                              () => widget.api.setRolePermission(
-                                widget.groupId,
+                      onChanged: model.canEditPermission(permission.key)
+                          ? (enabled) => _refreshAfter(
+                              model.setPermission(
                                 row['role'],
                                 permission.key,
                                 enabled,
@@ -277,10 +210,10 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
           ] else ...[
             const Divider(),
             const Text('Personas bloqueadas'),
-            if (_bans.isEmpty) const Text('No hay personas bloqueadas.'),
-            for (final ban in _bans)
+            if (model.bans.isEmpty) const Text('No hay personas bloqueadas.'),
+            for (final ban in model.bans)
               ListTile(
-                title: Text(_name(ban)),
+                title: Text(model.name(ban)),
                 subtitle: Text(
                   ban['reason'] as String? ?? 'Sin motivo indicado',
                 ),
@@ -289,15 +222,10 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
                       ? () async {
                           final ok = await _confirm(
                             '¿Levantar bloqueo?',
-                            '${_name(ban)} podrá volver a unirse con una invitación válida.',
+                            '${model.name(ban)} podrá volver a unirse con una invitación válida.',
                           );
                           if (ok != null && mounted)
-                            await _apply(
-                              () => widget.api.unbanMember(
-                                widget.groupId,
-                                ban['user_id'],
-                              ),
-                            );
+                            await _refreshAfter(model.unban(ban['user_id']));
                         }
                       : null,
                   child: const Text('Desbloquear'),

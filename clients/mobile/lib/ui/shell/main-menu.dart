@@ -1,3 +1,6 @@
+import '../../ViewModels/shell/mainMenuViewModel.dart';
+import '../../data/groups/groupRepository.dart';
+
 import 'package:flutter/material.dart';
 import 'package:mobile/ui/files/shared-files.dart';
 import 'package:mobile/ui/groups/create-group.dart';
@@ -10,9 +13,10 @@ import '../../data/files/channel_files_api.dart';
 import '../text/text-channel.dart';
 
 class MainShellScreen extends StatefulWidget {
-  const MainShellScreen({super.key, this.files});
+  const MainShellScreen({super.key, this.files, this.repository});
 
   final ChannelFilesApi? files;
+  final GroupRepository? repository;
 
   @override
   State<MainShellScreen> createState() => _MainShellScreenState();
@@ -20,12 +24,7 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   int _currentIndex = 0;
-  String? _groupId;
-  List<Map<String, dynamic>> _groups = [];
-  List<Map<String, dynamic>> _channels = [];
-  bool _loading = false;
-  bool _groupsFailed = false;
-
+  late final MainMenuViewModel model;
   List<Widget> get _views => [
     Builder(
       builder: (context) => Center(
@@ -39,7 +38,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
       ),
     ),
     if (widget.files case final files?)
-      SharedFilesScreen(api: files, groupId: _groupId, channels: _channels)
+      SharedFilesScreen(
+        api: files,
+        groupId: model.groupId,
+        channels: model.channels,
+      )
     else
       const Center(child: Text('Selecciona un grupo para ver sus archivos.')),
     const ProjectsAndTasksScreen(),
@@ -49,46 +52,34 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   void initState() {
     super.initState();
+    model = MainMenuViewModel(widget.repository)..addListener(_refresh);
     _loadGroups();
   }
 
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _loadGroups({String? preferredId}) async {
-    final files = widget.files;
-    if (files == null) return;
-    setState(() {
-      _loading = true;
-      _groupsFailed = false;
-    });
-    try {
-      final groups = await files.groups();
-      if (!mounted) return;
-      setState(() => _groups = groups);
-      final selected = groups.any((group) => group['id'] == preferredId)
-          ? preferredId
-          : groups.firstOrNull?['id'] as String?;
-      await _selectGroup(selected);
-    } catch (_) {
-      if (mounted) setState(() => _groupsFailed = true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+    await model.load(preferredId: preferredId);
+    _showChannelError();
   }
 
   Future<void> _selectGroup(String? id) async {
-    setState(() {
-      _groupId = id;
-      _channels = [];
-    });
-    if (id == null) return;
-    try {
-      final channels = await widget.files!.channels(id);
-      if (mounted && _groupId == id) setState(() => _channels = channels);
-    } catch (_) {
-      if (!mounted || _groupId != id) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudieron cargar los canales.')),
-      );
-    }
+    await model.select(id);
+    if (model.groupId == id) _showChannelError();
+  }
+
+  void _showChannelError() {
+    if (mounted && model.channelError != null)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(model.channelError!)));
   }
 
   @override
@@ -174,10 +165,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ),
                   IconButton(
                     tooltip: 'Configuración del grupo',
-                    onPressed: _groupId == null || _loading
+                    onPressed: model.groupId == null || model.busy
                         ? null
                         : () async {
-                            final selected = _groupId;
+                            final selected = model.groupId;
                             await Navigator.pushNamed(
                               context,
                               '/group-settings',
@@ -204,21 +195,21 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
             ),
             Divider(color: appColors.divider, height: 1),
-            if (_loading)
+            if (model.busy)
               const LinearProgressIndicator()
-            else if (_groupsFailed)
+            else if ((model.error != null))
               TextButton(
                 onPressed: _loadGroups,
                 child: const Text('Reintentar carga de grupos'),
               )
-            else if (_groups.isNotEmpty)
+            else if (model.groups.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: DropdownButton<String>(
-                  value: _groupId,
+                  value: model.groupId,
                   isExpanded: true,
                   onChanged: _selectGroup,
-                  items: _groups
+                  items: model.groups
                       .map(
                         (group) => DropdownMenuItem(
                           value: group['id'] as String,
@@ -231,9 +222,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       .toList(),
                 ),
               ),
-            if (!_loading &&
-                !_groupsFailed &&
-                _groups.isEmpty &&
+            if (!model.busy &&
+                model.error == null &&
+                model.groups.isEmpty &&
                 widget.files != null)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16),
@@ -244,7 +235,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 children: [
                   _buildSectionHeader('CANALES DE TEXTO', colorScheme),
-                  for (final channel in _channels.where(
+                  for (final channel in model.channels.where(
                     (channel) => channel['type'] == 'text',
                   ))
                     ListTile(
@@ -386,14 +377,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Inicia una nueva comunidad',
                   style: TextStyle(color: colorScheme.onSurfaceVariant),
                 ),
-                onTap: widget.files == null || _loading
+                onTap: widget.repository == null || model.busy
                     ? null
                     : () async {
                         Navigator.pop(sheetContext);
                         final group = await showDialog<Map<String, dynamic>>(
                           context: context,
                           barrierDismissible: false,
-                          builder: (_) => CreateGroupDialog(api: widget.files!),
+                          builder: (_) =>
+                              CreateGroupDialog(repository: widget.repository!),
                         );
                         if (!mounted || group == null) return;
                         await _loadGroups(preferredId: group['id'] as String);
@@ -422,14 +414,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Ingresa con un código de invitación',
                   style: TextStyle(color: colorScheme.onSurfaceVariant),
                 ),
-                onTap: widget.files == null || _loading
+                onTap: widget.repository == null || model.busy
                     ? null
                     : () async {
                         Navigator.pop(sheetContext);
                         final id = await showDialog<String>(
                           context: context,
                           barrierDismissible: false,
-                          builder: (_) => JoinGroupDialog(api: widget.files!),
+                          builder: (_) =>
+                              JoinGroupDialog(repository: widget.repository!),
                         );
                         if (mounted && id != null)
                           await _loadGroups(preferredId: id);

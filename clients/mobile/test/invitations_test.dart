@@ -1,3 +1,5 @@
+import 'package:mobile/data/groups/groupApiClient.dart';
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,7 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mobile/data/auth/authApiClient.dart';
 import 'package:mobile/data/auth/authRepository.dart';
-import 'package:mobile/data/files/channel_files_api.dart';
+import 'package:mobile/data/groups/groupRepository.dart';
 
 class Session extends Fake implements AuthSession {
   @override
@@ -19,15 +21,16 @@ class Repository extends Fake implements AuthRepository {
 
 void main() {
   final origin = Uri.parse('https://localhost:8443');
-  ChannelFilesApi api(Future<http.Response> Function(http.Request) respond) =>
-      ChannelFilesApi(
+  GroupRepository api(Future<http.Response> Function(http.Request) respond) =>
+      GroupRepository(
         Repository(),
-        MockClient((request) {
-          expect(request.headers['Authorization'], 'Bearer test-access');
-          return respond(request);
-        }),
-        origin,
-        origin,
+        GroupApiClient(
+          MockClient((request) {
+            expect(request.headers['Authorization'], 'Bearer test-access');
+            return respond(request);
+          }),
+          origin,
+        ),
       );
 
   test(
@@ -87,7 +90,7 @@ void main() {
     await expectLater(
       client.joinGroup('old'),
       throwsA(
-        isA<FilesFailure>().having(
+        isA<GroupFailure>().having(
           (e) => e.message,
           'detail',
           contains('revocado'),
@@ -97,7 +100,7 @@ void main() {
     await expectLater(
       client.leaveGroup('g'),
       throwsA(
-        isA<FilesFailure>().having(
+        isA<GroupFailure>().having(
           (e) => e.message,
           'detail',
           contains('administrador'),
