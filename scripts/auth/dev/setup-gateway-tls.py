@@ -116,6 +116,10 @@ def provision_material(project, directory):
     export = project / "secrets/gateway-dev"
     export.mkdir(parents=True, exist_ok=True)
     (export / "ca.crt").write_bytes(ca_certificate.read_bytes())
+    mobile_ca = project / "clients/mobile/assets/development/gateway-ca.crt"
+    mobile_ca.parent.mkdir(parents=True, exist_ok=True)
+    mobile_ca.write_bytes(ca_certificate.read_bytes())
+    print(f"Android development CA: {mobile_ca}")
     print(f"Gateway TLS ready: {directory}")
     print(f"Public development CA: {export / 'ca.crt'}")
 

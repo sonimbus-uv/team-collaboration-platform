@@ -22,9 +22,11 @@ import 'ui/theme/theme-scope.dart';
 import 'ui/voice/voice-channel.dart';
 
 Future<void> main() async {
-  if (kDebugMode && _SonimbusAppState._authBase == 'https://localhost:8443') {
+  if (kDebugMode &&
+      appFlavor == 'development' &&
+      _SonimbusAppState._authBase == 'https://localhost:8443') {
     WidgetsFlutterBinding.ensureInitialized();
-    final ca = await rootBundle.load('assets/local_gateway/ca.crt');
+    final ca = await rootBundle.load('assets/development/gateway-ca.crt');
     SecurityContext.defaultContext.setTrustedCertificatesBytes(
       ca.buffer.asUint8List(ca.offsetInBytes, ca.lengthInBytes),
     );
