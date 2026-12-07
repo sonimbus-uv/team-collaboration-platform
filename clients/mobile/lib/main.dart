@@ -108,7 +108,10 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/main-menu': (context) => MainShellScreen(files: _files),
               '/notifications': (context) => const NotificationsScreen(),
               '/profile': (context) => ProfileScreen(repository: _auth),
-              '/group-settings': (context) => const GroupSettingsScreen(),
+              '/group-settings': (context) => GroupSettingsScreen(
+                api: _files,
+                groupId: ModalRoute.of(context)!.settings.arguments as String,
+              ),
             },
           );
         },

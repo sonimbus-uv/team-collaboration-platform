@@ -74,6 +74,60 @@ class ChannelFilesApi {
         as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> group(String id) async =>
+      _groupData(await _groupRequest('GET', id));
+
+  Future<Map<String, dynamic>> updateGroup(
+    String id,
+    String name,
+    String description,
+  ) async => _groupData(
+    await _groupRequest(
+      'PATCH',
+      id,
+      data: {'name': name, 'description': description},
+    ),
+  );
+
+  Future<Map<String, dynamic>> archiveGroup(String id) async =>
+      _groupData(await _groupRequest('POST', '$id/archive'));
+
+  Future<void> deleteGroup(String id, String confirmedName) async {
+    await _groupRequest('DELETE', id, data: {'name': confirmedName});
+  }
+
+  Map<String, dynamic> _groupData(http.Response response) =>
+      jsonDecode(utf8.decode(response.bodyBytes))['data']
+          as Map<String, dynamic>;
+
+  Future<http.Response> _groupRequest(
+    String method,
+    String path, {
+    Map<String, String>? data,
+  }) async {
+    final request = http.Request(method, core.resolve('/api/v1/groups/$path'));
+    request.headers['Authorization'] = 'Bearer ${await _accessToken()}';
+    if (data != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.bodyBytes = utf8.encode(jsonEncode(data));
+    }
+    final response = await _http
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != (method == 'DELETE' ? 204 : 200)) {
+      throw FilesFailure(switch (response.statusCode) {
+        401 => 'Tu sesión terminó.',
+        403 => 'Tu rol no permite esta acción.',
+        404 => 'El grupo ya no está disponible.',
+        409 => 'El grupo está archivado.',
+        422 => 'Revisa los datos y el nombre actual del grupo.',
+        _ => 'Core respondió HTTP ${response.statusCode}.',
+      });
+    }
+    return response;
+  }
+
   Future<List<Map<String, dynamic>>> channels(String groupId) async =>
       _rows((await _get(core, '/api/v1/groups/$groupId/channels'))['data']);
 

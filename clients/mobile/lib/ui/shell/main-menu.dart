@@ -174,9 +174,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   ),
                   IconButton(
                     tooltip: 'Configuración del grupo',
-                    onPressed: () {
-                      Navigator.pushNamed(context, '/group-settings');
-                    },
+                    onPressed: _groupId == null || _loading
+                        ? null
+                        : () async {
+                            final selected = _groupId;
+                            await Navigator.pushNamed(
+                              context,
+                              '/group-settings',
+                              arguments: selected,
+                            );
+                            if (mounted)
+                              await _loadGroups(preferredId: selected);
+                          },
                     style: IconButton.styleFrom(
                       side: BorderSide(color: colorScheme.outline),
                       shape: RoundedRectangleBorder(

@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../../data/files/channel_files_api.dart';
 import '../theme/app-theme-extension.dart';
 
 class GroupSettingsScreen extends StatefulWidget {
-  const GroupSettingsScreen({super.key});
+  const GroupSettingsScreen({
+    super.key,
+    required this.api,
+    required this.groupId,
+  });
+  final ChannelFilesApi api;
+  final String groupId;
 
   @override
   State<GroupSettingsScreen> createState() => _GroupSettingsScreenState();
@@ -11,9 +18,7 @@ class GroupSettingsScreen extends StatefulWidget {
 
 class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   // Controladores para la pestaña General
-  final TextEditingController _nameController = TextEditingController(
-    text: 'Sistemas Distribuidos',
-  );
+  final TextEditingController _nameController = TextEditingController();
   final TextEditingController _descController = TextEditingController();
 
   // Controladores para otras pestañas
@@ -23,6 +28,44 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   String _channelType = 'text';
   String _inviteMaxUses = '1 uso';
   String _inviteExpiration = '1 día';
+
+  Map<String, dynamic>? _group;
+  String? _error;
+  bool _busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() => _run(() async {
+    final group = await widget.api.group(widget.groupId);
+    if (mounted) _display(group);
+  });
+
+  void _display(Map<String, dynamic> group) {
+    _group = group;
+    _nameController.text = group['name'] as String;
+    _descController.text = group['description'] as String? ?? '';
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      if (mounted)
+        setState(
+          () => _error = e is FilesFailure ? e.message : 'No se pudo confirmar la operación. Vuelve a consultar el grupo.',
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -136,214 +179,132 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   // ===================== PESTAÑA 1: GENERAL =====================
   Widget _buildGeneralTab(ColorScheme colorScheme, AppThemeColors appColors) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Nombre del grupo',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _nameController,
-            cursorColor: colorScheme.primary,
-            style: TextStyle(color: colorScheme.onSurface),
-            decoration: _inputDecoration('Nombre del grupo'),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Descripción',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _descController,
-            maxLines: 4,
-            maxLength: 200,
-            cursorColor: colorScheme.primary,
-            style: TextStyle(color: colorScheme.onSurface),
-            decoration: _inputDecoration('¿Para qué es este grupo?'),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              ElevatedButton(
-                onPressed: () {
-                  // TODO: Guardar cambios generales del grupo
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colorScheme.primary,
-                  foregroundColor: colorScheme.onPrimary,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 16,
-                  ),
-                ),
-                child: const Text(
-                  'Guardar cambios',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-              OutlinedButton(
-                onPressed: () {
-                  // TODO: Descartar cambios generales del grupo
-                },
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: colorScheme.onSurface,
-                  side: BorderSide(color: colorScheme.outline),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 16,
-                  ),
-                ),
-                child: const Text('Descartar'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 48),
-
-          // Zona de riesgo
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: appColors.errorBackground.withValues(alpha: 0.35),
-              border: Border.all(
-                color: colorScheme.error.withValues(alpha: 0.6),
-                width: 1.5,
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: colorScheme.error,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Zona de riesgo · solo administradores',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _buildDangerZoneAction(
-                  title: 'Archivar grupo',
-                  description: 'El grupo queda en solo lectura. Puedes restaurarlo después.',
-                  buttonText: 'Archivar',
-                  isDanger: false,
-                  colorScheme: colorScheme,
-                  onPressed: () {
-                    // TODO: Lógica para archivar grupo
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16.0),
-                  child: Divider(color: appColors.divider),
-                ),
-                _buildDangerZoneAction(
-                  title: 'Eliminar grupo',
-                  description: 'Se borran canales, mensajes, archivos y proyectos. No se puede deshacer.',
-                  buttonText: 'Eliminar grupo',
-                  isDanger: true,
-                  colorScheme: colorScheme,
-                  onPressed: () =>
-                      _showDeleteGroupDialog(context, colorScheme, appColors),
-                ),
-              ],
-            ),
+    final group = _group;
+    final admin = group?['role'] == 'admin';
+    final archived = group?['archived_at'] != null;
+    final editable = admin && !archived && !_busy;
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        if (_busy) const LinearProgressIndicator(),
+        if (_error != null) ...[
+          Text(_error!, style: TextStyle(color: colorScheme.error)),
+          TextButton(
+            onPressed: _busy ? null : _load,
+            child: const Text('Volver a consultar'),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildDangerZoneAction({
-    required String title,
-    required String description,
-    required String buttonText,
-    required bool isDanger,
-    required ColorScheme colorScheme,
-    required VoidCallback onPressed,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
+        if (group != null) ...[
+          if (archived) const Text('Grupo archivado · Solo lectura'),
+          TextField(
+            controller: _nameController,
+            readOnly: !editable,
+            maxLength: 100,
+            decoration: const InputDecoration(labelText: 'Nombre del grupo'),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          description,
-          style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: isDanger
-              ? ElevatedButton(
-                  onPressed: onPressed,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.error,
-                    foregroundColor: colorScheme.onError,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: Text(
-                    buttonText,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                )
-              : OutlinedButton(
-                  onPressed: onPressed,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.onSurface,
-                    side: BorderSide(color: colorScheme.outline),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: Text(buttonText),
-                ),
-        ),
+          TextField(
+            controller: _descController,
+            readOnly: !editable,
+            maxLength: 500,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: 'Descripción'),
+          ),
+          if (admin && !archived) ...[
+            FilledButton(
+              onPressed: editable ? _save : null,
+              child: const Text('Guardar cambios'),
+            ),
+            TextButton(
+              onPressed: editable
+                  ? () => setState(() {
+                      _display(group);
+                      _error = null;
+                    })
+                  : null,
+              child: const Text('Descartar'),
+            ),
+            OutlinedButton(
+              onPressed: editable ? () => _confirm(false) : null,
+              child: const Text('Archivar grupo'),
+            ),
+          ],
+          if (admin)
+            TextButton(
+              onPressed: _busy ? null : () => _confirm(true),
+              child: Text(
+                'Eliminar grupo',
+                style: TextStyle(color: colorScheme.error),
+              ),
+            ),
+        ],
       ],
     );
   }
 
-  // ===================== PESTAÑA 2: INVITACIONES =====================
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.characters.length < 2) {
+      setState(() => _error = 'Escribe al menos 2 caracteres para el nombre.');
+      return;
+    }
+    await _run(() async {
+      final group = await widget.api.updateGroup(
+        widget.groupId,
+        name,
+        _descController.text.trim(),
+      );
+      if (!mounted) return;
+      _display(group);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Cambios guardados.')));
+    });
+  }
+
+  Future<void> _confirm(bool deleting) async {
+    final name = _group!['name'] as String;
+    var typed = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (_, refresh) => AlertDialog(
+          title: Text(deleting ? '¿Eliminar el grupo?' : '¿Archivar el grupo?'),
+          content: deleting
+              ? TextField(
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Escribe el nombre exacto',
+                    helperText: name,
+                  ),
+                  onChanged: (value) => refresh(() => typed = value),
+                )
+              : Text('«$name» quedará en modo de solo lectura.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: (!deleting || typed == name)
+                  ? () => Navigator.pop(dialog, true)
+                  : null,
+              child: Text(deleting ? 'Eliminar' : 'Archivar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      if (deleting) {
+        await widget.api.deleteGroup(widget.groupId, typed);
+        if (mounted) Navigator.pop(context);
+      } else {
+        final group = await widget.api.archiveGroup(widget.groupId);
+        if (mounted) _display(group);
+      }
+    });
+  }
+
   Widget _buildInvitationsTab(
     ColorScheme colorScheme,
     AppThemeColors appColors,
@@ -728,119 +689,4 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   }
 
   // ===================== DIÁLOGO ELIMINAR =====================
-  void _showDeleteGroupDialog(
-    BuildContext context,
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    final TextEditingController confirmController = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final isMatch =
-              confirmController.text.trim() == _nameController.text.trim() &&
-              _nameController.text.trim().isNotEmpty;
-
-          return AlertDialog(
-            backgroundColor: colorScheme.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: appColors.divider),
-            ),
-            title: Text(
-              '¿Eliminar el grupo?',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            content: SizedBox(
-              width: MediaQuery.of(context).size.width * 0.9,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Se borrarán de forma permanente todos los canales, mensajes, archivos y proyectos del grupo, y sus miembros perderán el acceso. Esta acción no se puede deshacer.',
-                    style: TextStyle(
-                      color: colorScheme.onSurfaceVariant,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Escribe el nombre del grupo para confirmar',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: confirmController,
-                    cursorColor: colorScheme.error,
-                    style: TextStyle(color: colorScheme.onSurface),
-                    onChanged: (_) => setDialogState(() {}),
-                    decoration: _inputDecoration(''),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'El botón se activa cuando el nombre coincide exactamente.',
-                    style: TextStyle(
-                      color: colorScheme.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actionsPadding: const EdgeInsets.symmetric(
-              horizontal: 24,
-              vertical: 20,
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                style: TextButton.styleFrom(
-                  foregroundColor: colorScheme.onSurfaceVariant,
-                ),
-                child: const Text('Cancelar'),
-              ),
-              ElevatedButton(
-                onPressed: isMatch
-                    ? () {
-                        // TODO: Ejecutar eliminación permanente del grupo
-                        Navigator.pop(dialogContext);
-                      }
-                    : null,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colorScheme.error,
-                  disabledBackgroundColor: colorScheme.error.withValues(
-                    alpha: 0.35,
-                  ),
-                  foregroundColor: colorScheme.onError,
-                  disabledForegroundColor: colorScheme.onError.withValues(
-                    alpha: 0.75,
-                  ),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                child: const Text(
-                  'Eliminar grupo',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    ).whenComplete(confirmController.dispose);
-  }
 }
