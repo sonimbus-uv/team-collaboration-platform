@@ -42,6 +42,38 @@ class ChannelFilesApi {
   Future<List<Map<String, dynamic>>> groups() async =>
       _rows((await _get(core, '/api/v1/groups'))['data']);
 
+  Future<Map<String, dynamic>> createGroup(
+    String name,
+    String description,
+  ) async {
+    final response = await _http
+        .post(
+          core.resolve('/api/v1/groups'),
+          headers: {
+            'Authorization': 'Bearer ${await _accessToken()}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'name': name,
+            if (description.isNotEmpty) 'description': description,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 401) {
+      throw const FilesFailure('Tu sesión terminó.');
+    }
+    if (response.statusCode == 422) {
+      throw const FilesFailure('Revisa el nombre y la descripción.');
+    }
+    if (response.statusCode != 201) {
+      throw FilesFailure(
+        'Core respondió HTTP ${response.statusCode} al crear el grupo.',
+      );
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes))['data']
+        as Map<String, dynamic>;
+  }
+
   Future<List<Map<String, dynamic>>> channels(String groupId) async =>
       _rows((await _get(core, '/api/v1/groups/$groupId/channels'))['data']);
 

@@ -52,7 +52,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     _loadGroups();
   }
 
-  Future<void> _loadGroups() async {
+  Future<void> _loadGroups({String? preferredId}) async {
     final files = widget.files;
     if (files == null) return;
     setState(() {
@@ -63,7 +63,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
       final groups = await files.groups();
       if (!mounted) return;
       setState(() => _groups = groups);
-      await _selectGroup(groups.isEmpty ? null : groups.first['id'] as String);
+      final selected = groups.any((group) => group['id'] == preferredId)
+          ? preferredId
+          : groups.firstOrNull?['id'] as String?;
+      await _selectGroup(selected);
     } catch (_) {
       if (mounted) setState(() => _groupsFailed = true);
     } finally {
@@ -219,6 +222,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       .toList(),
                 ),
               ),
+            if (!_loading &&
+                !_groupsFailed &&
+                _groups.isEmpty &&
+                widget.files != null)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text('Todavía no tienes grupos.'),
+              ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 16),
@@ -366,14 +377,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Inicia una nueva comunidad',
                   style: TextStyle(color: colorScheme.onSurfaceVariant),
                 ),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  showDialog(
-                    context: context,
-                    builder: (BuildContext dialogContext) =>
-                        const CreateGroupDialog(),
-                  );
-                },
+                onTap: widget.files == null || _loading
+                    ? null
+                    : () async {
+                        Navigator.pop(sheetContext);
+                        final group = await showDialog<Map<String, dynamic>>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => CreateGroupDialog(api: widget.files!),
+                        );
+                        if (!mounted || group == null) return;
+                        await _loadGroups(preferredId: group['id'] as String);
+                      },
               ),
               ListTile(
                 leading: Container(
