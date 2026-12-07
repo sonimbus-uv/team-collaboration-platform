@@ -75,37 +75,38 @@ class ChannelFilesApi {
   }
 
   Future<Map<String, dynamic>> group(String id) async =>
-      _groupData(await _groupRequest('GET', id));
+      _groupData(await _coreRequest('GET', 'groups/$id'));
 
   Future<Map<String, dynamic>> updateGroup(
     String id,
     String name,
     String description,
   ) async => _groupData(
-    await _groupRequest(
+    await _coreRequest(
       'PATCH',
-      id,
+      'groups/$id',
       data: {'name': name, 'description': description},
     ),
   );
 
   Future<Map<String, dynamic>> archiveGroup(String id) async =>
-      _groupData(await _groupRequest('POST', '$id/archive'));
+      _groupData(await _coreRequest('POST', 'groups/$id/archive'));
 
   Future<void> deleteGroup(String id, String confirmedName) async {
-    await _groupRequest('DELETE', id, data: {'name': confirmedName});
+    await _coreRequest('DELETE', 'groups/$id', data: {'name': confirmedName});
   }
 
   Map<String, dynamic> _groupData(http.Response response) =>
       jsonDecode(utf8.decode(response.bodyBytes))['data']
           as Map<String, dynamic>;
 
-  Future<http.Response> _groupRequest(
+  Future<http.Response> _coreRequest(
     String method,
     String path, {
-    Map<String, String>? data,
+    Map<String, Object?>? data,
+    Set<int>? accepted,
   }) async {
-    final request = http.Request(method, core.resolve('/api/v1/groups/$path'));
+    final request = http.Request(method, core.resolve('/api/v1/$path'));
     request.headers['Authorization'] = 'Bearer ${await _accessToken()}';
     if (data != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -115,7 +116,21 @@ class ChannelFilesApi {
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 15));
-    if (response.statusCode != (method == 'DELETE' ? 204 : 200)) {
+    if (!(accepted ?? {method == 'DELETE' ? 204 : 200}).contains(
+      response.statusCode,
+    )) {
+      if (response.headers['content-type']?.contains('json') == true) {
+        final problem = jsonDecode(utf8.decode(response.bodyBytes));
+        final message = switch (problem['type']) {
+          '/problems/last-admin' =>
+            'El grupo necesita otro administrador antes de que puedas salir.',
+          '/problems/invitation-invalid' =>
+            'El código no existe, caducó, fue revocado o ya agotó sus usos.',
+          '/problems/banned' => 'Tu cuenta está bloqueada en este grupo.',
+          _ => null,
+        };
+        if (message != null) throw FilesFailure(message);
+      }
       throw FilesFailure(switch (response.statusCode) {
         401 => 'Tu sesión terminó.',
         403 => 'Tu rol no permite esta acción.',
@@ -126,6 +141,41 @@ class ChannelFilesApi {
       });
     }
     return response;
+  }
+
+  Future<List<Map<String, dynamic>>> invitations(String groupId) async {
+    final response = await _coreRequest('GET', 'groups/$groupId/invitations');
+    return _rows(jsonDecode(utf8.decode(response.bodyBytes))['data']);
+  }
+
+  Future<Map<String, dynamic>> createInvitation(
+    String groupId,
+    int seconds,
+    int? maxUses,
+  ) async => _groupData(
+    await _coreRequest(
+      'POST',
+      'groups/$groupId/invitations',
+      data: {'expires_in': seconds, 'max_uses': maxUses},
+      accepted: {201},
+    ),
+  );
+
+  Future<void> revokeInvitation(String groupId, String invitationId) async {
+    await _coreRequest('DELETE', 'groups/$groupId/invitations/$invitationId');
+  }
+
+  Future<Map<String, dynamic>> joinGroup(String code) async => _groupData(
+    await _coreRequest(
+      'POST',
+      'invitations/join',
+      data: {'code': code},
+      accepted: {200, 201},
+    ),
+  );
+
+  Future<void> leaveGroup(String groupId) async {
+    await _coreRequest('DELETE', 'groups/$groupId/members/me');
   }
 
   Future<List<Map<String, dynamic>>> channels(String groupId) async =>

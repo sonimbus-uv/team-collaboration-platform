@@ -422,14 +422,18 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Ingresa con un código de invitación',
                   style: TextStyle(color: colorScheme.onSurfaceVariant),
                 ),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  showDialog(
-                    context: context,
-                    builder: (BuildContext dialogContext) =>
-                        const JoinGroupDialog(),
-                  );
-                },
+                onTap: widget.files == null || _loading
+                    ? null
+                    : () async {
+                        Navigator.pop(sheetContext);
+                        final id = await showDialog<String>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => JoinGroupDialog(api: widget.files!),
+                        );
+                        if (mounted && id != null)
+                          await _loadGroups(preferredId: id);
+                      },
               ),
               const SizedBox(height: 16),
             ],

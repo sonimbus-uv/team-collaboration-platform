@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'invitation-panel.dart';
 import '../../data/files/channel_files_api.dart';
 import '../theme/app-theme-extension.dart';
 
@@ -26,8 +27,6 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   final TextEditingController _memberSearchController = TextEditingController();
 
   String _channelType = 'text';
-  String _inviteMaxUses = '1 uso';
-  String _inviteExpiration = '1 día';
 
   Map<String, dynamic>? _group;
   String? _error;
@@ -119,9 +118,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 16.0, top: 10, bottom: 10),
               child: OutlinedButton(
-                onPressed: () {
-                  // TODO: Lógica para abandonar grupo
-                },
+                onPressed: _busy || _group == null ? null : _leave,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: colorScheme.onSurface,
                   side: BorderSide(color: colorScheme.outline),
@@ -167,7 +164,14 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
         body: TabBarView(
           children: [
             _buildGeneralTab(colorScheme, appColors),
-            _buildInvitationsTab(colorScheme, appColors),
+            if (_group != null)
+              InvitationPanel(
+                api: widget.api,
+                groupId: widget.groupId,
+                archived: _group!['archived_at'] != null,
+              )
+            else
+              const SizedBox.shrink(),
             _buildChannelsTab(colorScheme, appColors),
             _buildMembersTab(colorScheme, appColors),
             _buildModerationTab(colorScheme, appColors),
@@ -241,6 +245,34 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     );
   }
 
+  Future<void> _leave() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('¿Abandonar el grupo?'),
+        content: Text('Perderás el acceso a «${_group!['name']}».'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Abandonar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true) return;
+    await _run(() async {
+      await widget.api.leaveGroup(widget.groupId);
+      if (mounted) Navigator.pop(context);
+    });
+    if (mounted && _error != null)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_error!)));
+  }
+
   Future<void> _save() async {
     final name = _nameController.text.trim();
     if (name.characters.length < 2) {
@@ -305,119 +337,6 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     });
   }
 
-  Widget _buildInvitationsTab(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: appColors.divider),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildDropdownCol(
-                  'Usos máximos',
-                  ['1 uso', '5 usos', '10 usos', 'Sin límite'],
-                  _inviteMaxUses,
-                  (v) => setState(() => _inviteMaxUses = v!),
-                  colorScheme,
-                ),
-                const SizedBox(height: 16),
-                _buildDropdownCol(
-                  'Caduca en',
-                  ['1 hora', '1 día', '7 días', 'Nunca'],
-                  _inviteExpiration,
-                  (v) => setState(() => _inviteExpiration = v!),
-                  colorScheme,
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () {
-                    // TODO: Generar código de invitación
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                  child: const Text(
-                    'Generar código',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          _buildMobileEmptyState(
-            icon: Icons.mark_email_unread_outlined,
-            message: 'Todavía no hay invitaciones',
-            colorScheme: colorScheme,
-            appColors: appColors,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDropdownCol(
-    String label,
-    List<String> options,
-    String currentValue,
-    ValueChanged<String?> onChanged,
-    ColorScheme colorScheme,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            border: Border.all(color: colorScheme.outline),
-            borderRadius: BorderRadius.circular(8),
-            color: colorScheme.surface,
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: currentValue,
-              isExpanded: true,
-              dropdownColor: colorScheme.surface,
-              iconEnabledColor: colorScheme.onSurfaceVariant,
-              style: TextStyle(color: colorScheme.onSurface, fontSize: 14),
-              items: options
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                  .toList(),
-              onChanged: onChanged,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ===================== PESTAÑA 3: CANALES =====================
   Widget _buildChannelsTab(ColorScheme colorScheme, AppThemeColors appColors) {
     return Padding(
       padding: const EdgeInsets.all(24.0),
