@@ -1,3 +1,5 @@
+import 'group-access-panel.dart';
+
 import 'package:flutter/material.dart';
 
 import 'invitation-panel.dart';
@@ -24,7 +26,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
 
   // Controladores para otras pestañas
   final TextEditingController _newChannelController = TextEditingController();
-  final TextEditingController _memberSearchController = TextEditingController();
+  int _accessVersion = 0;
 
   String _channelType = 'text';
 
@@ -71,7 +73,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     _nameController.dispose();
     _descController.dispose();
     _newChannelController.dispose();
-    _memberSearchController.dispose();
+
     super.dispose();
   }
 
@@ -173,8 +175,20 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             else
               const SizedBox.shrink(),
             _buildChannelsTab(colorScheme, appColors),
-            _buildMembersTab(colorScheme, appColors),
-            _buildModerationTab(colorScheme, appColors),
+            for (final moderation in [false, true])
+              if (_group != null)
+                GroupAccessPanel(
+                  key: ValueKey((moderation, _accessVersion)),
+                  api: widget.api,
+                  groupId: widget.groupId,
+                  moderation: moderation,
+                  onChanged: () async {
+                    await _load();
+                    if (mounted) setState(() => _accessVersion++);
+                  },
+                )
+              else
+                const SizedBox.shrink(),
           ],
         ),
       ),
@@ -463,149 +477,10 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   }
 
   // ===================== PESTAÑA 4: MIEMBROS Y ROLES =====================
-  Widget _buildMembersTab(ColorScheme colorScheme, AppThemeColors appColors) {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'MIEMBROS (0)',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Buscar miembro',
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _memberSearchController,
-            cursorColor: colorScheme.primary,
-            style: TextStyle(color: colorScheme.onSurface),
-            decoration: _inputDecoration('Nombre o correo'),
-          ),
-          const SizedBox(height: 24),
-          _buildMobileEmptyState(
-            icon: Icons.group_off_outlined,
-            message: 'Sin miembros que mostrar',
-            colorScheme: colorScheme,
-            appColors: appColors,
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'Mostrando 0 de 0',
-                style: TextStyle(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(width: 8),
-              InkWell(
-                onTap: () {},
-                child: Text(
-                  'Ver todos',
-                  style: TextStyle(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.underline,
-                    decorationColor: colorScheme.primary,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ===================== PESTAÑA 5: MODERACIÓN =====================
-  Widget _buildModerationTab(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'BLOQUEADOS (0)',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Un miembro bloqueado no puede volver a unirse con una invitación. Para expulsar o bloquear a alguien usa la pestaña «Miembros y roles».',
-            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 14),
-          ),
-          const SizedBox(height: 24),
-          _buildMobileEmptyState(
-            icon: Icons.block,
-            message: 'No hay miembros bloqueados',
-            colorScheme: colorScheme,
-            appColors: appColors,
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ===================== UTILIDADES =====================
   InputDecoration _inputDecoration(String hint) {
     return InputDecoration(
       hintText: hint.isEmpty ? null : hint,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     );
   }
-
-  Widget _buildMobileEmptyState({
-    required IconData icon,
-    required String message,
-    required ColorScheme colorScheme,
-    required AppThemeColors appColors,
-  }) {
-    return Expanded(
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: colorScheme.surface,
-          border: Border.all(color: appColors.divider),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 40, color: colorScheme.onSurfaceVariant),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              style: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-                fontSize: 14,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ===================== DIÁLOGO ELIMINAR =====================
 }

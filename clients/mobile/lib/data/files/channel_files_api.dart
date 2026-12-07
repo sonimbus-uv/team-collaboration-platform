@@ -123,7 +123,7 @@ class ChannelFilesApi {
         final problem = jsonDecode(utf8.decode(response.bodyBytes));
         final message = switch (problem['type']) {
           '/problems/last-admin' =>
-            'El grupo necesita otro administrador antes de que puedas salir.',
+            'El grupo debe conservar al menos un administrador.',
           '/problems/invitation-invalid' =>
             'El código no existe, caducó, fue revocado o ya agotó sus usos.',
           '/problems/banned' => 'Tu cuenta está bloqueada en este grupo.',
@@ -134,13 +134,67 @@ class ChannelFilesApi {
       throw FilesFailure(switch (response.statusCode) {
         401 => 'Tu sesión terminó.',
         403 => 'Tu rol no permite esta acción.',
-        404 => 'El grupo ya no está disponible.',
+        404 => 'El recurso ya no está disponible.',
         409 => 'El grupo está archivado.',
-        422 => 'Revisa los datos y el nombre actual del grupo.',
+        422 => 'Revisa los datos de la solicitud.',
         _ => 'Core respondió HTTP ${response.statusCode}.',
       });
     }
     return response;
+  }
+
+  Future<List<Map<String, dynamic>>> _groupList(String path) async {
+    final response = await _coreRequest('GET', path);
+    return _rows(jsonDecode(utf8.decode(response.bodyBytes))['data']);
+  }
+
+  Future<List<Map<String, dynamic>>> members(String id) =>
+      _groupList('groups/$id/members');
+  Future<List<Map<String, dynamic>>> roles(String id) =>
+      _groupList('groups/$id/roles');
+  Future<List<Map<String, dynamic>>> bans(String id) =>
+      _groupList('groups/$id/bans');
+
+  Future<void> changeMemberRole(String id, String userId, String role) async {
+    await _coreRequest(
+      'PATCH',
+      'groups/$id/members/$userId',
+      data: {'role': role},
+    );
+  }
+
+  Future<void> setRolePermission(
+    String id,
+    String role,
+    String permission,
+    bool enabled,
+  ) async {
+    await _coreRequest(
+      'PUT',
+      'groups/$id/roles/$role/permissions',
+      data: {
+        'permissions': {permission: enabled},
+      },
+    );
+  }
+
+  Future<void> moderateMember(
+    String id,
+    String userId, {
+    required bool ban,
+    required String reason,
+  }) async {
+    final action = ban ? 'ban' : 'expel';
+    await _coreRequest(
+      'POST',
+      'groups/$id/members/$userId/$action',
+      data: {if (reason.isNotEmpty) 'reason': reason},
+      accepted: {204},
+    );
+  }
+
+  Future<void> unbanMember(String id, String userId) async {
+    await _coreRequest('DELETE', 'groups/$id/bans/$userId');
   }
 
   Future<List<Map<String, dynamic>>> invitations(String groupId) async {
