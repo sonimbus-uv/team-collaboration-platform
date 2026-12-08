@@ -14,7 +14,8 @@ class OpenProjectTasks extends GroupFailure {
 }
 
 class GroupApiClient {
-  GroupApiClient(this._http, this.core);
+  GroupApiClient(this._http, this.core, {this.onUnauthorized});
+  final Future<void> Function(String token)? onUnauthorized;
   final http.Client _http;
   final Uri core;
   Future<http.Response> request(
@@ -34,6 +35,7 @@ class GroupApiClient {
         .send(request)
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 401) await onUnauthorized?.call(token);
     if (!(accepted ?? {method == 'DELETE' ? 204 : 200}).contains(
       response.statusCode,
     )) {

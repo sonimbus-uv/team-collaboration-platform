@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../../data/auth/authApiClient.dart';
 
 import 'package:flutter/foundation.dart';
 
@@ -11,6 +16,34 @@ class TextChannelViewModel extends ChangeNotifier {
   final String? aroundMessageId;
   bool _active = true;
   bool needsReload = false;
+  Timer? _retry;
+  int _retrySeconds = 1;
+
+  void _scheduleReconnect() {
+    if (!_active || _retry != null) return;
+    needsReload = true;
+    _retry = Timer(Duration(seconds: _retrySeconds), () {
+      _retry = null;
+      if (!_active) return;
+      if (loading || loadingOlder) {
+        _scheduleReconnect();
+      } else {
+        unawaited(load());
+      }
+    });
+    _retrySeconds = (_retrySeconds * 2).clamp(1, 30);
+  }
+
+  bool _transient(Object error) =>
+      error is SocketException ||
+      error is TimeoutException ||
+      error is WebSocketException ||
+      error is http.ClientException ||
+      error is FilesFailure && error.retryable ||
+      error is LoginException &&
+          (error.statusCode == 429 ||
+              error.problem == '/problems/refresh-not-committed');
+
   bool loading = false;
   String? _lastDraft;
   String? _accountId;
@@ -97,12 +130,17 @@ class TextChannelViewModel extends ChangeNotifier {
 
   Future<void> load() async {
     if (loading || loadingOlder || !_active) return;
+    _retry?.cancel();
+    _retry = null;
+    final recovering = needsReload;
     loading = true;
     needsReload = false;
     notice = null;
     _liveDuringLoad.clear();
     notifyListeners();
     try {
+      if (recovering) await api.checkGateway();
+      if (!_active) return;
       await _connect();
       _accountId = await api.currentAccountId();
       final page = await api.history(channelId, around: aroundMessageId);
@@ -116,8 +154,10 @@ class TextChannelViewModel extends ChangeNotifier {
       for (final message in position < 0 ? ordered : ordered.skip(position)) {
         _accept(message, publish: false);
       }
+      if (_connection?.connected == true) _retrySeconds = 1;
     } catch (error) {
       needsReload = true;
+      if (_transient(error)) _scheduleReconnect();
       _showFailure(error);
     } finally {
       if (_active) {
@@ -152,7 +192,8 @@ class TextChannelViewModel extends ChangeNotifier {
           if (!_active || !identical(_connection, connection)) return;
           _connection = null;
           needsReload = true;
-          notice = 'Se perdió la conexión con el chat.';
+          notice = 'Se perdió la conexión. Reconectando al chat…';
+          _scheduleReconnect();
           notifyListeners();
         }),
       );
@@ -243,6 +284,7 @@ class TextChannelViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _retry?.cancel();
     final connection = _connection;
     if (connection != null) unawaited(connection.close());
     _active = false;
@@ -279,6 +321,7 @@ class TextChannelViewModel extends ChangeNotifier {
       if (error is TimeoutException) {
         final connection = _connection;
         _connection = null;
+        _scheduleReconnect();
         if (connection != null) unawaited(connection.close());
       }
       _showFailure(error);

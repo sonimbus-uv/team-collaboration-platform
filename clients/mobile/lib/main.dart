@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'data/groups/groupRepository.dart';
 import 'data/groups/groupApiClient.dart';
 
@@ -54,6 +56,20 @@ class _SonimbusAppState extends State<SonimbusApp> {
     'CORE_BASE_URL',
     defaultValue: _authBase,
   );
+  final _navigator = GlobalKey<NavigatorState>();
+  late final StreamSubscription<void> _ended;
+  @override
+  void initState() {
+    super.initState();
+    _ended = _auth.sessionEnded.listen((_) {
+      if (mounted)
+        _navigator.currentState?.pushNamedAndRemoveUntil(
+          '/login',
+          (_) => false,
+        );
+    });
+  }
+
   final _client = http.Client();
   late final _auth =
       widget.authRepository ??
@@ -68,17 +84,27 @@ class _SonimbusAppState extends State<SonimbusApp> {
   );
   late final _voice = VoiceRepository(
     _auth,
-    GroupApiClient(_client, Uri.parse(_coreBase)),
+    GroupApiClient(
+      _client,
+      Uri.parse(_coreBase),
+      onUnauthorized: _auth.checkRejectedToken,
+    ),
   );
   late final _groups = GroupRepository(
     _auth,
-    GroupApiClient(_client, Uri.parse(_coreBase)),
+    GroupApiClient(
+      _client,
+      Uri.parse(_coreBase),
+      onUnauthorized: _auth.checkRejectedToken,
+    ),
   );
   final ThemeController _themeController = ThemeController();
   late final Future<AuthSession?> _restoredSession = _auth.restoreSession();
 
   @override
   void dispose() {
+    _ended.cancel();
+    if (widget.authRepository == null) _auth.dispose();
     _client.close();
     _themeController.dispose();
     super.dispose();
@@ -92,6 +118,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
         valueListenable: _themeController,
         builder: (context, currentMode, _) {
           return MaterialApp(
+            navigatorKey: _navigator,
             title: 'Sonimbus',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,

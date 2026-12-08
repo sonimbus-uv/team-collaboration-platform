@@ -39,6 +39,19 @@ class ChannelFilesApi {
     return session.accessToken;
   }
 
+  // Check reachability before attempting refresh-token rotation after an outage.
+  Future<void> checkGateway() async {
+    final response = await _http
+        .head(gateway.resolve('/health'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode >= 500) {
+      throw const FilesFailure(
+        'El gateway sigue sin estar disponible.',
+        retryable: true,
+      );
+    }
+  }
+
   Future<String?> currentAccountId() async =>
       (await _auth.restoreSession())?.accountId;
 
@@ -67,12 +80,14 @@ class ChannelFilesApi {
     String path, [
     Map<String, String>? query,
   ]) async {
+    final token = await _accessToken();
     final response = await _http
         .get(
           origin.replace(path: path, queryParameters: query),
-          headers: {'Authorization': 'Bearer ${await _accessToken()}'},
+          headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
     _requireSuccess(response);
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
@@ -94,12 +109,13 @@ class ChannelFilesApi {
   }
 
   Future<String> upload(String channelId, SelectedFile file) async {
+    final token = await _accessToken();
     final request =
         http.MultipartRequest(
             'POST',
             gateway.replace(path: '/api/v1/channels/$channelId/files'),
           )
-          ..headers['Authorization'] = 'Bearer ${await _accessToken()}'
+          ..headers['Authorization'] = 'Bearer $token'
           ..files.add(
             http.MultipartFile.fromBytes(
               'file',
@@ -111,17 +127,20 @@ class ChannelFilesApi {
         .send(request)
         .then(http.Response.fromStream)
         .timeout(transferTimeout);
+    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
     _requireSuccess(response);
     return (jsonDecode(response.body)['data']['file_id']) as String;
   }
 
   Future<SelectedFile> download(String fileId) async {
+    final token = await _accessToken();
     final response = await _http
         .get(
           gateway.replace(path: '/api/v1/files/$fileId'),
-          headers: {'Authorization': 'Bearer ${await _accessToken()}'},
+          headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(transferTimeout);
+    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
     _requireSuccess(response);
     const prefix = "attachment; filename*=UTF-8''";
     final disposition = response.headers['content-disposition'];
@@ -141,20 +160,51 @@ class ChannelFilesApi {
   Future<ChatChannel> open(
     String channelId,
     void Function(Map<String, dynamic>) onMessage,
-  ) async {
-    final encoded = base64
-        .encode(utf8.encode(await _accessToken()))
-        .replaceAll('=', '');
-    final socket = await WebSocket.connect(
-      core
-          .replace(
-            scheme: core.scheme == 'https' ? 'wss' : 'ws',
-            path: '/socket/websocket',
-            queryParameters: {'vsn': '2.0.0'},
-          )
-          .toString(),
-      protocols: ['phoenix', 'base64url.bearer.phx.$encoded'],
-    ).timeout(const Duration(seconds: 8));
+  ) => _open(channelId, onMessage, renew: true);
+
+  Future<ChatChannel> _open(
+    String channelId,
+    void Function(Map<String, dynamic>) onMessage, {
+    required bool renew,
+  }) async {
+    final token = await _accessToken();
+    final encoded = base64.encode(utf8.encode(token)).replaceAll('=', '');
+    late final WebSocket socket;
+    try {
+      final opening = WebSocket.connect(
+        core
+            .replace(
+              scheme: core.scheme == 'https' ? 'wss' : 'ws',
+              path: '/socket/websocket',
+              queryParameters: {'vsn': '2.0.0'},
+            )
+            .toString(),
+        protocols: ['phoenix', 'base64url.bearer.phx.$encoded'],
+      );
+      socket = await opening.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {
+          unawaited(
+            opening.then<void>((lateSocket) async {
+              await lateSocket.close();
+            }, onError: (Object _) {}),
+          );
+          throw TimeoutException('Tiempo de conexión agotado.');
+        },
+      );
+    } on WebSocketException catch (e) {
+      if (e.httpStatusCode == 401 || e.httpStatusCode == 403) {
+        if (renew) {
+          await _auth.checkRejectedToken(token);
+          return _open(channelId, onMessage, renew: false);
+        }
+        throw const FilesFailure(
+          'Core rechazó la conexión. Vuelve a comprobar el acceso al canal.',
+        );
+      }
+      rethrow;
+    }
+    socket.pingInterval = const Duration(seconds: 20);
     final channel = ChatChannel(socket, channelId, onMessage);
     try {
       await channel.join();
@@ -173,7 +223,7 @@ class ChannelFilesApi {
       413 => 'El tamaño máximo es de 25 MB.',
       415 => 'El tipo del archivo no está permitido.',
       _ => 'No se pudo completar la operación. Intenta nuevamente.',
-    });
+    }, retryable: response.statusCode >= 500 || response.statusCode == 429);
   }
 }
 
@@ -338,7 +388,8 @@ class ChatChannel {
 }
 
 class FilesFailure implements Exception {
-  const FilesFailure(this.message);
+  const FilesFailure(this.message, {this.retryable = false});
+  final bool retryable;
   final String message;
 }
 

@@ -10,8 +10,11 @@ class ChatServer extends Fake implements ChannelFilesApi {
   final listeners = <void Function(Row)>[];
   final rows = <Row>[];
   bool loseAck = false;
+  Session? lastSession;
   final sentIds = <String>[];
   Completer<List<Row>>? snapshot;
+  @override
+  Future<void> checkGateway() async {}
   @override
   Future<String?> currentAccountId() async => "A";
   @override
@@ -29,7 +32,7 @@ class ChatServer extends Fake implements ChannelFilesApi {
     void Function(Row) listener,
   ) async {
     listeners.add(listener);
-    return Session(this, listener);
+    return lastSession = Session(this, listener);
   }
 }
 
@@ -98,6 +101,26 @@ class Session extends Fake implements ChatChannel {
 }
 
 void main() {
+  testWidgets(
+    'reconecta, recupera los mensajes omitidos una sola vez y cancela el reintento al salir',
+    (tester) async {
+      final server = ChatServer();
+      final model = TextChannelViewModel(server, 'general');
+      await model.load();
+      await model.send('antes');
+      await server.lastSession!.close();
+      await tester.pump();
+      server.rows.add({'id': 'offline', 'content': 'durante el corte'});
+      expect(model.needsReload, true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(model.messages.map((m) => m.text), ['antes', 'durante el corte']);
+      expect(server.listeners, hasLength(1));
+      await server.lastSession!.close();
+      model.dispose();
+      await tester.pump(const Duration(seconds: 31));
+      expect(server.listeners, isEmpty);
+    },
+  );
   test(
     'pagina hacia atrás y aplica una reacción recibida durante la consulta',
     () async {

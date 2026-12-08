@@ -158,13 +158,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onPressed: _model.isLoggingOut
                       ? null
                       : () async {
-                          final success = await _model.logout();
-                          if (success && dialogContext.mounted) {
-                            Navigator.of(dialogContext).pushNamedAndRemoveUntil(
-                              '/login',
-                              (route) => false,
-                            );
-                          }
+                          await _model.logout();
                         },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colorScheme.primary,
@@ -493,8 +487,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                     );
-                    Navigator.of(context)
-                        .pushNamedAndRemoveUntil('/login', (_) => false);
+
                   },
             style: _secondaryButtonStyle(colorScheme),
             child: Text(
