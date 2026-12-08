@@ -76,6 +76,53 @@ class _TextChannelViewState extends State<TextChannelView> {
     super.dispose();
   }
 
+  Future<void> _edit(ChatMessage message) async {
+    var draft = message.text;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Editar mensaje'),
+        content: TextFormField(
+          initialValue: draft,
+          autofocus: true,
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, draft),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && value != null && value != message.text)
+      await model.edit(message.id, value);
+  }
+
+  Future<void> _delete(ChatMessage message) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('¿Eliminar este mensaje?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await model.delete(message.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -118,6 +165,15 @@ class _TextChannelViewState extends State<TextChannelView> {
       ),
       body: Column(
         children: [
+          if (model.cursor != null)
+            TextButton(
+              onPressed: model.loadingOlder || model.loading
+                  ? null
+                  : model.older,
+              child: Text(
+                model.loadingOlder ? "Cargando…" : "Cargar mensajes anteriores",
+              ),
+            ),
           // ================= Historial de mensajes =================
           Expanded(
             child: model.loading && model.messages.isEmpty
@@ -147,6 +203,10 @@ class _TextChannelViewState extends State<TextChannelView> {
                             ? null
                             : () => model.download(msg.fileId!),
                         onReply: () => model.reply(msg),
+                        onEdit: () => _edit(msg),
+                        onDelete: () => _delete(msg),
+                        onReact: (emoji) => model.react(msg.id, emoji),
+                        busy: model.busy.contains(msg.id),
                       );
                     },
                   ),
@@ -374,12 +434,20 @@ class _TextChannelViewState extends State<TextChannelView> {
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback onReply;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final ValueChanged<String> onReact;
+  final bool busy;
   final VoidCallback? download;
 
   const MessageBubble({
     super.key,
     required this.message,
     required this.onReply,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onReact,
+    required this.busy,
     this.download,
   });
 
@@ -489,44 +557,45 @@ class MessageBubble extends StatelessWidget {
                     child: Wrap(
                       spacing: 4,
                       runSpacing: 4,
-                      children: message.reactions.map((r) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: themeColors.selectedItem,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: themeColors.divider),
-                          ),
-                          child: Text(
-                            r,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w500,
-                              color: colorScheme.onSurface,
+                      children: message.reactions.entries
+                          .map(
+                            (entry) => ActionChip(
+                              label: Text('${entry.key} ${entry.value}'),
+                              onPressed: busy ? null : () => onReact(entry.key),
                             ),
-                          ),
-                        );
-                      }).toList(),
+                          )
+                          .toList(),
                     ),
                   ),
               ],
             ),
           ),
-          // Botón de opciones rápidas (Responder)
-          IconButton(
-            tooltip: 'Responder mensaje',
-            icon: Icon(
-              Icons.reply,
-              size: 16,
-              color: colorScheme.onSurfaceVariant,
+          if (!message.deleted)
+            PopupMenuButton<String>(
+              tooltip: 'Acciones del mensaje',
+              enabled: !busy,
+              onSelected: (choice) {
+                switch (choice) {
+                  case 'reply':
+                    onReply();
+                  case 'edit':
+                    onEdit();
+                  case 'delete':
+                    onDelete();
+                  default:
+                    onReact(choice);
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'reply', child: Text('Responder')),
+                if (message.isSelf)
+                  const PopupMenuItem(value: 'edit', child: Text('Editar')),
+                if (message.isSelf)
+                  const PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+                for (final emoji in ['👍', '❤️', '🎉'])
+                  PopupMenuItem(value: emoji, child: Text('Reaccionar $emoji')),
+              ],
             ),
-            onPressed: onReply,
-            constraints: const BoxConstraints(),
-            padding: const EdgeInsets.all(4),
-          ),
         ],
       ),
     );

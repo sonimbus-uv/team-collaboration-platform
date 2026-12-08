@@ -13,6 +13,63 @@ class TextChannelViewModel extends ChangeNotifier {
   bool needsReload = false;
   bool loading = false;
   String? _lastDraft;
+  String? _accountId;
+  String? cursor;
+  bool loadingOlder = false;
+  final busy = <String>{};
+
+  Future<void> older() async {
+    final before = cursor;
+    if (before == null || loadingOlder || loading) return;
+    loadingOlder = true;
+    notifyListeners();
+    try {
+      final page = await api.history(channelId, before: before);
+      if (!_active) return;
+      for (final row in page.items) {
+        if (!messages.any((m) => m.id == row['id'])) {
+          _accept(row, publish: false, prepend: true);
+        }
+      }
+      cursor = page.next;
+    } catch (error) {
+      _showFailure(error);
+    } finally {
+      loadingOlder = false;
+      if (_active) {
+        for (final row in _liveDuringLoad) {
+          _accept(row, publish: false);
+        }
+        _liveDuringLoad.clear();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _change(
+    String id,
+    Future<void> Function(ChatChannel) action,
+  ) async {
+    if (!busy.add(id)) return;
+    notice = null;
+    notifyListeners();
+    try {
+      await action(await _connect());
+    } catch (error) {
+      if (error is TimeoutException) needsReload = true;
+      _showFailure(error);
+    } finally {
+      busy.remove(id);
+      if (_active) notifyListeners();
+    }
+  }
+
+  Future<void> edit(String id, String text) =>
+      _change(id, (c) => c.edit(id, text.trim()));
+  Future<void> delete(String id) => _change(id, (c) => c.delete(id));
+  Future<void> react(String id, String emoji) =>
+      _change(id, (c) => c.react(id, emoji));
+
   final _liveDuringLoad = <Map<String, dynamic>>[];
   void reply(ChatMessage message) {
     if (sending) return;
@@ -39,7 +96,7 @@ class TextChannelViewModel extends ChangeNotifier {
   String? replyingToText;
 
   Future<void> load() async {
-    if (loading || !_active) return;
+    if (loading || loadingOlder || !_active) return;
     loading = true;
     needsReload = false;
     notice = null;
@@ -47,12 +104,14 @@ class TextChannelViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       await _connect();
-      final history = await api.messages(channelId, around: aroundMessageId);
+      _accountId = await api.currentAccountId();
+      final page = await api.history(channelId, around: aroundMessageId);
       final target = aroundMessageId;
-      final ordered = history.reversed.toList();
+      final ordered = page.items.reversed.toList();
       final position = target == null
           ? -1
           : ordered.indexWhere((message) => message['id'] == target);
+      cursor = position > 0 ? target : page.next;
       messages.clear();
       for (final message in position < 0 ? ordered : ordered.skip(position)) {
         _accept(message, publish: false);
@@ -105,20 +164,47 @@ class TextChannelViewModel extends ChangeNotifier {
 
   void _onLive(Map<String, dynamic> data) {
     if (!_active) return;
-    if (loading) {
+    if (loading || loadingOlder) {
       _liveDuringLoad.add(data);
     } else {
       _accept(data);
     }
   }
 
-  void _accept(Map<String, dynamic> data, {bool publish = true}) {
+  void _accept(
+    Map<String, dynamic> data, {
+    bool publish = true,
+    bool prepend = false,
+  }) {
     if (!_active) return;
+    if (data['message_id'] case final String messageId) {
+      final index = messages.indexWhere((m) => m.id == messageId);
+      if (index < 0 || messages[index].deleted) return;
+      final emoji = data['emoji'] as String;
+      final count = data['count'] as int;
+      final totals = messages[index].reactions;
+      if (count == 0) {
+        totals.remove(emoji);
+      } else {
+        totals[emoji] = count;
+      }
+      if (publish) notifyListeners();
+      return;
+    }
     final id = data['id'];
     if (id is! String) return;
+    if (data['deleted'] == true) {
+      for (final reply in messages.where((m) => m.replyId == id)) {
+        reply.replyTo = 'Mensaje original no disponible';
+      }
+    }
     final index = messages.indexWhere((message) => message.id == id);
-    if (data['deleted'] == true && index < 0 && !data.containsKey('created_at'))
+    if (data['deleted'] == true &&
+        index < 0 &&
+        !data.containsKey('created_at')) {
+      if (publish) notifyListeners();
       return;
+    }
     final author = data['author'];
     final date = DateTime.tryParse(data['created_at'] as String? ?? '')
         ?.toLocal();
@@ -128,15 +214,27 @@ class TextChannelViewModel extends ChangeNotifier {
       author: author is Map
           ? (author['display_name'] as String? ?? 'Usuario')
           : previous?.author ?? 'Usuario',
+      isSelf: data['author_id'] == null
+          ? previous?.isSelf ?? false
+          : data['author_id'] == _accountId,
+      deleted: data['deleted'] == true,
+      reactions: {
+        if (data['deleted'] != true)
+          for (final reaction in data['reactions'] as List? ?? [])
+            reaction['emoji'] as String: reaction['count'] as int,
+      },
       time: date ?? previous?.time,
       text: data['deleted'] == true
           ? 'Mensaje eliminado'
           : data['content'] as String? ?? '',
-      replyTo: (data['reply_preview'] as Map?)?['content'] as String?,
+      replyId: data['reply_to'] as String?,
+      replyTo: (data['reply_preview'] as Map?)?['unavailable'] == true
+          ? 'Mensaje original no disponible'
+          : (data['reply_preview'] as Map?)?['content'] as String?,
       fileId: data['deleted'] == true ? null : data['file_id'] as String?,
     );
     if (index < 0) {
-      messages.add(message);
+      messages.insert(prepend ? 0 : messages.length, message);
     } else {
       messages[index] = message;
     }
@@ -248,8 +346,10 @@ class ChatMessage {
   final DateTime? time;
   final String text;
   final bool isSelf;
-  final String? replyTo;
-  final List<String> reactions;
+  final String? replyId;
+  String? replyTo;
+  final Map<String, int> reactions;
+  final bool deleted;
 
   ChatMessage({
     required this.id,
@@ -259,6 +359,8 @@ class ChatMessage {
     required this.text,
     this.isSelf = false,
     this.replyTo,
-    this.reactions = const [],
+    this.replyId,
+    this.reactions = const {},
+    this.deleted = false,
   });
 }

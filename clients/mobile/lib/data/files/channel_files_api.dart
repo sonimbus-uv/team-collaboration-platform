@@ -39,14 +39,20 @@ class ChannelFilesApi {
     return session.accessToken;
   }
 
-  Future<List<Map<String, dynamic>>> messages(
+  Future<String?> currentAccountId() async =>
+      (await _auth.restoreSession())?.accountId;
+
+  Future<({List<Map<String, dynamic>> items, String? next})> history(
     String channelId, {
     String? around,
-  }) async => _rows(
-    (await _get(core, '/api/v1/channels/$channelId/messages', {
+    String? before,
+  }) async {
+    final page = await _get(core, '/api/v1/channels/$channelId/messages', {
       if (around != null) 'around': around,
-    }))['data'],
-  );
+      if (before != null) 'before': before,
+    });
+    return (items: _rows(page['data']), next: page['next_cursor'] as String?);
+  }
 
   Future<({List<Map<String, dynamic>> items, String? next})> shared(
     String groupId,
@@ -219,6 +225,24 @@ class ChatChannel {
     return reply['message'] as Map<String, dynamic>;
   }
 
+  Future<void> edit(String id, String text) async {
+    await _push('${++_sequence}', 'message.update', {
+      'id': id,
+      'content': text,
+    });
+  }
+
+  Future<void> delete(String id) async {
+    await _push('${++_sequence}', 'message.delete', {'id': id});
+  }
+
+  Future<void> react(String id, String emoji) async {
+    await _push('${++_sequence}', 'reaction.toggle', {
+      'message_id': id,
+      'emoji': emoji,
+    });
+  }
+
   Future<Map<String, dynamic>> _push(
     String ref,
     String event,
@@ -258,6 +282,9 @@ class ChatChannel {
             : null;
         result.completeError(
           FilesFailure(switch (reason) {
+            'forbidden' => 'Tu cuenta no tiene permiso para esta acción.',
+            'message-deleted' ||
+            'not-found' => 'El mensaje ya no está disponible.',
             'invalid-attachment' =>
               'El archivo no se puede adjuntar a este mensaje.',
             'group-archived' => 'El grupo está archivado.',
@@ -267,13 +294,23 @@ class ChatChannel {
           }),
         );
       }
-    } else if (frame[3] == 'message.created' &&
+    } else if (const {
+          'message.created',
+          'message.updated',
+          'message.deleted',
+          'reaction.updated',
+        }.contains(frame[3]) &&
         payload['payload'] is Map<String, dynamic>) {
-      _onMessage(payload['payload'] as Map<String, dynamic>);
-    } else if (frame[3] == 'message.deleted') {
-      _onMessage({...payload, 'deleted': true});
-    } else if (frame[3] == 'message.updated') {
-      _onMessage(payload);
+      final data = payload['payload'] as Map<String, dynamic>;
+      switch (frame[3]) {
+        case 'message.created':
+        case 'message.updated':
+          _onMessage(data);
+        case 'message.deleted':
+          _onMessage({...data, 'deleted': true});
+        case 'reaction.updated':
+          _onMessage(data);
+      }
     } else if (frame[3] == 'access.revoked' ||
         frame[3] == 'token.expired' ||
         frame[3] == 'phx_error' ||
