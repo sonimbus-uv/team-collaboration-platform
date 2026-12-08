@@ -259,6 +259,41 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     ),
                   const SizedBox(height: 32),
                   _buildSectionHeader('CANALES DE VOZ', colorScheme),
+                  for (final channel in model.channels.where(
+                    (c) => c['type'] == 'voice',
+                  ))
+                    ListTile(
+                      leading: const Icon(Icons.volume_up_outlined),
+                      title: Text(channel['name'] as String),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(
+                                title: Text(channel['name'] as String),
+                              ),
+                              body: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if ((channel['description'] as String?)
+                                            ?.isNotEmpty ==
+                                        true)
+                                      Text(channel['description'] as String),
+                                    const Text(
+                                      'El audio en vivo todavía no está disponible.',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   const SizedBox(height: 48),
                   Padding(
                     padding: const EdgeInsets.symmetric(

@@ -1,3 +1,4 @@
+import 'channels-panel.dart';
 import 'group-access-panel.dart';
 
 import 'package:flutter/material.dart';
@@ -40,10 +41,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   final TextEditingController _descController = TextEditingController();
 
   // Controladores para otras pestañas
-  final TextEditingController _newChannelController = TextEditingController();
   int _accessVersion = 0;
-
-  String _channelType = 'text';
 
   Future<void> _load() async {
     if (await model.load() && mounted) _display();
@@ -59,7 +57,6 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   void dispose() {
     _nameController.dispose();
     _descController.dispose();
-    _newChannelController.dispose();
 
     model.dispose();
     super.dispose();
@@ -162,7 +159,14 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               )
             else
               const SizedBox.shrink(),
-            _buildChannelsTab(colorScheme, appColors),
+            if (model.group != null)
+              ChannelsPanel(
+                key: ValueKey((widget.groupId, model.archived, _accessVersion)),
+                repository: widget.repository,
+                groupId: widget.groupId,
+              )
+            else
+              const SizedBox.shrink(),
             for (final moderation in [false, true])
               if (model.group != null)
                 GroupAccessPanel(
@@ -323,138 +327,5 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     } else if (await model.archive() && mounted) {
       _display();
     }
-  }
-
-  Widget _buildChannelsTab(ColorScheme colorScheme, AppThemeColors appColors) {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: appColors.divider),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Nombre del nuevo canal',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _newChannelController,
-                  cursorColor: colorScheme.primary,
-                  style: TextStyle(color: colorScheme.onSurface),
-                  decoration: _inputDecoration('ej. entregas'),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Tipo',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                Row(
-                  children: [
-                    Radio<String>(
-                      value: 'text',
-                      groupValue: _channelType,
-                      activeColor: colorScheme.primary,
-                      onChanged: (v) => setState(() => _channelType = v!),
-                    ),
-                    Text(
-                      'Texto',
-                      style: TextStyle(color: colorScheme.onSurface),
-                    ),
-                    const SizedBox(width: 16),
-                    Radio<String>(
-                      value: 'voice',
-                      groupValue: _channelType,
-                      activeColor: colorScheme.primary,
-                      onChanged: (v) => setState(() => _channelType = v!),
-                    ),
-                    Text('Voz', style: TextStyle(color: colorScheme.onSurface)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () {
-                    // TODO: Crear nuevo canal
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                  child: const Text(
-                    'Crear canal',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'CANALES DE TEXTO (0)',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(child: _buildEmptyListContainer(colorScheme, appColors)),
-          const SizedBox(height: 24),
-          Text(
-            'CANALES DE VOZ (0)',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurfaceVariant,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(child: _buildEmptyListContainer(colorScheme, appColors)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyListContainer(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border.all(color: appColors.divider),
-        borderRadius: BorderRadius.circular(8),
-      ),
-    );
-  }
-
-  // ===================== PESTAÑA 4: MIEMBROS Y ROLES =====================
-  InputDecoration _inputDecoration(String hint) {
-    return InputDecoration(
-      hintText: hint.isEmpty ? null : hint,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-    );
   }
 }

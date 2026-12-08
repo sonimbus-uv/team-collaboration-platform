@@ -162,4 +162,40 @@ class GroupRepository {
 
   Future<List<Map<String, dynamic>>> channels(String id) =>
       _groupList('groups/$id/channels');
+  Future<void> createChannel(
+    String groupId,
+    String name,
+    String description,
+    String type,
+    String minRole,
+  ) async {
+    await _coreRequest(
+      'POST',
+      'groups/$groupId/channels',
+      data: {
+        'name': name,
+        'description': description,
+        'type': type,
+        'min_role': minRole,
+      },
+      accepted: {201},
+    );
+  }
+
+  Future<void> updateChannel(
+    String groupId,
+    String id,
+    String name,
+    String description,
+  ) async {
+    await _coreRequest(
+      'PATCH',
+      'groups/$groupId/channels/$id',
+      data: {'name': name, 'description': description},
+    );
+  }
+
+  Future<void> deleteChannel(String groupId, String id) async {
+    await _coreRequest('DELETE', 'groups/$groupId/channels/$id');
+  }
 }

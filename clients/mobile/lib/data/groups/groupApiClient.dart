@@ -45,6 +45,8 @@ class GroupApiClient {
             'El grupo debe conservar al menos un administrador.',
           '/problems/invitation-invalid' =>
             'El código no existe, caducó, fue revocado o ya agotó sus usos.',
+          '/problems/conflict' when path.contains('/channels') =>
+            'Ya existe un canal con ese nombre.',
           '/problems/banned' => 'Tu cuenta está bloqueada en este grupo.',
           _ => null,
         };
