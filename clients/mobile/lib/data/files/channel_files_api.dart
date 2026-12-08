@@ -189,7 +189,10 @@ class ChatChannel {
   int _sequence = 1;
   Timer? _heartbeat;
 
-  bool get connected => _socket.readyState == WebSocket.open;
+  final _closed = Completer<void>();
+  Future<void> get closed => _closed.future;
+  bool get connected =>
+      !_closed.isCompleted && _socket.readyState == WebSocket.open;
 
   Future<void> join() async {
     await _push(_joinRef, 'phx_join', const {});
@@ -280,6 +283,8 @@ class ChatChannel {
   }
 
   void _disconnect() {
+    if (_closed.isCompleted) return;
+    _closed.complete();
     _heartbeat?.cancel();
     for (final reply in _replies.values) {
       reply.completeError(
