@@ -5,7 +5,7 @@ defmodule Core.Tasks do
   alias Core.Community.{Group, Member}
   alias Core.Projects
   alias Core.Projects.{Project, Task}
-  alias Core.{Outbox, Realtime, Repo}
+  alias Core.{Notifications, Outbox, Realtime, Repo}
 
   def list_tasks(project_id, user_id) do
     with {:ok, project, _group, _role} <- Projects.fetch_for_member(project_id, user_id) do
@@ -154,11 +154,24 @@ defmodule Core.Tasks do
     Repo.transact(fn ->
       with {:ok, updated} <- update_versioned(task, version, changes),
            {:ok, _event} <- Outbox.enqueue("task.updated", event_payload(group, updated)) do
-        {:ok, updated}
+        notifications =
+          case changes do
+            %{assignee_id: id} when is_binary(id) ->
+              Notifications.insert_notifications([id], :"task.assigned", group.id, %{
+                project_id: updated.project_id,
+                task_id: updated.id
+              })
+
+            _ ->
+              []
+          end
+
+        {:ok, {updated, notifications}}
       end
     end)
     |> case do
-      {:ok, updated} ->
+      {:ok, {updated, notifications}} ->
+        Notifications.broadcast_notifications(notifications)
         broadcast(group, "task.updated", updated)
         {:ok, updated}
 

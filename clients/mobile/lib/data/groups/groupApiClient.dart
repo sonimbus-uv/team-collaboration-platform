@@ -55,6 +55,7 @@ class GroupApiClient {
           );
         }
         final message = switch (problem['type']) {
+          '/problems/profile-managed-by-auth' => 'Tu nombre se administra en los datos de perfil de Auth.',
           '/problems/version-conflict' => 'Otra cuenta modificó la tarea. Recarga la versión actual antes de volver a editar.',
           '/problems/project-archived' => 'Este proyecto está archivado.',
           '/problems/last-admin' =>

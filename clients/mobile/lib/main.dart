@@ -124,8 +124,10 @@ class _SonimbusAppState extends State<SonimbusApp> {
                 repository: _groups,
                 voice: _voice,
               ),
-              '/notifications': (context) => const NotificationsScreen(),
-              '/profile': (context) => ProfileScreen(repository: _auth),
+              '/notifications': (context) =>
+                  NotificationsScreen(repository: _groups),
+              '/profile': (context) =>
+                  ProfileScreen(repository: _auth, core: _groups),
               '/group-settings': (context) => GroupSettingsScreen(
                 repository: _groups,
                 groupId: ModalRoute.of(context)!.settings.arguments as String,

@@ -152,6 +152,39 @@ class GroupRepository {
     await _coreRequest('DELETE', 'tasks/$id');
   }
 
+  Future<Map<String, dynamic>?> visibleProfile() async {
+    final response = await _coreRequest(
+      'GET',
+      'me/profile',
+      accepted: {200, 404},
+    );
+    return response.statusCode == 404 ? null : _groupData(response);
+  }
+
+  Future<Map<String, dynamic>> saveVisibleName(String name) async => _groupData(
+    await _coreRequest('PUT', 'me/profile', data: {'display_name': name}),
+  );
+  Future<Map<String, dynamic>> inbox({
+    required bool unread,
+    String? before,
+  }) async {
+    final uri = Uri(
+      path: 'me/notifications',
+      queryParameters: {
+        'unread': unread.toString(),
+        if (before != null) 'before': before,
+      },
+    );
+    final response = await _coreRequest('GET', uri.toString());
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> readNotification(String id) async =>
+      _groupData(await _coreRequest('POST', 'me/notifications/$id/read'));
+  Future<void> readAllNotifications() async {
+    await _coreRequest('POST', 'me/notifications/read-all');
+  }
+
   Future<List<Map<String, dynamic>>> members(String id) =>
       _groupList('groups/$id/members');
   Future<List<Map<String, dynamic>>> roles(String id) =>
