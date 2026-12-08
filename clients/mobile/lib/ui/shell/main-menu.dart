@@ -11,10 +11,13 @@ import 'package:mobile/ui/theme/app-theme-extension.dart';
 
 import '../../data/files/channel_files_api.dart';
 import '../text/text-channel.dart';
+import '../voice/voice-channel.dart';
+import '../../data/voice/voiceRepository.dart';
 
 class MainShellScreen extends StatefulWidget {
-  const MainShellScreen({super.key, this.files, this.repository});
+  const MainShellScreen({super.key, this.files, this.repository, this.voice});
 
+  final VoiceRepository? voice;
   final ChannelFilesApi? files;
   final GroupRepository? repository;
 
@@ -265,34 +268,21 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     ListTile(
                       leading: const Icon(Icons.volume_up_outlined),
                       title: Text(channel['name'] as String),
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => Scaffold(
-                              appBar: AppBar(
-                                title: Text(channel['name'] as String),
-                              ),
-                              body: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if ((channel['description'] as String?)
-                                            ?.isNotEmpty ==
-                                        true)
-                                      Text(channel['description'] as String),
-                                    const Text(
-                                      'El audio en vivo todavía no está disponible.',
-                                    ),
-                                  ],
+                      onTap: widget.voice == null
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => VoiceChannelView(
+                                    repository: widget.voice!,
+                                    channelId: channel['id'] as String,
+                                    channelName: channel['name'] as String,
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                              );
+                            },
                     ),
                   const SizedBox(height: 48),
                   Padding(

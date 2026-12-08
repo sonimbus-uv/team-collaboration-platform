@@ -22,7 +22,7 @@ import 'ui/shell/main-menu.dart';
 import 'ui/theme/app-theme.dart';
 import 'ui/theme/theme-controller.dart';
 import 'ui/theme/theme-scope.dart';
-import 'ui/voice/voice-channel.dart';
+import 'data/voice/voiceRepository.dart';
 
 Future<void> main() async {
   if (kDebugMode &&
@@ -66,6 +66,10 @@ class _SonimbusAppState extends State<SonimbusApp> {
     Uri.parse(_authBase),
     Uri.parse(_coreBase),
   );
+  late final _voice = VoiceRepository(
+    _auth,
+    GroupApiClient(_client, Uri.parse(_coreBase)),
+  );
   late final _groups = GroupRepository(
     _auth,
     GroupApiClient(_client, Uri.parse(_coreBase)),
@@ -102,7 +106,11 @@ class _SonimbusAppState extends State<SonimbusApp> {
                   );
                 }
                 if (snapshot.data != null)
-                  return MainShellScreen(files: _files, repository: _groups);
+                  return MainShellScreen(
+                    files: _files,
+                    repository: _groups,
+                    voice: _voice,
+                  );
                 return LoginScreen(repository: _auth);
               },
             ),
@@ -111,9 +119,11 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/register': (context) => RegisterScreen(repository: _auth),
               '/recover-password': (context) =>
                   RecoverPasswordScreen(repository: _auth),
-              '/voice-channel': (context) => const VoiceChannelView(),
-              '/main-menu': (context) =>
-                  MainShellScreen(files: _files, repository: _groups),
+              '/main-menu': (context) => MainShellScreen(
+                files: _files,
+                repository: _groups,
+                voice: _voice,
+              ),
               '/notifications': (context) => const NotificationsScreen(),
               '/profile': (context) => ProfileScreen(repository: _auth),
               '/group-settings': (context) => GroupSettingsScreen(
