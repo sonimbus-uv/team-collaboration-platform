@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'projectTasks.dart';
+
 import '../../ViewModels/projects/projectsViewModel.dart';
 import '../../data/groups/groupRepository.dart';
 
@@ -228,6 +230,21 @@ class _ProjectsState extends State<ProjectsAndTasksScreen> {
                   title: const Text('Fecha objetivo'),
                   subtitle: Text(date),
                 ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.checklist),
+                label: const Text('Ver tareas'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProjectTasks(
+                      repository: widget.repository,
+                      groupId: widget.groupId,
+                      projectId: project['id'],
+                      name: project['name'],
+                    ),
+                  ),
+                ),
+              ),
               if (project['archived_at'] != null) const Text('Archivado'),
               if (model.canManage && project['archived_at'] == null)
                 Wrap(

@@ -55,6 +55,7 @@ class GroupApiClient {
           );
         }
         final message = switch (problem['type']) {
+          '/problems/version-conflict' => 'Otra cuenta modificó la tarea. Recarga la versión actual antes de volver a editar.',
           '/problems/project-archived' => 'Este proyecto está archivado.',
           '/problems/last-admin' =>
             'El grupo debe conservar al menos un administrador.',

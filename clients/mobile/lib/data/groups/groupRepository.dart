@@ -105,6 +105,53 @@ class GroupRepository {
     );
   }
 
+  Future<String?> currentAccountId() async =>
+      (await _auth.restoreSession())?.accountId;
+  Future<List<Map<String, dynamic>>> tasks(String projectId) =>
+      _groupList('projects/$projectId/tasks');
+  Future<Map<String, dynamic>> task(String id) async =>
+      _groupData(await _coreRequest('GET', 'tasks/$id'));
+  Future<Map<String, dynamic>> createTask(
+    String projectId,
+    Map<String, Object?> fields,
+  ) async => _groupData(
+    await _coreRequest(
+      'POST',
+      'projects/$projectId/tasks',
+      data: fields,
+      accepted: {201},
+    ),
+  );
+  Future<Map<String, dynamic>> editTask(
+    String id,
+    Map<String, Object?> fields,
+  ) async => _groupData(await _coreRequest('PATCH', 'tasks/$id', data: fields));
+  Future<Map<String, dynamic>> assignTask(
+    String id,
+    int version,
+    String? userId,
+  ) async => _groupData(
+    await _coreRequest(
+      'PUT',
+      'tasks/$id/assignee',
+      data: {'version': version, 'assignee_id': userId},
+    ),
+  );
+  Future<Map<String, dynamic>> setTaskStatus(
+    String id,
+    int version,
+    String status,
+  ) async => _groupData(
+    await _coreRequest(
+      'PUT',
+      'tasks/$id/status',
+      data: {'version': version, 'status': status},
+    ),
+  );
+  Future<void> deleteTask(String id) async {
+    await _coreRequest('DELETE', 'tasks/$id');
+  }
+
   Future<List<Map<String, dynamic>>> members(String id) =>
       _groupList('groups/$id/members');
   Future<List<Map<String, dynamic>>> roles(String id) =>
