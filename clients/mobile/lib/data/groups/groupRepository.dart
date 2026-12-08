@@ -76,6 +76,35 @@ class GroupRepository {
     return _rows(jsonDecode(utf8.decode(response.bodyBytes))['data']);
   }
 
+  Future<List<Map<String, dynamic>>> projects(
+    String groupId, {
+    required bool archived,
+  }) => _groupList('groups/$groupId/projects?archived=$archived');
+
+  Future<Map<String, dynamic>> project(String id) async =>
+      _groupData(await _coreRequest('GET', 'projects/$id'));
+
+  Future<Map<String, dynamic>> saveProject(
+    String groupId,
+    String? id,
+    Map<String, Object?> fields,
+  ) async => _groupData(
+    await _coreRequest(
+      id == null ? 'POST' : 'PATCH',
+      id == null ? 'groups/$groupId/projects' : 'projects/$id',
+      data: fields,
+      accepted: {id == null ? 201 : 200},
+    ),
+  );
+
+  Future<void> archiveProject(String id, {required bool confirm}) async {
+    await _coreRequest(
+      'POST',
+      'projects/$id/archive',
+      data: {'confirm': confirm},
+    );
+  }
+
   Future<List<Map<String, dynamic>>> members(String id) =>
       _groupList('groups/$id/members');
   Future<List<Map<String, dynamic>>> roles(String id) =>

@@ -48,7 +48,16 @@ class _MainShellScreenState extends State<MainShellScreen> {
       )
     else
       const Center(child: Text('Selecciona un grupo para ver sus archivos.')),
-    const ProjectsAndTasksScreen(),
+    if (_currentIndex == 2 &&
+        model.groupId != null &&
+        widget.repository != null)
+      ProjectsAndTasksScreen(
+        key: ValueKey(model.groupId),
+        repository: widget.repository!,
+        groupId: model.groupId!,
+      )
+    else
+      const Center(child: Text('Selecciona un grupo para ver sus proyectos.')),
     const ReportsScreen(),
   ];
 

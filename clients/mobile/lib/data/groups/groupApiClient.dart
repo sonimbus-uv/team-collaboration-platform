@@ -7,6 +7,12 @@ class GroupFailure implements Exception {
   final String message;
 }
 
+class OpenProjectTasks extends GroupFailure {
+  const OpenProjectTasks(this.count)
+    : super('El proyecto tiene tareas pendientes.');
+  final int? count;
+}
+
 class GroupApiClient {
   GroupApiClient(this._http, this.core);
   final http.Client _http;
@@ -40,7 +46,16 @@ class GroupApiClient {
       }
       if (response.headers['content-type']?.contains('json') == true) {
         final problem = jsonDecode(utf8.decode(response.bodyBytes));
+        if (problem['type'] == '/problems/open-tasks') {
+          final counts = problem['errors']?['open_tasks'];
+          throw OpenProjectTasks(
+            counts is List && counts.isNotEmpty
+                ? int.tryParse(counts.first.toString())
+                : null,
+          );
+        }
         final message = switch (problem['type']) {
+          '/problems/project-archived' => 'Este proyecto está archivado.',
           '/problems/last-admin' =>
             'El grupo debe conservar al menos un administrador.',
           '/problems/invitation-invalid' =>
