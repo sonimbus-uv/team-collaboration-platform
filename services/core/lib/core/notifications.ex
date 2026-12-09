@@ -9,12 +9,6 @@ defmodule Core.Notifications do
   @max_limit 100
 
   def notify(recipient_ids, type, group_id, payload) do
-    notifications = insert_notifications(recipient_ids, type, group_id, payload)
-    broadcast_notifications(notifications)
-    {:ok, notifications}
-  end
-
-  def insert_notifications(recipient_ids, type, group_id, payload) do
     now = DateTime.utc_now()
 
     rows =
@@ -31,10 +25,6 @@ defmodule Core.Notifications do
 
     {_count, notifications} = Repo.insert_all(Notification, rows, returning: true)
 
-    notifications
-  end
-
-  def broadcast_notifications(notifications) do
     for notification <- notifications do
       Realtime.broadcast_to_user(
         notification.recipient_id,
@@ -42,6 +32,8 @@ defmodule Core.Notifications do
         CoreWeb.NotificationJSON.notification(notification)
       )
     end
+
+    {:ok, notifications}
   end
 
   def list(user_id, params) do

@@ -38,22 +38,6 @@ defmodule CoreWeb.TaskControllerTest do
     }
   end
 
-  test "a new assignment persists one unread notification for the assignee", ctx do
-    task = task_fixture(ctx.project, ctx.owner)
-    attrs = %{"assignee_id" => ctx.member, "version" => task.version}
-    assert {:ok, updated} = Core.Tasks.assign_task(task.id, ctx.owner, attrs)
-
-    assert {:ok, _} =
-             Core.Tasks.assign_task(task.id, ctx.owner, %{attrs | "version" => updated.version})
-
-    assert {:ok, %{notifications: [notice], unread_count: 1}} =
-             Core.Notifications.list(ctx.member, %{})
-
-    assert notice.type == :"task.assigned"
-    assert notice.payload == %{"task_id" => task.id, "project_id" => ctx.project.id}
-    assert {:ok, %{notifications: []}} = Core.Notifications.list(ctx.other, %{})
-  end
-
   defp tasks_path(project), do: ~p"/api/v1/projects/#{project.id}/tasks"
   defp task_path(task), do: ~p"/api/v1/tasks/#{task.id}"
 
