@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'data/groups/groupRepository.dart';
+import 'data/groups/groupApiClient.dart';
+
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -19,7 +24,7 @@ import 'ui/shell/main-menu.dart';
 import 'ui/theme/app-theme.dart';
 import 'ui/theme/theme-controller.dart';
 import 'ui/theme/theme-scope.dart';
-import 'ui/voice/voice-channel.dart';
+import 'data/voice/voiceRepository.dart';
 
 Future<void> main() async {
   if (kDebugMode &&
@@ -51,6 +56,20 @@ class _SonimbusAppState extends State<SonimbusApp> {
     'CORE_BASE_URL',
     defaultValue: _authBase,
   );
+  final _navigator = GlobalKey<NavigatorState>();
+  late final StreamSubscription<void> _ended;
+  @override
+  void initState() {
+    super.initState();
+    _ended = _auth.sessionEnded.listen((_) {
+      if (mounted)
+        _navigator.currentState?.pushNamedAndRemoveUntil(
+          '/login',
+          (_) => false,
+        );
+    });
+  }
+
   final _client = http.Client();
   late final _auth =
       widget.authRepository ??
@@ -63,11 +82,29 @@ class _SonimbusAppState extends State<SonimbusApp> {
     Uri.parse(_authBase),
     Uri.parse(_coreBase),
   );
+  late final _voice = VoiceRepository(
+    _auth,
+    GroupApiClient(
+      _client,
+      Uri.parse(_coreBase),
+      onUnauthorized: _auth.checkRejectedToken,
+    ),
+  );
+  late final _groups = GroupRepository(
+    _auth,
+    GroupApiClient(
+      _client,
+      Uri.parse(_coreBase),
+      onUnauthorized: _auth.checkRejectedToken,
+    ),
+  );
   final ThemeController _themeController = ThemeController();
   late final Future<AuthSession?> _restoredSession = _auth.restoreSession();
 
   @override
   void dispose() {
+    _ended.cancel();
+    if (widget.authRepository == null) _auth.dispose();
     _client.close();
     _themeController.dispose();
     super.dispose();
@@ -81,6 +118,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
         valueListenable: _themeController,
         builder: (context, currentMode, _) {
           return MaterialApp(
+            navigatorKey: _navigator,
             title: 'Sonimbus',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
@@ -95,7 +133,11 @@ class _SonimbusAppState extends State<SonimbusApp> {
                   );
                 }
                 if (snapshot.data != null)
-                  return MainShellScreen(files: _files);
+                  return MainShellScreen(
+                    files: _files,
+                    repository: _groups,
+                    voice: _voice,
+                  );
                 return LoginScreen(repository: _auth);
               },
             ),
@@ -104,11 +146,19 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/register': (context) => RegisterScreen(repository: _auth),
               '/recover-password': (context) =>
                   RecoverPasswordScreen(repository: _auth),
-              '/voice-channel': (context) => const VoiceChannelView(),
-              '/main-menu': (context) => MainShellScreen(files: _files),
-              '/notifications': (context) => const NotificationsScreen(),
-              '/profile': (context) => ProfileScreen(repository: _auth),
-              '/group-settings': (context) => const GroupSettingsScreen(),
+              '/main-menu': (context) => MainShellScreen(
+                files: _files,
+                repository: _groups,
+                voice: _voice,
+              ),
+              '/notifications': (context) =>
+                  NotificationsScreen(repository: _groups),
+              '/profile': (context) =>
+                  ProfileScreen(repository: _auth, core: _groups),
+              '/group-settings': (context) => GroupSettingsScreen(
+                repository: _groups,
+                groupId: ModalRoute.of(context)!.settings.arguments as String,
+              ),
             },
           );
         },

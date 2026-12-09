@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/text/textChannelViewModel.dart';
 import '../../data/files/channel_files_api.dart';
 import '../theme/app-theme-extension.dart';
 
@@ -27,191 +28,99 @@ class TextChannelView extends StatefulWidget {
 
 class _TextChannelViewState extends State<TextChannelView> {
   final TextEditingController _messageController = TextEditingController();
-  final List<ChatMessage> _messages = [];
-  ChatChannel? _connection;
-  Future<ChatChannel>? _joining;
-  SelectedFile? _attachment;
-  String? _uploadedId;
-  String? _outgoingId;
-  String? _replyingToId;
-  String? _notice;
-  bool _sending = false;
+  late TextChannelViewModel model;
 
-  bool _isReplying = false;
-  String? _replyingToAuthor;
-  String? _replyingToText;
+  void _bind() {
+    model = TextChannelViewModel(
+      widget.api,
+      widget.channelId,
+      aroundMessageId: widget.aroundMessageId,
+    );
+    model.addListener(_refresh);
+    unawaited(model.load());
+  }
+
+  void _refresh() => setState(() {});
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    _bind();
   }
 
-  Future<void> _load() async {
-    try {
-      await _connect();
-      final history = await widget.api.messages(
-        widget.channelId,
-        around: widget.aroundMessageId,
-      );
-      final target = widget.aroundMessageId;
-      final ordered = history.reversed.toList();
-      final position = target == null
-          ? -1
-          : ordered.indexWhere((message) => message['id'] == target);
-      for (final message in position < 0 ? ordered : ordered.skip(position)) {
-        _accept(message);
-      }
-    } catch (error) {
-      _showFailure(error);
+  @override
+  void didUpdateWidget(TextChannelView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.channelId != widget.channelId ||
+        oldWidget.api != widget.api ||
+        oldWidget.aroundMessageId != widget.aroundMessageId) {
+      model.dispose();
+      _messageController.clear();
+      _bind();
     }
   }
 
-  Future<ChatChannel> _connect() {
-    final connection = _connection;
-    if (connection != null && connection.connected)
-      return Future.value(connection);
-    return _joining ??= _openChannel();
-  }
-
-  Future<ChatChannel> _openChannel() async {
-    try {
-      final connection = await widget.api.open(widget.channelId, _accept);
-      if (!mounted) {
-        await connection.close();
-        throw const FilesFailure('El chat se cerró.');
-      }
-      _connection = connection;
-      return connection;
-    } finally {
-      _joining = null;
+  Future<void> _sendMessage() async {
+    final current = model;
+    if (await current.send(_messageController.text) &&
+        mounted &&
+        identical(current, model)) {
+      _messageController.clear();
     }
-  }
-
-  void _accept(Map<String, dynamic> data) {
-    if (!mounted) return;
-    final id = data['id'];
-    if (id is! String) return;
-    final index = _messages.indexWhere((message) => message.id == id);
-    if (data['deleted'] == true && index < 0) return;
-    final author = data['author'];
-    final date = DateTime.tryParse(data['created_at'] as String? ?? '')
-        ?.toLocal();
-    final previous = index < 0 ? null : _messages[index];
-    final message = ChatMessage(
-      id: id,
-      author: author is Map
-          ? (author['display_name'] as String? ?? 'Usuario')
-          : previous?.author ?? 'Usuario',
-      time: date == null
-          ? (previous?.time ?? '')
-          : TimeOfDay.fromDateTime(date).format(context),
-      text: data['deleted'] == true
-          ? 'Mensaje eliminado'
-          : data['content'] as String? ?? '',
-      replyTo: (data['reply_preview'] as Map?)?['content'] as String?,
-      fileId: data['deleted'] == true ? null : data['file_id'] as String?,
-    );
-    setState(() {
-      if (index < 0) {
-        _messages.add(message);
-      } else {
-        _messages[index] = message;
-      }
-    });
   }
 
   @override
   void dispose() {
-    final connection = _connection;
-    if (connection != null) unawaited(connection.close());
+    model.dispose();
     _messageController.dispose();
     super.dispose();
   }
 
-  Future<void> _sendMessage() async {
-    final trimmed = _messageController.text.trim();
-    final attachment = _attachment;
-    if (_sending || (trimmed.isEmpty && attachment == null)) return;
-    setState(() {
-      _sending = true;
-      _notice = null;
-    });
-    try {
-      _outgoingId ??= messageId();
-      final connection = await _connect();
-      if (attachment != null) {
-        _uploadedId ??= await widget.api.upload(widget.channelId, attachment);
-      }
-      final message = await connection.send(
-        _outgoingId!,
-        trimmed,
-        fileId: _uploadedId,
-        replyTo: _replyingToId,
-      );
-      if (!mounted) return;
-      _accept(message);
-      _messageController.clear();
-      _cancelReply();
-      _clearAttachment();
-    } catch (error) {
-      if (error is TimeoutException) {
-        final connection = _connection;
-        _connection = null;
-        if (connection != null) unawaited(connection.close());
-      }
-      _showFailure(error);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
+  Future<void> _edit(ChatMessage message) async {
+    var draft = message.text;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Editar mensaje'),
+        content: TextFormField(
+          initialValue: draft,
+          autofocus: true,
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, draft),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && value != null && value != message.text)
+      await model.edit(message.id, value);
   }
 
-  Future<void> _pick() async {
-    try {
-      final selected = await widget.api.pick();
-      if (selected == null || !mounted) return;
-      _clearAttachment();
-      setState(() => _attachment = selected);
-    } catch (error) {
-      _showFailure(error);
-    }
-  }
-
-  void _clearAttachment() {
-    setState(() {
-      _attachment = null;
-      _uploadedId = null;
-      _outgoingId = null;
-    });
-  }
-
-  Future<void> _download(String fileId) async {
-    try {
-      final file = await widget.api.download(fileId);
-      if (mounted) await widget.api.save(file);
-    } catch (error) {
-      _showFailure(error);
-    }
-  }
-
-  void _showFailure(Object error) {
-    if (!mounted) return;
-    final message = switch (error) {
-      FilesFailure(:final message) => message,
-      TimeoutException() => 'La operación tardó demasiado. Puedes reintentar.',
-      _ => 'No se pudo completar la operación. Puedes reintentar.',
-    };
-    debugPrint('Sonimbus chat: ${error.runtimeType}');
-    setState(() => _notice = message);
-  }
-
-  void _cancelReply() {
-    setState(() {
-      _isReplying = false;
-      _replyingToId = null;
-      _replyingToAuthor = null;
-      _replyingToText = null;
-    });
+  Future<void> _delete(ChatMessage message) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('¿Eliminar este mensaje?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await model.delete(message.id);
   }
 
   @override
@@ -256,9 +165,20 @@ class _TextChannelViewState extends State<TextChannelView> {
       ),
       body: Column(
         children: [
+          if (model.cursor != null)
+            TextButton(
+              onPressed: model.loadingOlder || model.loading
+                  ? null
+                  : model.older,
+              child: Text(
+                model.loadingOlder ? "Cargando…" : "Cargar mensajes anteriores",
+              ),
+            ),
           // ================= Historial de mensajes =================
           Expanded(
-            child: _messages.isEmpty
+            child: model.loading && model.messages.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : model.messages.isEmpty
                 ? Center(
                     child: Text(
                       'Todavía no hay mensajes en este canal',
@@ -269,23 +189,24 @@ class _TextChannelViewState extends State<TextChannelView> {
                     ),
                   )
                 : ListView.builder(
+                    reverse: widget.aroundMessageId == null,
                     padding: const EdgeInsets.all(16),
-                    itemCount: _messages.length,
+                    itemCount: model.messages.length,
                     itemBuilder: (context, index) {
-                      final msg = _messages[index];
+                      final msg =
+                          model.messages[widget.aroundMessageId == null
+                              ? model.messages.length - 1 - index
+                              : index];
                       return MessageBubble(
                         message: msg,
                         download: msg.fileId == null
                             ? null
-                            : () => _download(msg.fileId!),
-                        onReply: () {
-                          setState(() {
-                            _isReplying = true;
-                            _replyingToId = msg.id;
-                            _replyingToAuthor = msg.author;
-                            _replyingToText = msg.text;
-                          });
-                        },
+                            : () => model.download(msg.fileId!),
+                        onReply: () => model.reply(msg),
+                        onEdit: () => _edit(msg),
+                        onDelete: () => _delete(msg),
+                        onReact: (emoji) => model.react(msg.id, emoji),
+                        busy: model.busy.contains(msg.id),
                       );
                     },
                   ),
@@ -304,7 +225,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Barra de respuesta (CU-17)
-                  if (_isReplying)
+                  if (model.isReplying)
                     Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.symmetric(
@@ -331,7 +252,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                             ),
                           ),
                           Text(
-                            _replyingToAuthor ?? '',
+                            model.replyingToAuthor ?? '',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -341,7 +262,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              _replyingToText ?? '',
+                              model.replyingToText ?? '',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: colorScheme.onSurfaceVariant,
@@ -350,7 +271,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                             ),
                           ),
                           InkWell(
-                            onTap: _cancelReply,
+                            onTap: model.sending ? null : model.cancelReply,
                             borderRadius: BorderRadius.circular(4),
                             child: Padding(
                               padding: const EdgeInsets.all(2),
@@ -365,7 +286,12 @@ class _TextChannelViewState extends State<TextChannelView> {
                       ),
                     ),
 
-                  if (_notice case final notice?)
+                  if (model.needsReload)
+                    TextButton(
+                      onPressed: model.loading ? null : model.load,
+                      child: const Text("Reconectar y cargar historial"),
+                    ),
+                  if (model.notice case final notice?)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
@@ -373,7 +299,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                         style: TextStyle(color: colorScheme.error),
                       ),
                     ),
-                  if (_attachment case final attachment?)
+                  if (model.attachment case final attachment?)
                     ListTile(
                       leading: attachment.isImage
                           ? Image.memory(
@@ -390,7 +316,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                       subtitle: Text('${attachment.bytes.length} bytes'),
                       trailing: IconButton(
                         tooltip: 'Quitar adjunto',
-                        onPressed: _sending ? null : _clearAttachment,
+                        onPressed: model.sending ? null : model.clearAttachment,
                         icon: const Icon(Icons.close),
                       ),
                     ),
@@ -411,7 +337,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                     children: [
                       // Botón Adjuntar (CU-23 / RF-MSG-04)
                       OutlinedButton.icon(
-                        onPressed: _sending ? null : _pick,
+                        onPressed: model.sending ? null : model.pick,
                         icon: const Icon(Icons.attach_file, size: 18),
                         label: const Text('Adjuntar'),
                         style: OutlinedButton.styleFrom(
@@ -432,7 +358,7 @@ class _TextChannelViewState extends State<TextChannelView> {
                       Expanded(
                         child: TextField(
                           controller: _messageController,
-                          enabled: !_sending,
+                          enabled: !model.sending,
                           style: TextStyle(
                             color: colorScheme.onSurface,
                             fontSize: 14,
@@ -476,7 +402,7 @@ class _TextChannelViewState extends State<TextChannelView> {
 
                       // Botón Enviar (CU-16 / RF-MSG-01)
                       ElevatedButton(
-                        onPressed: _sending ? null : _sendMessage,
+                        onPressed: model.sending ? null : _sendMessage,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: colorScheme.primary,
                           foregroundColor: colorScheme.onPrimary,
@@ -504,38 +430,24 @@ class _TextChannelViewState extends State<TextChannelView> {
 }
 
 // Modelo auxiliar para representar un mensaje
-class ChatMessage {
-  final String id;
-  final String? fileId;
-  final String author;
-  final String time;
-  final String text;
-  final bool isSelf;
-  final String? replyTo;
-  final List<String> reactions;
-
-  ChatMessage({
-    required this.id,
-    this.fileId,
-    required this.author,
-    required this.time,
-    required this.text,
-    this.isSelf = false,
-    this.replyTo,
-    this.reactions = const [],
-  });
-}
-
 // Componente visual para cada burbuja de mensaje en el historial
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback onReply;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final ValueChanged<String> onReact;
+  final bool busy;
   final VoidCallback? download;
 
   const MessageBubble({
     super.key,
     required this.message,
     required this.onReply,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onReact,
+    required this.busy,
     this.download,
   });
 
@@ -592,7 +504,10 @@ class MessageBubble extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      message.time,
+                      message.time == null
+                          ? ''
+                          : TimeOfDay.fromDateTime(message.time!)
+                                .format(context),
                       style: TextStyle(
                         fontSize: 11,
                         color: colorScheme.onSurfaceVariant,
@@ -642,44 +557,45 @@ class MessageBubble extends StatelessWidget {
                     child: Wrap(
                       spacing: 4,
                       runSpacing: 4,
-                      children: message.reactions.map((r) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: themeColors.selectedItem,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: themeColors.divider),
-                          ),
-                          child: Text(
-                            r,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w500,
-                              color: colorScheme.onSurface,
+                      children: message.reactions.entries
+                          .map(
+                            (entry) => ActionChip(
+                              label: Text('${entry.key} ${entry.value}'),
+                              onPressed: busy ? null : () => onReact(entry.key),
                             ),
-                          ),
-                        );
-                      }).toList(),
+                          )
+                          .toList(),
                     ),
                   ),
               ],
             ),
           ),
-          // Botón de opciones rápidas (Responder)
-          IconButton(
-            tooltip: 'Responder mensaje',
-            icon: Icon(
-              Icons.reply,
-              size: 16,
-              color: colorScheme.onSurfaceVariant,
+          if (!message.deleted)
+            PopupMenuButton<String>(
+              tooltip: 'Acciones del mensaje',
+              enabled: !busy,
+              onSelected: (choice) {
+                switch (choice) {
+                  case 'reply':
+                    onReply();
+                  case 'edit':
+                    onEdit();
+                  case 'delete':
+                    onDelete();
+                  default:
+                    onReact(choice);
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'reply', child: Text('Responder')),
+                if (message.isSelf)
+                  const PopupMenuItem(value: 'edit', child: Text('Editar')),
+                if (message.isSelf)
+                  const PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+                for (final emoji in ['👍', '❤️', '🎉'])
+                  PopupMenuItem(value: emoji, child: Text('Reaccionar $emoji')),
+              ],
             ),
-            onPressed: onReply,
-            constraints: const BoxConstraints(),
-            padding: const EdgeInsets.all(4),
-          ),
         ],
       ),
     );

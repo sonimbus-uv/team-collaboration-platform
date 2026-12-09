@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'authApiClient.dart';
@@ -22,7 +24,29 @@ class AuthRepository {
   final FlutterSecureStorage _storage;
   final DateTime Function() _now;
   Future<void> _pending = Future.value();
+  late final _ended = StreamController<void>.broadcast(
+    onListen: () {
+      if (_session case final session?) _watchDeadline(session);
+    },
+    onCancel: () => _deadline?.cancel(),
+  );
+  Stream<void> get sessionEnded => _ended.stream;
+  Timer? _deadline;
   AuthSession? _session;
+
+  // Only rotate the credential that was actually rejected. Another request
+  // may already have refreshed it or the user may have switched accounts.
+  Future<void> checkRejectedToken(String token) => _serialize(() async {
+    if (_session?.accessToken != token) return;
+    _accessExpiresAt = _now();
+    await _restoreSession();
+  });
+
+  void dispose() {
+    _deadline?.cancel();
+    _ended.close();
+  }
+
   DateTime? _accessExpiresAt;
 
   Future<T> _serialize<T>(Future<T> Function() operation) {
@@ -99,14 +123,22 @@ class AuthRepository {
 
   Future<void> logout() => _serialize(() async {
     final token = _session?.refreshToken ?? await _storage.read(key: _key);
-    if (token != null) await _api.logout(token);
+    if (token != null) {
+      try {
+        await _api.logout(token);
+      } on LoginException catch (error) {
+        if (error.statusCode != 401) rethrow;
+      }
+    }
     await _clearSession();
   });
 
   Future<void> _clearSession() async {
     _session = null;
     _accessExpiresAt = null;
+    _deadline?.cancel();
     await _storage.delete(key: _key);
+    if (!_ended.isClosed) _ended.add(null);
   }
 
   Future<void> changePassword(String current, String replacement) =>
@@ -139,7 +171,7 @@ class AuthRepository {
     }
     _session = null;
     if (current != null && !now.isBefore(current.sessionExpiresAt)) {
-      await _storage.delete(key: _key);
+      await _clearSession();
       return null;
     }
     final token = await _storage.read(key: _key);
@@ -154,11 +186,16 @@ class AuthRepository {
       final session = await _api.refresh(token);
       return await _save(session, now);
     } on LoginException catch (error) {
-      if (error.statusCode == 401) return null;
+      if (error.statusCode == 401) {
+        await _clearSession();
+        return null;
+      }
       if (error.statusCode == 429 ||
           (error.statusCode == 503 &&
               error.problem == '/problems/refresh-not-committed')) {
         await _storage.write(key: _key, value: token);
+      } else {
+        await _clearSession();
       }
       rethrow;
     }
@@ -168,6 +205,20 @@ class AuthRepository {
     await _storage.write(key: _key, value: session.refreshToken);
     _accessExpiresAt = started.add(session.accessExpiresIn);
     _session = session;
+    _watchDeadline(session);
     return session;
+  }
+
+  void _watchDeadline(AuthSession session) {
+    _deadline?.cancel();
+    if (!_ended.hasListener || _ended.isClosed) return;
+    _deadline = Timer(session.sessionExpiresAt.difference(_now()), () {
+      unawaited(
+        _serialize(() async {
+          if (_session == null || identical(_session, session))
+            await _clearSession();
+        }),
+      );
+    });
   }
 }

@@ -39,20 +39,33 @@ class ChannelFilesApi {
     return session.accessToken;
   }
 
-  Future<List<Map<String, dynamic>>> groups() async =>
-      _rows((await _get(core, '/api/v1/groups'))['data']);
+  // Check reachability before attempting refresh-token rotation after an outage.
+  Future<void> checkGateway() async {
+    final response = await _http
+        .head(gateway.resolve('/health'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode >= 500) {
+      throw const FilesFailure(
+        'El gateway sigue sin estar disponible.',
+        retryable: true,
+      );
+    }
+  }
 
-  Future<List<Map<String, dynamic>>> channels(String groupId) async =>
-      _rows((await _get(core, '/api/v1/groups/$groupId/channels'))['data']);
+  Future<String?> currentAccountId() async =>
+      (await _auth.restoreSession())?.accountId;
 
-  Future<List<Map<String, dynamic>>> messages(
+  Future<({List<Map<String, dynamic>> items, String? next})> history(
     String channelId, {
     String? around,
-  }) async => _rows(
-    (await _get(core, '/api/v1/channels/$channelId/messages', {
+    String? before,
+  }) async {
+    final page = await _get(core, '/api/v1/channels/$channelId/messages', {
       if (around != null) 'around': around,
-    }))['data'],
-  );
+      if (before != null) 'before': before,
+    });
+    return (items: _rows(page['data']), next: page['next_cursor'] as String?);
+  }
 
   Future<({List<Map<String, dynamic>> items, String? next})> shared(
     String groupId,
@@ -67,12 +80,14 @@ class ChannelFilesApi {
     String path, [
     Map<String, String>? query,
   ]) async {
+    final token = await _accessToken();
     final response = await _http
         .get(
           origin.replace(path: path, queryParameters: query),
-          headers: {'Authorization': 'Bearer ${await _accessToken()}'},
+          headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
     _requireSuccess(response);
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
@@ -94,12 +109,13 @@ class ChannelFilesApi {
   }
 
   Future<String> upload(String channelId, SelectedFile file) async {
+    final token = await _accessToken();
     final request =
         http.MultipartRequest(
             'POST',
             gateway.replace(path: '/api/v1/channels/$channelId/files'),
           )
-          ..headers['Authorization'] = 'Bearer ${await _accessToken()}'
+          ..headers['Authorization'] = 'Bearer $token'
           ..files.add(
             http.MultipartFile.fromBytes(
               'file',
@@ -111,17 +127,20 @@ class ChannelFilesApi {
         .send(request)
         .then(http.Response.fromStream)
         .timeout(transferTimeout);
+    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
     _requireSuccess(response);
     return (jsonDecode(response.body)['data']['file_id']) as String;
   }
 
   Future<SelectedFile> download(String fileId) async {
+    final token = await _accessToken();
     final response = await _http
         .get(
           gateway.replace(path: '/api/v1/files/$fileId'),
-          headers: {'Authorization': 'Bearer ${await _accessToken()}'},
+          headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(transferTimeout);
+    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
     _requireSuccess(response);
     const prefix = "attachment; filename*=UTF-8''";
     final disposition = response.headers['content-disposition'];
@@ -141,20 +160,51 @@ class ChannelFilesApi {
   Future<ChatChannel> open(
     String channelId,
     void Function(Map<String, dynamic>) onMessage,
-  ) async {
-    final encoded = base64
-        .encode(utf8.encode(await _accessToken()))
-        .replaceAll('=', '');
-    final socket = await WebSocket.connect(
-      core
-          .replace(
-            scheme: core.scheme == 'https' ? 'wss' : 'ws',
-            path: '/socket/websocket',
-            queryParameters: {'vsn': '2.0.0'},
-          )
-          .toString(),
-      protocols: ['phoenix', 'base64url.bearer.phx.$encoded'],
-    ).timeout(const Duration(seconds: 8));
+  ) => _open(channelId, onMessage, renew: true);
+
+  Future<ChatChannel> _open(
+    String channelId,
+    void Function(Map<String, dynamic>) onMessage, {
+    required bool renew,
+  }) async {
+    final token = await _accessToken();
+    final encoded = base64.encode(utf8.encode(token)).replaceAll('=', '');
+    late final WebSocket socket;
+    try {
+      final opening = WebSocket.connect(
+        core
+            .replace(
+              scheme: core.scheme == 'https' ? 'wss' : 'ws',
+              path: '/socket/websocket',
+              queryParameters: {'vsn': '2.0.0'},
+            )
+            .toString(),
+        protocols: ['phoenix', 'base64url.bearer.phx.$encoded'],
+      );
+      socket = await opening.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {
+          unawaited(
+            opening.then<void>((lateSocket) async {
+              await lateSocket.close();
+            }, onError: (Object _) {}),
+          );
+          throw TimeoutException('Tiempo de conexión agotado.');
+        },
+      );
+    } on WebSocketException catch (e) {
+      if (e.httpStatusCode == 401 || e.httpStatusCode == 403) {
+        if (renew) {
+          await _auth.checkRejectedToken(token);
+          return _open(channelId, onMessage, renew: false);
+        }
+        throw const FilesFailure(
+          'Core rechazó la conexión. Vuelve a comprobar el acceso al canal.',
+        );
+      }
+      rethrow;
+    }
+    socket.pingInterval = const Duration(seconds: 20);
     final channel = ChatChannel(socket, channelId, onMessage);
     try {
       await channel.join();
@@ -173,7 +223,7 @@ class ChannelFilesApi {
       413 => 'El tamaño máximo es de 25 MB.',
       415 => 'El tipo del archivo no está permitido.',
       _ => 'No se pudo completar la operación. Intenta nuevamente.',
-    });
+    }, retryable: response.statusCode >= 500 || response.statusCode == 429);
   }
 }
 
@@ -195,7 +245,10 @@ class ChatChannel {
   int _sequence = 1;
   Timer? _heartbeat;
 
-  bool get connected => _socket.readyState == WebSocket.open;
+  final _closed = Completer<void>();
+  Future<void> get closed => _closed.future;
+  bool get connected =>
+      !_closed.isCompleted && _socket.readyState == WebSocket.open;
 
   Future<void> join() async {
     await _push(_joinRef, 'phx_join', const {});
@@ -220,6 +273,24 @@ class ChatChannel {
       if (replyTo != null) 'reply_to': replyTo,
     });
     return reply['message'] as Map<String, dynamic>;
+  }
+
+  Future<void> edit(String id, String text) async {
+    await _push('${++_sequence}', 'message.update', {
+      'id': id,
+      'content': text,
+    });
+  }
+
+  Future<void> delete(String id) async {
+    await _push('${++_sequence}', 'message.delete', {'id': id});
+  }
+
+  Future<void> react(String id, String emoji) async {
+    await _push('${++_sequence}', 'reaction.toggle', {
+      'message_id': id,
+      'emoji': emoji,
+    });
   }
 
   Future<Map<String, dynamic>> _push(
@@ -261,6 +332,9 @@ class ChatChannel {
             : null;
         result.completeError(
           FilesFailure(switch (reason) {
+            'forbidden' => 'Tu cuenta no tiene permiso para esta acción.',
+            'message-deleted' ||
+            'not-found' => 'El mensaje ya no está disponible.',
             'invalid-attachment' =>
               'El archivo no se puede adjuntar a este mensaje.',
             'group-archived' => 'El grupo está archivado.',
@@ -270,13 +344,23 @@ class ChatChannel {
           }),
         );
       }
-    } else if (frame[3] == 'message.created' &&
+    } else if (const {
+          'message.created',
+          'message.updated',
+          'message.deleted',
+          'reaction.updated',
+        }.contains(frame[3]) &&
         payload['payload'] is Map<String, dynamic>) {
-      _onMessage(payload['payload'] as Map<String, dynamic>);
-    } else if (frame[3] == 'message.deleted') {
-      _onMessage({...payload, 'deleted': true});
-    } else if (frame[3] == 'message.updated') {
-      _onMessage(payload);
+      final data = payload['payload'] as Map<String, dynamic>;
+      switch (frame[3]) {
+        case 'message.created':
+        case 'message.updated':
+          _onMessage(data);
+        case 'message.deleted':
+          _onMessage({...data, 'deleted': true});
+        case 'reaction.updated':
+          _onMessage(data);
+      }
     } else if (frame[3] == 'access.revoked' ||
         frame[3] == 'token.expired' ||
         frame[3] == 'phx_error' ||
@@ -286,6 +370,8 @@ class ChatChannel {
   }
 
   void _disconnect() {
+    if (_closed.isCompleted) return;
+    _closed.complete();
     _heartbeat?.cancel();
     for (final reply in _replies.values) {
       reply.completeError(
@@ -302,7 +388,8 @@ class ChatChannel {
 }
 
 class FilesFailure implements Exception {
-  const FilesFailure(this.message);
+  const FilesFailure(this.message, {this.retryable = false});
+  final bool retryable;
   final String message;
 }
 

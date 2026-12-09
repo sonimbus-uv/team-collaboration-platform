@@ -1,239 +1,116 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app-theme-extension.dart';
+import '../../ViewModels/notifications/notificationsViewModel.dart';
+import '../../data/groups/groupRepository.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
-
+  const NotificationsScreen({super.key, required this.repository});
+  final GroupRepository repository;
   @override
-  State<NotificationsScreen> createState() => _NotificationsScreenState();
+  State<NotificationsScreen> createState() => _NotificationsState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
-  // Estado para el ToggleGroup (0 = Todas, 1 = No leídas)
-  int _selectedFilter = 0;
-
-  // Lista simulada para el historial de notificaciones
-  final List<String> _notifications = [];
-
-  void _handleMarkAllRead() {
-    final appColors = Theme.of(context).extension<AppThemeColors>()!;
-
-    // TODO: Implementar lógica (CU-31) para marcar todo como leído
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: appColors.mintBackground,
-        content: Row(
-          children: [
-            Icon(
-              Icons.check_circle_outline,
-              color: appColors.mintForeground,
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Todas las notificaciones marcadas como leídas',
-                style: TextStyle(
-                  color: appColors.mintForeground,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+class _NotificationsState extends State<NotificationsScreen> {
+  late final model = NotificationsViewModel(widget.repository)..load();
+  static const labels = {
+    'task.assigned': 'Te asignaron una tarea',
+    'message.reply': 'Respondieron a tu mensaje',
+    'role.changed': 'Cambió tu rol',
+    'moderation.applied': 'Acción de moderación',
+    'voice.activity': 'Actividad en un canal de voz',
+  };
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final appColors = theme.extension<AppThemeColors>()!;
-
-    return Scaffold(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model,
+    builder: (context, _) => Scaffold(
       appBar: AppBar(
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: appColors.divider),
-        ),
-        title: Text(
-          'Notificaciones',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-        ),
+        title: const Text('Notificaciones'),
         actions: [
-          TextButton.icon(
-            onPressed: _handleMarkAllRead,
-            icon: Icon(Icons.done_all, color: colorScheme.primary, size: 20),
-            label: Text(
-              'Marcar leídas',
-              style: TextStyle(
-                color: colorScheme.primary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          IconButton(
+            tooltip: 'Actualizar bandeja',
+            onPressed: model.busy ? null : () => model.load(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Todas')),
+              ButtonSegment(value: true, label: Text('No leídas')),
+            ],
+            selected: {model.unread},
+            onSelectionChanged: model.busy
+                ? null
+                : (v) => model.load(filter: v.single),
+          ),
+          if (model.loaded)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('Sin leer: ${model.unreadCount}'),
+              subtitle: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: model.busy || model.unreadCount == 0
+                      ? null
+                      : model.readAll,
+                  child: const Text('Marcar todas como leídas'),
+                ),
               ),
             ),
-          ),
+          if (model.busy) const LinearProgressIndicator(),
+          if (model.error case final message?) Text(message),
+          if (model.loaded && model.items.isEmpty)
+            Text(
+              model.unread
+                  ? 'No tienes notificaciones sin leer.'
+                  : 'Tu bandeja está vacía.',
+            ),
+          for (final row in model.items) _notice(context, row),
+          if (model.cursor != null)
+            TextButton(
+              onPressed: model.busy ? null : model.more,
+              child: const Text('Cargar anteriores'),
+            ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ================= BARRA DE FILTROS =================
-          Container(
-            color: colorScheme.surface,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            child: Row(
-              children: [
-                _buildSegmentButton(
-                  'Todas',
-                  0,
-                  isLeft: true,
-                  colorScheme: colorScheme,
-                  appColors: appColors,
-                ),
-                _buildSegmentButton(
-                  'No leídas (0)',
-                  1,
-                  isLeft: false,
-                  colorScheme: colorScheme,
-                  appColors: appColors,
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: appColors.divider),
-
-          // ================= CONTENIDO CENTRAL =================
-          Expanded(
-            child: _notifications.isEmpty
-                ? _buildEmptyState(colorScheme)
-                : _buildNotificationsList(colorScheme, appColors),
-          ),
-        ],
+    ),
+  );
+  Widget _notice(BuildContext context, Map<String, dynamic> row) {
+    final unread = row['read_at'] == null;
+    final time = DateTime.tryParse(row['created_at'] as String? ?? '')
+        ?.toLocal();
+    final locale = MaterialLocalizations.of(context);
+    return ListTile(
+      leading: Icon(
+        unread ? Icons.mark_email_unread_outlined : Icons.drafts_outlined,
       ),
-    );
-  }
-
-  Widget _buildSegmentButton(
-    String text,
-    int index, {
-    required bool isLeft,
-    required ColorScheme colorScheme,
-    required AppThemeColors appColors,
-  }) {
-    final bool isSelected = _selectedFilter == index;
-    final borderRadius = isLeft
-        ? const BorderRadius.only(
-            topLeft: Radius.circular(6),
-            bottomLeft: Radius.circular(6),
-          )
-        : const BorderRadius.only(
-            topRight: Radius.circular(6),
-            bottomRight: Radius.circular(6),
-          );
-
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: isSelected,
-        label: text,
-        child: InkWell(
-          borderRadius: borderRadius,
-          hoverColor: appColors.highlight,
-          highlightColor: appColors.highlight,
-          onTap: () => setState(() => _selectedFilter = index),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: isSelected ? appColors.selectedItem : colorScheme.surface,
-              border: Border.all(
-                color: isSelected ? colorScheme.primary : colorScheme.outline,
-                width: isSelected ? 1.5 : 1,
-              ),
-              borderRadius: borderRadius,
-            ),
-            alignment: Alignment.center,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (isSelected) ...[
-                  Icon(Icons.check, size: 16, color: colorScheme.primary),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  text,
-                  style: TextStyle(
-                    color: isSelected
-                        ? colorScheme.primary
-                        : colorScheme.onSurface,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      title: Text(
+        labels[row['type']] ?? 'Notificación',
+        style: TextStyle(fontWeight: unread ? FontWeight.bold : null),
       ),
-    );
-  }
-
-  Widget _buildEmptyState(ColorScheme colorScheme) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.notifications_none_outlined,
-            size: 40,
-            color: colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'No tienes notificaciones',
-            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 15),
-          ),
-        ],
+      subtitle: Text(
+        [
+          unread ? 'Sin leer' : 'Leída',
+          if (time != null) locale.formatShortDate(time),
+          if (time != null) TimeOfDay.fromDateTime(time).format(context),
+        ].join(' · '),
       ),
-    );
-  }
-
-  Widget _buildNotificationsList(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return ListView.separated(
-      itemCount: _notifications.length,
-      separatorBuilder: (context, index) =>
-          Divider(height: 1, color: appColors.divider),
-      itemBuilder: (context, index) {
-        return ListTile(
-          leading: CircleAvatar(
-            backgroundColor: appColors.selectedItem,
-            child: Icon(Icons.notifications, color: colorScheme.primary),
-          ),
-          title: Text(
-            _notifications[index],
-            style: TextStyle(
-              color: colorScheme.onSurface,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            'Hace un momento',
-            style: TextStyle(color: colorScheme.onSurfaceVariant),
-          ),
-        );
-      },
+      trailing: unread
+          ? IconButton(
+              tooltip: 'Marcar como leída',
+              onPressed: model.busy ? null : () => model.read(row['id']),
+              icon: const Icon(Icons.done),
+            )
+          : null,
     );
   }
 }
