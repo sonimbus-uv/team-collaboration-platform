@@ -50,6 +50,15 @@ class TextChannelViewModel extends ChangeNotifier {
   String? cursor;
   bool loadingOlder = false;
   final busy = <String>{};
+  final downloadingFiles = <String>{};
+
+  static String formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 
   Future<void> older() async {
     final before = cursor;
@@ -351,12 +360,21 @@ class TextChannelViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> download(String fileId) async {
+  Future<String?> download(String fileId) async {
+    if (!downloadingFiles.add(fileId)) return null;
+    notice = null;
+    notifyListeners();
     try {
       final file = await api.download(fileId);
-      if (_active) await api.save(file);
+      if (!_active) return null;
+      final saved = await api.save(file);
+      return saved ? file.name : null;
     } catch (error) {
       _showFailure(error);
+      return null;
+    } finally {
+      downloadingFiles.remove(fileId);
+      if (_active) notifyListeners();
     }
   }
 

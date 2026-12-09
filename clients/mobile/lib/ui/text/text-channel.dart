@@ -123,6 +123,15 @@ class _TextChannelViewState extends State<TextChannelView> {
     if (mounted && confirmed == true) await model.delete(message.id);
   }
 
+  Future<void> _download(String fileId) async {
+    final savedName = await model.download(fileId);
+    if (mounted && savedName != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Archivo guardado: $savedName')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -201,7 +210,10 @@ class _TextChannelViewState extends State<TextChannelView> {
                         message: msg,
                         download: msg.fileId == null
                             ? null
-                            : () => model.download(msg.fileId!),
+                            : () => _download(msg.fileId!),
+                        downloading:
+                            msg.fileId != null &&
+                            model.downloadingFiles.contains(msg.fileId),
                         onReply: () => model.reply(msg),
                         onEdit: () => _edit(msg),
                         onDelete: () => _delete(msg),
@@ -300,24 +312,55 @@ class _TextChannelViewState extends State<TextChannelView> {
                       ),
                     ),
                   if (model.attachment case final attachment?)
-                    ListTile(
-                      leading: attachment.isImage
-                          ? Image.memory(
-                              attachment.bytes,
-                              width: 42,
-                              height: 42,
-                              cacheWidth: 126,
-                            )
-                          : const Icon(Icons.attach_file),
-                      title: Text(
-                        attachment.name,
-                        overflow: TextOverflow.ellipsis,
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: themeColors.sidePanel,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: themeColors.divider),
                       ),
-                      subtitle: Text('${attachment.bytes.length} bytes'),
-                      trailing: IconButton(
-                        tooltip: 'Quitar adjunto',
-                        onPressed: model.sending ? null : model.clearAttachment,
-                        icon: const Icon(Icons.close),
+                      child: ListTile(
+                        dense: true,
+                        leading: attachment.isImage
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: Image.memory(
+                                  attachment.bytes,
+                                  width: 42,
+                                  height: 42,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 126,
+                                ),
+                              )
+                            : Icon(
+                                Icons.attach_file,
+                                color: colorScheme.primary,
+                              ),
+                        title: Text(
+                          attachment.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
+                        subtitle: Text(
+                          TextChannelViewModel.formatFileSize(
+                            attachment.bytes.length,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Quitar adjunto',
+                          onPressed: model.sending
+                              ? null
+                              : model.clearAttachment,
+                          icon: const Icon(Icons.close),
+                        ),
                       ),
                     ),
                   Padding(
@@ -415,7 +458,16 @@ class _TextChannelViewState extends State<TextChannelView> {
                           ),
                           elevation: 0,
                         ),
-                        child: const Text('Enviar'),
+                        child: model.sending
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colorScheme.onPrimary,
+                                ),
+                              )
+                            : const Text('Enviar'),
                       ),
                     ],
                   ),
@@ -439,6 +491,7 @@ class MessageBubble extends StatelessWidget {
   final ValueChanged<String> onReact;
   final bool busy;
   final VoidCallback? download;
+  final bool downloading;
 
   const MessageBubble({
     super.key,
@@ -449,6 +502,7 @@ class MessageBubble extends StatelessWidget {
     required this.onReact,
     required this.busy,
     this.download,
+    this.downloading = false,
   });
 
   @override
@@ -483,12 +537,6 @@ class MessageBubble extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (download != null)
-                  TextButton.icon(
-                    onPressed: download,
-                    icon: const Icon(Icons.download),
-                    label: const Text('Descargar adjunto'),
-                  ),
                 // Cabecera del mensaje (Autor y hora)
                 Row(
                   children: [
@@ -545,10 +593,53 @@ class MessageBubble extends StatelessWidget {
                   ),
 
                 // Texto del mensaje
-                Text(
-                  message.text,
-                  style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
-                ),
+                if (message.text.isNotEmpty)
+                  Text(
+                    message.text,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+
+                // Adjunto asociado al mensaje (CU-23)
+                if (download != null)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      top: message.text.isNotEmpty ? 6.0 : 2.0,
+                    ),
+                    child: OutlinedButton.icon(
+                      onPressed: downloading ? null : download,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: themeColors.sidePanel,
+                        foregroundColor: colorScheme.primary,
+                        side: BorderSide(color: themeColors.divider),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      icon: downloading
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colorScheme.primary,
+                              ),
+                            )
+                          : const Icon(Icons.download_outlined, size: 18),
+                      label: Text(
+                        downloading
+                            ? 'Descargando adjunto…'
+                            : 'Descargar adjunto',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ),
 
                 // Reacciones asociadas (CU-18)
                 if (message.reactions.isNotEmpty)
