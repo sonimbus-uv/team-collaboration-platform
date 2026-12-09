@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/files/sharedFilesViewModel.dart';
 import '../../data/files/channel_files_api.dart';
 import '../text/text-channel.dart';
 
@@ -20,79 +23,54 @@ class SharedFilesScreen extends StatefulWidget {
 }
 
 class _SharedFilesScreenState extends State<SharedFilesScreen> {
-  final _entries = <Map<String, dynamic>>[];
-  String? _channel;
-  String? _type;
-  String? _next;
-  DateTimeRange? _dates;
-  String? _error;
-  bool _loading = false;
-  int _request = 0;
+  late SharedFilesViewModel _model;
 
   @override
   void initState() {
     super.initState();
-    _load(reset: true);
+    _bind();
+  }
+
+  void _bind() {
+    _model = SharedFilesViewModel(
+      widget.api,
+      groupId: widget.groupId,
+      channels: widget.channels,
+    )..addListener(_refresh);
+    unawaited(_model.load(reset: true, notifyBeforeFetch: false));
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant SharedFilesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.groupId != widget.groupId) {
-      _channel = null;
-      _load(reset: true);
+    if (oldWidget.api != widget.api) {
+      _model.dispose();
+      _bind();
+    } else if (oldWidget.groupId != widget.groupId ||
+        oldWidget.channels != widget.channels) {
+      _model.updateContext(groupId: widget.groupId, channels: widget.channels);
     }
   }
 
-  Future<void> _load({required bool reset}) async {
-    final request = ++_request;
-    final groupId = widget.groupId;
-    if (reset) {
-      _entries.clear();
-      _next = null;
-    }
-    setState(() {
-      _loading = groupId != null;
-      _error = null;
-    });
-    if (groupId == null) return;
-
-    final dates = _dates;
-    try {
-      final page = await widget.api.shared(groupId, {
-        if (_next != null) 'before': _next!,
-        if (_channel != null) 'channel_id': _channel!,
-        if (_type != null) 'media_type': _type!,
-        if (dates != null) 'from': _day(dates.start),
-        if (dates != null) 'to': _day(dates.end),
-      });
-      if (!mounted || request != _request) return;
-      setState(() {
-        _entries.addAll(page.items);
-        _next = page.next;
-      });
-    } catch (_) {
-      if (mounted && request == _request) {
-        setState(() => _error = 'No se pudieron cargar los archivos.');
-      }
-    } finally {
-      if (mounted && request == _request) setState(() => _loading = false);
-    }
+  @override
+  void dispose() {
+    _model.dispose();
+    super.dispose();
   }
-
-  static String _day(DateTime value) =>
-      value.toIso8601String().split('T').first;
 
   Future<void> _selectDates() async {
     final selection = await showDateRangePicker(
       context: context,
-      initialDateRange: _dates,
+      initialDateRange: _model.dates,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
     );
     if (mounted && selection != null) {
-      _dates = selection;
-      await _load(reset: true);
+      await _model.selectDates(selection);
     }
   }
 
@@ -102,7 +80,7 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
     final channelId = entry['channel_id'] as String;
     final mediaType = entry['media_type'] as String;
     final image = mediaType.startsWith('image/')
-        ? widget.api.download(fileId)
+        ? _model.fetchPreview(fileId)
         : null;
     await showDialog<void>(
       context: context,
@@ -125,8 +103,9 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
                       cacheWidth: 720,
                     );
                   }
-                  if (snapshot.hasError)
+                  if (snapshot.hasError) {
                     return const Text('Vista previa no disponible.');
+                  }
                   return const LinearProgressIndicator();
                 },
               ),
@@ -142,7 +121,7 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
                   builder: (_) => TextChannelView(
                     api: widget.api,
                     channelId: channelId,
-                    channelName: _channelName(channelId),
+                    channelName: _model.channelName(channelId),
                     aroundMessageId: entry['message_id'] as String,
                   ),
                 ),
@@ -152,17 +131,10 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
           ),
           TextButton(
             onPressed: () async {
-              try {
-                final file = await widget.api.download(fileId);
-                if (mounted) await widget.api.save(file);
-              } catch (_) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('No se pudo descargar el archivo.'),
-                    ),
-                  );
-                }
+              final failure = await _model.downloadAndSave(fileId);
+              if (mounted && failure != null) {
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(failure)));
               }
             },
             child: const Text('Descargar'),
@@ -172,16 +144,9 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
     );
   }
 
-  String _channelName(String id) =>
-      widget.channels
-          .where((channel) => channel['id'] == id)
-          .map((channel) => channel['name'] as String)
-          .firstOrNull ??
-      'Canal';
-
   @override
   Widget build(BuildContext context) {
-    if (widget.groupId == null) {
+    if (_model.groupId == null) {
       return const Center(
         child: Text('Selecciona un grupo para ver sus archivos.'),
       );
@@ -196,19 +161,14 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
             spacing: 12,
             children: [
               DropdownButton<String?>(
-                value: _channel,
-                onChanged: (value) {
-                  _channel = value;
-                  _load(reset: true);
-                },
+                value: _model.channelId,
+                onChanged: _model.selectChannel,
                 items: [
                   const DropdownMenuItem(
                     value: null,
                     child: Text('Todos los canales'),
                   ),
-                  for (final channel in widget.channels.where(
-                    (channel) => channel['type'] == 'text',
-                  ))
+                  for (final channel in _model.textChannels)
                     DropdownMenuItem(
                       value: channel['id'] as String,
                       child: Text('# ${channel['name']}'),
@@ -216,11 +176,8 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
                 ],
               ),
               DropdownButton<String?>(
-                value: _type,
-                onChanged: (value) {
-                  _type = value;
-                  _load(reset: true);
-                },
+                value: _model.mediaType,
+                onChanged: _model.selectMediaType,
                 items: const [
                   DropdownMenuItem(value: null, child: Text('Todos los tipos')),
                   DropdownMenuItem(value: 'image/png', child: Text('PNG')),
@@ -241,27 +198,21 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
               TextButton(
                 onPressed: _selectDates,
                 child: Text(
-                  _dates == null ? 'Elegir fechas' : 'Cambiar fechas',
+                  _model.dates == null ? 'Elegir fechas' : 'Cambiar fechas',
                 ),
               ),
-              if (_dates != null)
+              if (_model.dates != null)
                 TextButton(
-                  onPressed: () {
-                    _dates = null;
-                    _load(reset: true);
-                  },
+                  onPressed: _model.clearDates,
                   child: const Text('Quitar fechas'),
                 ),
             ],
           ),
         ),
-        if (_loading) const LinearProgressIndicator(),
-        if (_error != null)
-          TextButton(
-            onPressed: () => _load(reset: _entries.isEmpty),
-            child: Text('$_error Reintentar'),
-          ),
-        if (!_loading && _error == null && _entries.isEmpty && _next == null)
+        if (_model.loading) const LinearProgressIndicator(),
+        if (_model.error case final error?)
+          TextButton(onPressed: _model.retry, child: Text('$error Reintentar')),
+        if (_model.isEmptyState)
           const Padding(
             padding: EdgeInsets.all(20),
             child: Text('No hay archivos compartidos.'),
@@ -269,18 +220,18 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
         Expanded(
           child: ListView(
             children: [
-              for (final entry in _entries)
+              for (final entry in _model.entries)
                 ListTile(
                   leading: const Icon(Icons.attach_file),
                   title: Text(entry['filename'] as String),
                   subtitle: Text(
-                    '# ${_channelName(entry['channel_id'] as String)} · ${entry['size_bytes']} bytes',
+                    '# ${_model.channelName(entry['channel_id'] as String)} · ${entry['size_bytes']} bytes',
                   ),
                   onTap: () => _open(entry),
                 ),
-              if (_next != null && !_loading)
+              if (_model.hasMore)
                 TextButton(
-                  onPressed: () => _load(reset: false),
+                  onPressed: _model.loadMore,
                   child: const Text('Ver más archivos'),
                 ),
             ],
