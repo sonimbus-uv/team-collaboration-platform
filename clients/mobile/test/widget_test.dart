@@ -10,6 +10,9 @@ class _Repository extends Fake implements AuthRepository {
   final response = Completer<AuthSession>();
   int calls = 0;
   int logoutCalls = 0;
+  final ended = StreamController<void>.broadcast();
+  @override
+  Stream<void> get sessionEnded => ended.stream;
   AuthSession? restored;
 
   @override
@@ -21,6 +24,7 @@ class _Repository extends Fake implements AuthRepository {
   @override
   Future<void> logout() async {
     logoutCalls++;
+    ended.add(null);
   }
 
   @override

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'contact-email.dart';
+import 'visibleProfile.dart';
+import '../../data/groups/groupRepository.dart';
 
 import '../../ViewModels/profile/profileViewModel.dart';
 import '../../data/auth/authApiClient.dart';
@@ -9,8 +11,9 @@ import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.repository});
+  const ProfileScreen({super.key, required this.repository, this.core});
   final AuthRepository repository;
+  final GroupRepository? core;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -155,13 +158,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onPressed: _model.isLoggingOut
                       ? null
                       : () async {
-                          final success = await _model.logout();
-                          if (success && dialogContext.mounted) {
-                            Navigator.of(dialogContext).pushNamedAndRemoveUntil(
-                              '/login',
-                              (route) => false,
-                            );
-                          }
+                          await _model.logout();
                         },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colorScheme.primary,
@@ -222,6 +219,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _buildAppearanceCard(colorScheme, appColors),
                   const SizedBox(height: 20),
                   _buildProfileDataCard(colorScheme, appColors),
+                  if(widget.core case final repo?) VisibleProfile(repository:repo),
                   const SizedBox(height: 20),
                   _buildChangePasswordCard(colorScheme, appColors),
                   const SizedBox(height: 20),
@@ -489,8 +487,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                     );
-                    Navigator.of(context)
-                        .pushNamedAndRemoveUntil('/login', (_) => false);
+
                   },
             style: _secondaryButtonStyle(colorScheme),
             child: Text(

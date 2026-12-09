@@ -10,6 +10,7 @@
 # Secrets / certificates
 # ==================================================
 
+/clients/mobile/assets/development/gateway-ca.crt
 secrets/
 *.pem
 *.key

@@ -34,6 +34,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   flutter_web_auth_2: ^6.1.0
   crypto: ^3.0.8
+  livekit_client: ^2.15.0
 
 dev_dependencies:
   flutter_test:
@@ -56,6 +57,11 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  default-flavor: production
+  assets:
+    - path: assets/development/gateway-ca.crt
+      flavors:
+        - development
 
   # To add assets to your application, add an assets section, like this:
   # assets:

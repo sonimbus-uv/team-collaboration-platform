@@ -1,0 +1,36 @@
+import '../../data/groups/groupRepository.dart';
+import '../groups/groupOperationViewModel.dart';
+
+class MainMenuViewModel extends GroupOperationViewModel {
+  MainMenuViewModel(this._repository);
+  final GroupRepository? _repository;
+  String? groupId;
+  List<Map<String, dynamic>> groups = [], channels = [];
+  String? channelError;
+  int _selection = 0;
+  Future<bool> load({String? preferredId}) => run(() async {
+    final repository = _repository;
+    if (repository == null) return;
+    groups = await repository.groups();
+    final selected = groups.any((group) => group['id'] == preferredId)
+        ? preferredId
+        : groups.firstOrNull?['id'] as String?;
+    await select(selected);
+  }, 'No se pudieron cargar los grupos.');
+  Future<void> select(String? id) async {
+    final version = ++_selection;
+    groupId = id;
+    channels = [];
+    channelError = null;
+    changed();
+    if (id == null) return;
+    try {
+      final result = await _repository!.channels(id);
+      if (version == _selection) channels = result;
+    } catch (_) {
+      if (version == _selection)
+        channelError = 'No se pudieron cargar los canales.';
+    }
+    changed();
+  }
+}

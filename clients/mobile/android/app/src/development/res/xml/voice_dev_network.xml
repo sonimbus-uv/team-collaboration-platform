@@ -1,0 +1,5 @@
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>192.168.33.30</domain>
+    </domain-config>
+</network-security-config>

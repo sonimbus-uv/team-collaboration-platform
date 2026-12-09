@@ -58,6 +58,41 @@ void main() {
     );
   });
 
+  testWidgets('al vencer el plazo absoluto se descarta la sesión abierta', (tester) async {
+    final repo=open();
+    final ended=repo.sessionEnded.first;
+    await repo.login(email:'a',password:'b');
+    now=now.add(const Duration(days:1));
+    await tester.pump(const Duration(days:1));
+    await ended;
+    expect(await repo.restoreSession(),isNull);
+    expect(requests,['login']);
+    repo.dispose();
+  });
+
+  test('un rechazo antiguo no invalida el token renovado; una revocación confirmada termina la sesión', () async {
+    final repo=open();
+    final initial=await repo.login(email:'a',password:'b');
+    await repo.checkRejectedToken(initial.accessToken);
+    await repo.checkRejectedToken(initial.accessToken);
+    final current=await repo.restoreSession();
+    expect(requests,['login','refresh1']);
+    final ended=repo.sessionEnded.first;
+    status=401;
+    await repo.checkRejectedToken(current!.accessToken);
+    await ended;
+    expect(await repo.restoreSession(),isNull);
+    repo.dispose();
+  });
+
+  test('logout también limpia una sesión ya revocada en Auth', () async {
+    final repo=open();
+    await repo.login(email:'a',password:'b');
+    status=401;
+    await repo.logout();
+    expect(await repo.restoreSession(),isNull);
+  });
+
   test('restores after restart and serializes concurrent renewals', () async {
     final first = open();
     expect(await first.restoreSession(), isNull);
