@@ -166,6 +166,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       ),
                     ],
                   ),
+                  if (model.periodError case final message?) ...[
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message,
+                        style: TextStyle(color: colorScheme.error),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -179,7 +189,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      onPressed: model.loading ? null : model.query,
+                      onPressed: model.canQuery ? model.query : null,
                       child: const Text(
                         'Consultar',
                         style: TextStyle(

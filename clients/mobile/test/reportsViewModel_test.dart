@@ -31,6 +31,38 @@ void main() {
     'total': null,
     'collection_started_at': null,
   });
+  for (final (offset, allowed) in [
+    (0, true),
+    (30, true),
+    (31, false),
+    (-1, false),
+  ]) {
+    test('inclusive calendar period with end offset $offset', () async {
+      final repo = TestReports();
+      var accessChecks = 0;
+      final model = ReportsViewModel('g', (_) async {
+        accessChecks++;
+        return true;
+      }, repo);
+      addTearDown(model.dispose);
+      // Cross a month boundary and leap day. Clock times must not shorten the period.
+      model.selectDate(DateTime(2024, 2, 20, 23, 55), isStart: true);
+      model.selectDate(DateTime(2024, 2, 20 + offset), isStart: false);
+      expect(model.canQuery, allowed);
+      expect(model.periodError == null, allowed);
+      final query = model.query();
+      await Future<void>.delayed(Duration.zero);
+      expect(accessChecks, allowed ? 1 : 0);
+      expect(repo.calls.length, allowed ? 1 : 0);
+      if (allowed) repo.replies.single.complete(report);
+      await query;
+      if (!allowed) {
+        model.selectDate(model.startDate, isStart: false);
+        expect(model.canQuery, isTrue);
+        expect(model.periodError, isNull);
+      }
+    });
+  }
   test('only the latest query can publish a result or error', () async {
     final repo = TestReports();
     final model = ReportsViewModel('g', (_) async => true, repo);

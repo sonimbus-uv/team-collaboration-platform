@@ -6,7 +6,7 @@ import '../../data/reports/reportsApiClient.dart';
 
 class ReportsViewModel extends ChangeNotifier {
   ReportsViewModel(this.groupId, this._checkAccess, this._repository) {
-    startDate = endDate.subtract(const Duration(days: 14));
+    startDate = DateTime(endDate.year, endDate.month, endDate.day - 14);
   }
 
   final String groupId;
@@ -19,6 +19,20 @@ class ReportsViewModel extends ChangeNotifier {
   bool loading = false;
   String? error;
   int _revision = 0;
+
+  String? get periodError {
+    // Compare calendar dates independently of clock time and daylight saving.
+    final start = DateTime.utc(startDate.year, startDate.month, startDate.day);
+    final end = DateTime.utc(endDate.year, endDate.month, endDate.day);
+    final days = end.difference(start).inDays + 1;
+    if (days < 1)
+      return 'La fecha final debe ser igual o posterior a la inicial.';
+    if (days > 31)
+      return 'El periodo admite hasta 31 días, contando ambas fechas.';
+    return null;
+  }
+
+  bool get canQuery => !loading && periodError == null;
 
   void selectType(ReportType? type) {
     if (type == null || type == selectedType) return;
@@ -45,7 +59,7 @@ class ReportsViewModel extends ChangeNotifier {
   }
 
   Future<void> query() async {
-    if (loading) return;
+    if (!canQuery) return;
     final revision = ++_revision;
     loading = true;
     result = null;
