@@ -173,6 +173,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
               '/profile': (context) =>
                   ProfileScreen(repository: _auth, core: _groups),
               '/group-settings': (context) => GroupSettingsScreen(
+                files: _files,
                 events: _userChannel.events,
                 repository: _groups,
                 groupId: ModalRoute.of(context)!.settings.arguments as String,

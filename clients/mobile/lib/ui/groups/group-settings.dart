@@ -1,4 +1,5 @@
 import '../../data/core/userChannelRepository.dart';
+import '../../data/files/channel_files_api.dart';
 import 'channels-panel.dart';
 import 'group-access-panel.dart';
 
@@ -13,10 +14,12 @@ class GroupSettingsScreen extends StatefulWidget {
   const GroupSettingsScreen({
     super.key,
     this.events,
+    this.files,
     required this.repository,
     required this.groupId,
   });
   final Stream<UserChannelEvent>? events;
+  final ChannelFilesApi? files;
   final GroupRepository repository;
   final String groupId;
 
@@ -30,8 +33,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    model = GroupSettingsViewModel(widget.repository, widget.groupId, events:widget.events)
-      ..addListener(_refresh);
+    model = GroupSettingsViewModel(
+      widget.repository,
+      widget.groupId,
+      events: widget.events,
+      files: widget.files,
+    )..addListener(_refresh);
     _load();
   }
 
@@ -170,7 +177,12 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               const SizedBox.shrink(),
             if (model.group != null)
               ChannelsPanel(
-                key: ValueKey((widget.groupId, model.archived, model.accessRevision, _accessVersion)),
+                key: ValueKey((
+                  widget.groupId,
+                  model.archived,
+                  model.accessRevision,
+                  _accessVersion,
+                )),
                 repository: widget.repository,
                 groupId: widget.groupId,
               )
@@ -179,7 +191,11 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             for (final moderation in [false, true])
               if (model.group != null)
                 GroupAccessPanel(
-                  key: ValueKey((moderation, model.accessRevision, _accessVersion)),
+                  key: ValueKey((
+                    moderation,
+                    model.accessRevision,
+                    _accessVersion,
+                  )),
                   repository: widget.repository,
                   groupId: widget.groupId,
                   moderation: moderation,
@@ -214,6 +230,23 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
           ),
         ],
         if (group != null) ...[
+          if (model.image case final image?)
+            Image.memory(
+              image.bytes,
+              height: 96,
+              fit: BoxFit.contain,
+              cacheWidth: 256,
+              semanticLabel: 'Imagen del grupo',
+              errorBuilder: (_, __, ___) =>
+                  const Text('No se puede mostrar esta imagen.'),
+            ),
+          if (model.imageError case final message?) Text(message),
+          if (admin && !archived && widget.files != null)
+            TextButton.icon(
+              onPressed: editable ? model.chooseImage : null,
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Elegir imagen'),
+            ),
           if (archived) const Text('Grupo archivado · Solo lectura'),
           TextField(
             controller: _nameController,
@@ -237,6 +270,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               onPressed: editable
                   ? () => setState(() {
                       _display();
+                      model.discardImage();
                       model.clearError();
                     })
                   : null,
