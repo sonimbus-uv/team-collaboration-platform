@@ -17,7 +17,7 @@ defmodule Core.Messaging do
 
   alias Core.{Authorization, Community, Profiles, Realtime, Repo}
   alias Core.Community.{Channel, Group, Member, ModerationAction}
-  alias Core.Messaging.{AttachmentAuthority, SharedAttachments, TimeUUID}
+  alias Core.Messaging.{AttachmentAuthority, ReportsOutbox, SharedAttachments, TimeUUID}
   alias Core.Scylla
 
   @max_content_length 4_000
@@ -157,6 +157,7 @@ defmodule Core.Messaging do
       message_id: message_id,
       group_id: channel.group_id,
       channel_id: channel_id,
+      bucket: bucket,
       author_id: author_id
     }
 
@@ -196,6 +197,7 @@ defmodule Core.Messaging do
              attachment.author_id
            ),
          :ok <- register_attachment(attachment, details),
+         :ok <- ReportsOutbox.prepare(attachment),
          {:ok, result} <- Scylla.execute(@insert_cql, params) do
       case Scylla.rows(result) do
         [%{"[applied]" => applied}] when is_boolean(applied) -> {:ok, applied}

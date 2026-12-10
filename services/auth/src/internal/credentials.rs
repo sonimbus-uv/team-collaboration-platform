@@ -291,6 +291,24 @@ mod tests {
     }
 
     #[test]
+    fn reports_requires_its_own_service_credential() {
+        let mut doc = document();
+        doc["reports"] = serde_json::json!({
+            "enabled": true,
+            "permissions": ["sessions:check"],
+            "active_sha256": digest(3)
+        });
+
+        assert_eq!(
+            parse(doc.clone()).authenticate(&headers(&secret(3)), now()),
+            Some((Identity::Reports, true))
+        );
+
+        doc["reports"]["active_sha256"] = digest(1).into();
+        assert!(ServiceCredentials::parse(&serde_json::to_vec(&doc).unwrap(), now()).is_err());
+    }
+
+    #[test]
     fn previous_expires_at_exact_deadline_and_removal_or_disable_revokes() {
         let mut doc = document();
         let deadline = now() + std::time::Duration::from_secs(60);

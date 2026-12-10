@@ -32,6 +32,11 @@ aprovisionar Nginx antes de activar Auth. Los overlays `compose.auth-tls.yaml`
 y `compose.auth.yaml` activan el HTTPS público en loopback `8443`, la entrada
 privada para POST de sesiones en `8444` y el endpoint HTTPS de JWKS para Core
 en `8445`. Nginx verifica la CA y el nombre de Auth en ambos upstreams.
+
+`compose.reports-internal.yaml` agrega la entrada privada `8448` para la
+consulta de permisos de Reports. Acepta solicitudes desde Reports y valida
+el certificado de Core antes de reenviar el POST por la red `reports_core_gateway`.
+El puerto `8448` queda dentro de la red de consumidores de Auth.
 [Activación y acceso desde Windows](../../services/auth/docs/development.md)
 
 Prueba aislada de configuración y enrutamiento, con Nginx instalado:

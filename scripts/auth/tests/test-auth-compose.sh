@@ -186,8 +186,10 @@ public --retry 10 --retry-all-errors --retry-delay 1 -f https://localhost:8443/h
 [[ "$(status send --config /core.curl)" == 200 ]]
 docker run --rm --network "${COMPOSE_PROJECT_NAME}_auth_consumers" \
   -e CORE_JWKS_CA_FILE=/test-ca.crt -v "$tmp/ca.crt:/test-ca.crt:ro" \
+  -v "$repo/services/shared/access_tokens/lib/sonimbus:/access_tokens:ro" \
   -v "$repo/services/core/lib/core/access_token/http_fetcher.ex:/fetcher.ex:ro" \
-  elixir:1.20.3-otp-29-slim elixir -r /fetcher.ex -e '
+  elixir:1.20.3-otp-29-slim elixir \
+    -r /access_tokens/http.ex -r /access_tokens/access_tokens/http_fetcher.ex -r /fetcher.ex -e '
     {:ok, _} = Application.ensure_all_started(:inets)
     {:ok, _} = Application.ensure_all_started(:ssl)
     {:ok, _} = Core.AccessToken.HTTPFetcher.fetch("https://auth-gateway:8445/.well-known/jwks.json")

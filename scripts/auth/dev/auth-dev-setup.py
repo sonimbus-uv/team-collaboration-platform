@@ -134,7 +134,7 @@ def main():
         "AUTH_JWT_JWKS_PATH": "/run/auth-material/jwt-public-jwks.json",
         "AUTH_JWT_ACTIVE_KID": kid,
         "AUTH_JWT_ISSUER": "https://auth.example.invalid",
-        "AUTH_JWT_AUDIENCES": "sonimbus-core,sonimbus-files,sonimbus-auth",
+        "AUTH_JWT_AUDIENCES": "sonimbus-core,sonimbus-files,sonimbus-auth,sonimbus-reports",
         "AUTH_REGISTRATION_CODE_HMAC_SECRET": secrets.token_hex(32),
         "AUTH_RECIPIENT_HMAC_SECRET": secrets.token_hex(32),
         "AUTH_PASSWORD_RESET_HMAC_SECRET": secrets.token_hex(32),

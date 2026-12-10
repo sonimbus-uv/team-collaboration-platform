@@ -26,7 +26,12 @@ defmodule Core.Application do
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Core.Supervisor]
-    Supervisor.start_link(children ++ channel_access_listener(), opts)
+
+    children =
+      children ++
+        channel_access_listener() ++ reports_access_children() ++ reports_publisher_children()
+
+    Supervisor.start_link(children, opts)
   end
 
   defp channel_access_listener do
@@ -36,14 +41,36 @@ defmodule Core.Application do
 
       config ->
         [
-          {Bandit,
-           scheme: :https,
-           plug: CoreWeb.ChannelAccessRouter,
-           ip: config.ip,
-           port: config.port,
-           certfile: config.certfile,
-           keyfile: config.keyfile}
+          Supervisor.child_spec(
+            {Bandit,
+             scheme: :https,
+             plug: CoreWeb.ChannelAccessRouter,
+             ip: config.ip,
+             port: config.port,
+             certfile: config.certfile,
+             keyfile: config.keyfile},
+            id: CoreWeb.ChannelAccessRouter
+          )
         ]
+    end
+  end
+
+  defp reports_access_children do
+    case Application.get_env(:core, CoreWeb.ReportsAccess) do
+      nil ->
+        []
+
+      config ->
+        listener = {Bandit, Keyword.fetch!(config, :listener)}
+        [Supervisor.child_spec(listener, id: CoreWeb.ReportsAccess)]
+    end
+  end
+
+  defp reports_publisher_children do
+    if Application.get_env(:core, Core.Messaging.ReportsPublisher) do
+      [Core.Messaging.ReportsPublisher]
+    else
+      []
     end
   end
 

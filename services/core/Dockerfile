@@ -4,20 +4,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
+WORKDIR /workspace/services/core
 ENV MIX_ENV=prod
 
 RUN mix local.hex --force && mix local.rebar --force
 
-COPY mix.exs mix.lock ./
+COPY services/shared/access_tokens /workspace/services/shared/access_tokens
+COPY services/core/mix.exs services/core/mix.lock ./
 RUN mix deps.get --only prod
 RUN mkdir config
-COPY config/config.exs config/prod.exs config/
+COPY services/core/config/config.exs services/core/config/prod.exs config/
 RUN mix deps.compile
 
-COPY priv priv
-COPY lib lib
-COPY config/runtime.exs config/
+COPY services/core/priv priv
+COPY services/core/lib lib
+COPY services/core/config/runtime.exs config/
 RUN mix release
 
 FROM debian:trixie-slim
@@ -32,7 +33,7 @@ ENV LANG=C.UTF-8 \
     PHX_SERVER=true \
     PORT=3002
 
-COPY --from=build --chown=core:core /app/_build/prod/rel/core ./
+COPY --from=build --chown=core:core /workspace/services/core/_build/prod/rel/core ./
 
 USER core
 EXPOSE 3002

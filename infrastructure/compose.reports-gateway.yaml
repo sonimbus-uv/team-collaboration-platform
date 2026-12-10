@@ -1,0 +1,13 @@
+services:
+  nginx:
+    volumes:
+      - type: bind
+        source: ../gateway/nginx/overrides
+        target: /etc/nginx/overrides
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      auth_gateway:
+        gw_priority: 1
+      backend: {}

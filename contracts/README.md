@@ -39,6 +39,7 @@ Los archivos usan OpenAPI 3.1 en sintaxis JSON compatible con YAML:
 | [auth-contact-email.yaml](openapi/auth-contact-email.yaml) | Contacto propio, solicitud, reenvío y confirmación de correo |
 | [auth-internal.yaml](openapi/auth-internal.yaml) | Consulta privada de sesiones, mediante Nginx interno con HTTPS en ambos tramos |
 | [core-internal.yaml](openapi/core-internal.yaml) | Consulta privada `checkAccess` de Core para File Service (D-32); contrato propuesto, sin implementar |
+| [reports.yaml](openapi/reports.yaml) | Mensajes, participación, tareas por estado y exportación de mensajes |
 
 Cada operación tiene una única definición en su archivo funcional. `auth.yaml`
 referencia sus Path Items; las definiciones de esquemas conservan referencias

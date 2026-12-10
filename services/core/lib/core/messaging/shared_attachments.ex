@@ -23,7 +23,9 @@ defmodule Core.Messaging.SharedAttachments do
 
   def register(message, details) do
     attributes =
-      Map.merge(message, %{
+      message
+      |> Map.take([:file_id, :message_id, :group_id, :channel_id, :author_id, :shared_at])
+      |> Map.merge(%{
         filename: details.filename,
         media_type: details.media_type,
         size_bytes: details.size_bytes

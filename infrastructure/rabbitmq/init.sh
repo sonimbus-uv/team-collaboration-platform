@@ -47,3 +47,7 @@ create_service_user core_service "${RABBITMQ_CORE_PASSWORD}" '^sonimbus[.]events
 if [ -n "${RABBITMQ_FILES_PASSWORD:-}" ]; then
   create_service_user files_service "$RABBITMQ_FILES_PASSWORD" '^$' '^files[.]session-revoked[.]v1$'
 fi
+
+if [ -n "${RABBITMQ_REPORTS_PASSWORD:-}" ]; then
+  create_service_user reports_service "$RABBITMQ_REPORTS_PASSWORD" '^$' '^reports[.]messages[.]v1$'
+fi
