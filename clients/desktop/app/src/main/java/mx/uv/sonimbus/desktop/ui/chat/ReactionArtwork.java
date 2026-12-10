@@ -12,6 +12,9 @@ record ReactionArtwork(String emoji, String label, Rectangle2D viewport) {
     private static final String ATLAS_PATH =
             "/mx/uv/sonimbus/desktop/images/Gemini_Generated_Image_2yeu3k2yeu3k2yeu.png";
 
+    private static final double REFERENCE_WIDTH = 2336;
+    private static final double REFERENCE_HEIGHT = 1752;
+
     private static final List<ReactionArtwork> EXPRESSIONS = List.of(
             new ReactionArtwork("👋", "Hola", 170, 181, 416, 362),
             new ReactionArtwork("😍", "Me encanta", 733, 181, 332, 317),
@@ -40,7 +43,11 @@ record ReactionArtwork(String emoji, String label, Rectangle2D viewport) {
 
     ImageView graphic(double size) {
         ImageView image = new ImageView(Atlas.IMAGE);
-        image.setViewport(viewport);
+        double scaleX = Atlas.IMAGE.getWidth() / REFERENCE_WIDTH;
+        double scaleY = Atlas.IMAGE.getHeight() / REFERENCE_HEIGHT;
+        image.setViewport(new Rectangle2D(
+                viewport.getMinX() * scaleX, viewport.getMinY() * scaleY,
+                viewport.getWidth() * scaleX, viewport.getHeight() * scaleY));
         image.setFitWidth(size);
         image.setFitHeight(size);
         image.setPreserveRatio(true);
