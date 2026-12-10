@@ -30,6 +30,9 @@ class AuthRepository {
     },
     onCancel: () => _deadline?.cancel(),
   );
+  final _changes = StreamController<AuthSession?>.broadcast(sync: true);
+  Stream<AuthSession?> get sessionChanges => _changes.stream;
+
   Stream<void> get sessionEnded => _ended.stream;
   Timer? _deadline;
   AuthSession? _session;
@@ -44,6 +47,7 @@ class AuthRepository {
 
   void dispose() {
     _deadline?.cancel();
+    _changes.close();
     _ended.close();
   }
 
@@ -134,6 +138,7 @@ class AuthRepository {
   });
 
   Future<void> _clearSession() async {
+    if (!_changes.isClosed) _changes.add(null);
     _session = null;
     _accessExpiresAt = null;
     _deadline?.cancel();
@@ -205,6 +210,7 @@ class AuthRepository {
     await _storage.write(key: _key, value: session.refreshToken);
     _accessExpiresAt = started.add(session.accessExpiresIn);
     _session = session;
+    if (!_changes.isClosed) _changes.add(session);
     _watchDeadline(session);
     return session;
   }

@@ -5,7 +5,6 @@ import 'visibleProfile.dart';
 import '../../data/groups/groupRepository.dart';
 
 import '../../ViewModels/profile/profileViewModel.dart';
-import '../../data/auth/authApiClient.dart';
 import '../../data/auth/authRepository.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
@@ -39,10 +38,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ('moon', 'Luna', '☾'),
     ('star', 'Estrella', '★'),
   ];
-  AuthProfile? _profile;
   String? _selectedAvatar;
-  String? _profileMessage;
-  bool _profileBusy = true;
   bool _obscureCurrentPwd = true;
   bool _obscureNewPwd = true;
   bool _obscureConfirmPwd = true;
@@ -53,46 +49,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _loadProfile();
   }
 
-  Future<void> _loadProfile() => _runProfileAction(widget.repository.profile);
-
-  Future<void> _saveProfile() async {
-    final name = _nameController.text.trim();
-    if (name.isEmpty || name.runes.length > 100) {
-      setState(() => _profileMessage = 'Escribe un nombre de 1 a 100 caracteres.');
-      return;
-    }
-    await _runProfileAction(
-      () => widget.repository.updateProfile(name, _selectedAvatar),
-      success: 'Perfil actualizado.',
-    );
+  Future<void> _loadProfile() async {
+    final loaded = await _model.loadProfile();
+    if (loaded && mounted) setState(_restoreProfileFields);
   }
 
-  Future<void> _runProfileAction(
-    Future<AuthProfile> Function() action, {
-    String? success,
-  }) async {
-    setState(() {
-      _profileBusy = true;
-      _profileMessage = null;
-    });
-    try {
-      final profile = await action();
-      if (!mounted) return;
-      _profile = profile;
-      _restoreProfileFields();
-      _profileMessage = success;
-    } on Exception {
-      _profileMessage = success == null
-          ? 'No se pudo cargar el perfil.'
-          : 'No se pudo guardar el perfil.';
-    } finally {
-      if (mounted) setState(() => _profileBusy = false);
-    }
+  Future<void> _saveProfile() async {
+    final saved = await _model.saveProfile(_nameController.text, _selectedAvatar);
+    if (saved && mounted) setState(_restoreProfileFields);
   }
 
   void _restoreProfileFields() {
-    _nameController.text = _profile?.displayName ?? '';
-    _selectedAvatar = _profile?.avatarId;
+    _nameController.text = _model.profile?.displayName ?? '';
+    _selectedAvatar = _model.profile?.avatarId;
   }
 
   @override
@@ -360,7 +329,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _buildFieldLabel('Nombre', colorScheme),
           TextFormField(
             controller: _nameController,
-            enabled: _profile != null && !_profileBusy,
+            enabled: _model.profile != null && !_model.profileBusy,
             cursorColor: colorScheme.primary,
             style: TextStyle(color: colorScheme.onSurface),
             decoration: _inputDecoration(),
@@ -388,13 +357,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Row(
             children: [
               ElevatedButton(
-                onPressed: _profileBusy ? null : _profile == null ? _loadProfile : _saveProfile,
+                onPressed: _model.profileBusy ? null : _model.profile == null ? _loadProfile : _saveProfile,
                 style: _primaryButtonStyle(colorScheme),
-                child: Text(_profile == null && !_profileBusy ? 'Volver a cargar' : 'Guardar perfil'),
+                child: Text(_model.profile == null && !_model.profileBusy ? 'Volver a cargar' : 'Guardar perfil'),
               ),
               const SizedBox(width: 12),
               OutlinedButton(
-                onPressed: _profileBusy || _profile == null
+                onPressed: _model.profileBusy || _model.profile == null
                     ? null
                     : () => setState(_restoreProfileFields),
                 style: _secondaryButtonStyle(colorScheme),
@@ -402,8 +371,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ],
           ),
-          if (_profileBusy) const LinearProgressIndicator(),
-          if (_profileMessage != null) Text(_profileMessage!),
+          if (_model.profileBusy) const LinearProgressIndicator(),
+          if (_model.profileMessage != null) Text(_model.profileMessage!),
         ],
       ),
     );
@@ -648,7 +617,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       selected: isSelected,
       label: avatar.$2,
       child: GestureDetector(
-        onTap: _profileBusy || _profile == null
+        onTap: _model.profileBusy || _model.profile == null
             ? null
             : () => setState(() => _selectedAvatar = avatar.$1),
         child: Container(

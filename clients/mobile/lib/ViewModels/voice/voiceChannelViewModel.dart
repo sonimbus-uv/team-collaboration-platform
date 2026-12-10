@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../../data/groups/groupApiClient.dart';
+import '../../data/voice/voicePresence.dart';
 import '../../data/voice/voiceRepository.dart';
 
 class VoiceChannelViewModel extends ChangeNotifier {
@@ -25,15 +26,42 @@ class VoiceChannelViewModel extends ChangeNotifier {
       _room?.connectionState == lk.ConnectionState.reconnecting;
   bool get microphone =>
       _room?.localParticipant?.isMicrophoneEnabled() ?? false;
-  List<({String name, bool local})> get participants {
+  VoicePresence? _presence;
+  List<({String name, bool local, bool mic, bool camera})> get participants {
     final room = _room;
     if (room == null) return [];
+    final core = _presence?.members ?? const <String, VoiceMember>{};
+    final media = <String, lk.Participant>{
+      if (room.localParticipant case final p?) p.identity: p,
+      for (final p in room.remoteParticipants.values) p.identity: p,
+    };
     return [
-      if (room.localParticipant case final p?)
-        (name: p.name.isEmpty ? p.identity : p.name, local: true),
-      for (final p in room.remoteParticipants.values)
-        (name: p.name.isEmpty ? p.identity : p.name, local: false),
+      for (final id in {...media.keys, ...core.keys})
+        (
+          name:
+              core[id]?.name ??
+              (media[id]!.name.isEmpty ? id : media[id]!.name),
+          local:
+              id == room.localParticipant?.identity ||
+              id == _presence?.accountId,
+          mic: media[id]?.isMicrophoneEnabled() ?? core[id]!.mic,
+          camera: media[id]?.isCameraEnabled() ?? core[id]!.camera,
+        ),
     ];
+  }
+
+  void _roomChanged() {
+    if (connected && _presence == null) {
+      final presence = _repository.presence(channelId, _refresh);
+      _presence = presence;
+      presence.setMic(microphone);
+      unawaited(presence.connect());
+    } else if (!connected && !reconnecting) {
+      _presence?.close();
+      _presence = null;
+    }
+    _presence?.setMic(microphone);
+    _refresh();
   }
 
   void _refresh() {
@@ -51,9 +79,12 @@ class VoiceChannelViewModel extends ChangeNotifier {
       if (!_active) return;
       final room = _createRoom();
       _room = room;
-      room.addListener(_refresh);
+      room.addListener(_roomChanged);
       await room.connect(access.url, access.token);
-      if (_active) await setMicrophone(true);
+      if (_active) {
+        _roomChanged();
+        await setMicrophone(true);
+      }
     } on GroupFailure catch (failure) {
       error = failure.message;
     } catch (_) {
@@ -75,16 +106,19 @@ class VoiceChannelViewModel extends ChangeNotifier {
     } catch (_) {
       error = 'No se pudo cambiar el micrófono. Revisa el permiso de audio.';
     } finally {
+      _presence?.setMic(microphone);
       switchingMic = false;
       _refresh();
     }
   }
 
   Future<void> _releaseRoom() async {
+    _presence?.close();
+    _presence = null;
     final room = _room;
     _room = null;
     if (room == null) return;
-    room.removeListener(_refresh);
+    room.removeListener(_roomChanged);
     try {
       await room.disconnect();
     } finally {
