@@ -38,7 +38,8 @@ public final class GoogleMessages {
             case NETWORK -> AuthMessages.CONNECTION;
             case UNCERTAIN ->
                     "No se confirmó el inicio de sesión. Inicia un nuevo intento con Google.";
-            case BROWSER -> "No se pudo abrir el navegador o recibir el retorno de Google.";
+            case BROWSER -> "Windows no pudo abrir el navegador para continuar con Google.";
+            case CALLBACK_UNAVAILABLE -> "Desktop no pudo preparar el retorno de Google. Cierra y vuelve a abrir la aplicación.";
             case PLATFORM -> "No se pudo registrar el retorno automático de Google para Windows.";
             case BUSY -> "Ya hay un inicio de sesión con Google en curso.";
         };
