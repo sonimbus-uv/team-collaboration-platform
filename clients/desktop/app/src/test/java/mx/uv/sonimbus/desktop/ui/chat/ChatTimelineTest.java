@@ -2,6 +2,7 @@ package mx.uv.sonimbus.desktop.ui.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -93,5 +94,42 @@ class ChatTimelineTest {
         timeline.removePending("k1");
 
         assertTrue(entries.isEmpty());
+    }
+
+    @Test
+    void reactionsKeepTheLocalChoiceAcrossOtherSendersAndMessageEdits() {
+        timeline.accept(message("m1", "k1", "01"));
+        timeline.accept(message("m2", "k2", "02"));
+        timeline.updateMessage("m1", current -> current.withReaction("👍", 1, true));
+        timeline.updateMessage("m1", current -> current.withReaction("👍", 3, null));
+        Message edition = new Message("m1", "c1", "u1", null, "k1", "Texto editado",
+                null, null, "2026-10-29T15:00:01Z", "2026-10-29T15:03:00Z", false);
+        timeline.updateMessage("m1", current -> current.withEdition(edition));
+
+        assertEquals(List.of("m1", "m2"), ids());
+        assertEquals("Texto editado", entries.getFirst().text());
+        assertEquals(List.of(new Message.Reaction("👍", 3, true)), entries.getFirst().message().reactions());
+
+        timeline.updateMessage("m1", current -> current.withReaction("👍", 0, false));
+        assertTrue(entries.getFirst().message().reactions().isEmpty());
+    }
+
+    @Test
+    void moderatedDeletionRemovesContentAttachmentsAndReactionsWithoutResurrectingTheMessage() {
+        Message original = new Message("m1", "c1", "u1", null, "k1", "Mensaje con adjunto", null, "f1",
+                "2026-10-29T15:00:01Z", "2026-10-29T15:03:00Z", false);
+        timeline.accept(original);
+        timeline.updateMessage("m1", current -> current.withReaction("👍", 1, true));
+
+        timeline.updateMessage("m1", current -> current.withDeletion("moderation"));
+        timeline.updateMessage("m1", current -> current.withEdition(original));
+        timeline.updateMessage("m1", current -> current.withReaction("👍", 3, null));
+
+        Message deleted = entries.getFirst().message();
+        assertTrue(deleted.deleted());
+        assertEquals("moderation", deleted.deletedReason());
+        assertNull(deleted.content());
+        assertNull(deleted.fileId());
+        assertTrue(deleted.reactions().isEmpty());
     }
 }

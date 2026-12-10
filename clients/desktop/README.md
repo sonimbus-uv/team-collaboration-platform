@@ -69,7 +69,7 @@ La referencia de arquitectura y mantenimiento es [Auth de escritorio](docs/regis
 - Maven 3.8.7 o posterior.
 
 - **SDK de LiveKit (`livekit-sdk/`, Gradle).** El escritorio depende de él por coordenadas
-  (`com.github.Trirrin.livekit-java-sdk:rtc:0.1.0-sonimbus.1`), así que antes del primer
+  (`com.github.Trirrin.livekit-java-sdk:rtc:0.1.0-sonimbus.2`), así que antes del primer
   `mvn -pl app verify`, y cada vez que cambie el fork, hay que publicarlo en `~/.m2` desde la
   raíz del repositorio:
 

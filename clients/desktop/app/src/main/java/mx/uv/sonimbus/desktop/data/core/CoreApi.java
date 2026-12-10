@@ -130,6 +130,20 @@ public class CoreApi {
         return data(operation, send(operation, "GET", "/groups/" + segment(groupId), null), Group.class);
     }
 
+    public Group updateGroup(String groupId, Map<String, String> changes) throws ApiException {
+        String operation = "update-group";
+        return data(operation, send(operation, "PATCH", "/groups/" + segment(groupId), changes), Group.class);
+    }
+
+    public Group archiveGroup(String groupId) throws ApiException {
+        String operation = "archive-group";
+        return data(operation, send(operation, "POST", "/groups/" + segment(groupId) + "/archive", null), Group.class);
+    }
+
+    public void deleteGroup(String groupId, String confirmedName) throws ApiException {
+        send("delete-group", "DELETE", "/groups/" + segment(groupId), Map.of("name", confirmedName));
+    }
+
     public Group createGroup(String name, String description) throws ApiException {
         return data("create-group", send("create-group", "POST", "/groups",
                 new CreateGroupRequest(name, description)), Group.class);
@@ -153,6 +167,43 @@ public class CoreApi {
     public Channel createChannel(String groupId, String name, String type) throws ApiException {
         return data("create-channel", send("create-channel", "POST",
                 "/groups/" + segment(groupId) + "/channels", new CreateChannelRequest(name, type)), Channel.class);
+    }
+
+    public Channel updateChannel(Channel channel, Map<String, String> changes) throws ApiException {
+        String operation = "update-channel";
+        return data(operation, send(operation, "PATCH", channelPath(channel), changes), Channel.class);
+    }
+
+    public void deleteChannel(Channel channel) throws ApiException {
+        send("delete-channel", "DELETE", channelPath(channel), null);
+    }
+
+    private static String channelPath(Channel channel) {
+        return "/groups/" + segment(channel.groupId()) + "/channels/" + segment(channel.id());
+    }
+
+    public Message editMessage(Message message, String content) throws ApiException {
+        String operation = "edit-message";
+        return data(operation, send(operation, "PATCH", messagePath(message), Map.of("content", content)),
+                Message.class);
+    }
+
+    public void deleteMessage(Message message, String reason) throws ApiException {
+        send("delete-message", "DELETE", messagePath(message),
+                reason.isBlank() ? null : Map.of("reason", reason));
+    }
+
+    public record ReactionState(String emoji, int count, boolean active) {
+    }
+
+    public ReactionState toggleReaction(Message message, String emoji) throws ApiException {
+        String operation = "toggle-reaction";
+        return data(operation, send(operation, "POST", messagePath(message) + "/reactions", Map.of("emoji", emoji)),
+                ReactionState.class);
+    }
+
+    private static String messagePath(Message message) {
+        return "/channels/" + segment(message.channelId()) + "/messages/" + segment(message.id());
     }
 
     public MessagePage listMessages(String channelId, String before, int limit) throws ApiException {

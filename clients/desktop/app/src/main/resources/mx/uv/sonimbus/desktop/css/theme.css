@@ -829,6 +829,44 @@
     -fx-font-size: 12px;
 }
 
+.message-reaction {
+    -fx-background-color: -sn-surface;
+    -fx-background-radius: 6;
+    -fx-border-color: -sn-border;
+    -fx-border-radius: 6;
+    -fx-font-size: 12px;
+    -fx-text-fill: -sn-text;
+    -fx-padding: 2 6;
+}
+
+.message-reaction:hover,
+.message-reaction:focused,
+.message-reaction.self-reaction {
+    -fx-border-color: -sn-accent;
+}
+
+.reaction-picker-grid {
+    -fx-hgap: 6;
+    -fx-vgap: 6;
+    -fx-padding: 4 0;
+}
+
+.reaction-picker-choice {
+    -fx-padding: 0;
+    -fx-min-width: 54;
+    -fx-min-height: 54;
+    -fx-background-color: -sn-surface;
+    -fx-background-radius: 6;
+    -fx-border-color: -sn-border;
+    -fx-border-radius: 6;
+}
+
+.reaction-picker-choice:hover,
+.reaction-picker-choice:focused {
+    -fx-border-color: -sn-accent;
+    -fx-background-color: -sn-hover;
+}
+
 .message-text {
     -fx-text-fill: -sn-text;
     -fx-font-size: 14px;
@@ -1490,18 +1528,6 @@
 .text-area:focused {
     -fx-border-color: -sn-accent;
     -fx-border-width: 2;
-}
-
-.group-image-preview {
-    -fx-min-width: 56;
-    -fx-min-height: 56;
-    -fx-max-width: 56;
-    -fx-max-height: 56;
-    -fx-background-color: -sn-accent-soft;
-    -fx-background-radius: 14;
-    -fx-border-color: -sn-primary;
-    -fx-border-width: 1.5;
-    -fx-border-radius: 14;
 }
 
 .group-chip-light {
@@ -2179,9 +2205,9 @@
 }
 
 .message-list .list-cell:filled:selected {
-    -fx-background-color: -sn-accent-soft;
-    -fx-border-color: -sn-primary;
-    -fx-border-width: 0 0 0 3;
+    -fx-background-color: -sn-hover;
+    -fx-border-color: -sn-accent;
+    -fx-border-width: 0 0 0 2;
 }
 
 .date-picker-popup .day-cell:selected {

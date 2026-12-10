@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import mx.uv.sonimbus.desktop.data.core.Message;
 
 final class ChatTimeline {
@@ -34,6 +35,19 @@ final class ChatTimeline {
     void acceptAll(Collection<Message> messages) {
         for (Message message : messages) {
             accept(message);
+        }
+    }
+
+    void updateMessage(String messageId, UnaryOperator<Message> update) {
+        for (int index = 0; index < entries.size(); index++) {
+            ChatEntry entry = entries.get(index);
+            if (!entry.isPending() && messageId.equals(entry.message().id())) {
+                Message updated = update.apply(entry.message());
+                if (!updated.equals(entry.message())) {
+                    entries.set(index, ChatEntry.confirmed(updated));
+                }
+                return;
+            }
         }
     }
 

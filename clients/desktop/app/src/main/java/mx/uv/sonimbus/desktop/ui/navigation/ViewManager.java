@@ -116,6 +116,21 @@ public final class ViewManager {
                 copy, maxText, maxDescription, input -> onSubmit.accept(form, input)));
     }
 
+    public void showTextFormWithDescription(TextFormDialogController.Copy copy, int maxText, int maxDescription,
+            TextFormDialogController.Input initial,
+            BiConsumer<TextFormDialogController, TextFormDialogController.Input> onSubmit) {
+        openTextForm(copy, form -> {
+            form.configureWithDescription(copy, maxText, maxDescription, input -> onSubmit.accept(form, input));
+            form.setInitialInput(initial);
+        });
+    }
+
+    public void showMultilineTextForm(TextFormDialogController.Copy copy, String initial, int maxLength,
+            BiConsumer<TextFormDialogController, String> onSubmit) {
+        openTextForm(copy, form -> form.configureMultiline(copy, initial, maxLength,
+                input -> onSubmit.accept(form, input)));
+    }
+
     private void openTextForm(TextFormDialogController.Copy copy,
             java.util.function.Consumer<TextFormDialogController> configure) {
         if (!authenticated.getAsBoolean()) {

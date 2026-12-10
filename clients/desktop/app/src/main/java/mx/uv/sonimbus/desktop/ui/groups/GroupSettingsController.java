@@ -1,6 +1,7 @@
 package mx.uv.sonimbus.desktop.ui.groups;
 
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -9,7 +10,6 @@ import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
@@ -28,12 +28,14 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import mx.uv.sonimbus.desktop.data.api.ApiException;
+import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.CoreApi.GroupMember;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.ui.common.AlertBox;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
+import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
@@ -41,7 +43,13 @@ import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 
 public class GroupSettingsController implements Navigable, Parameterized<GroupSettingsController.Params> {
 
-    public record Params(Group group, Consumer<Group> groupUpdated) {}
+    public record Params(Group group, Consumer<Group> groupUpdated, Consumer<String> groupDeleted) {
+        public Params(Group group, Consumer<Group> groupUpdated) {
+            this(group, groupUpdated, ignored -> { });
+        }
+    }
+
+    private static final int DESCRIPTION_LIMIT = 500;
 
     private record GroupAccess(Group group, boolean canModerate) {}
 
@@ -68,6 +76,8 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     private Group currentGroup;
     private List<GroupMember> members = List.of();
     private boolean busy;
+    private boolean generalBusy;
+    private boolean detailsLoaded;
     private boolean roleVerified;
     private boolean canModerate;
     private boolean closed;
@@ -79,6 +89,7 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
 
     @FXML private Tab generalTab;
     @FXML private HBox generalErrorBox;
+    @FXML private Label generalNoticeIcon;
     @FXML private Label generalErrorLabel;
     @FXML private TextField groupNameField;
     @FXML private TextArea groupDescriptionArea;
@@ -88,18 +99,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     @FXML private VBox dangerZoneBox;
     @FXML private Button archiveGroupButton;
     @FXML private Button deleteGroupButton;
-
-    @FXML private Tab invitationsTab;
-    @FXML private ComboBox<String> maxUsesCombo;
-    @FXML private ComboBox<String> expirationCombo;
-    @FXML private Button generateInviteButton;
-    @FXML private TableView<Object> invitationsTable;
-    @FXML private TableColumn<Object, Object> inviteCodeColumn;
-    @FXML private TableColumn<Object, Object> inviteCreatorColumn;
-    @FXML private TableColumn<Object, Object> inviteUsesColumn;
-    @FXML private TableColumn<Object, Object> inviteExpirationColumn;
-    @FXML private TableColumn<Object, Object> inviteStatusColumn;
-    @FXML private TableColumn<Object, Object> inviteActionsColumn;
 
     @FXML private Tab membersTab;
     @FXML private Label membersCountLabel;
@@ -144,6 +143,9 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
             }
         });
         memberSearchField.textProperty().addListener((observable, previous, text) -> onSearchMember());
+        groupNameField.textProperty().addListener((observable, previous, text) -> updateGeneralControls());
+        groupDescriptionArea.textProperty().addListener((observable, previous, text) -> updateGeneralControls());
+        deleteConfirmField.textProperty().addListener((observable, previous, text) -> updateGeneralControls());
         settingsTabs.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
             if (selected == membersTab) {
                 onRefreshMembers();
@@ -157,6 +159,7 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
             }
         });
         updateRoleControls();
+        updateGeneralControls();
     }
 
     @Override
@@ -168,12 +171,17 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     public void setParameters(Params params) {
         this.params = params;
         currentGroup = params.group();
+        showGroupDetails();
+        generalBusy = true;
+        updateGeneralControls();
         updateRoleControls();
+        tasks.run(() -> core.getGroup(params.group().id()), group -> finishGeneral(group, null),
+                this::showGeneralError);
     }
 
     @FXML
     private void onRefreshMembers() {
-        if (params == null || closed || busy) {
+        if (params == null || closed || busy || generalBusy) {
             return;
         }
         String groupId = currentGroup.id();
@@ -207,30 +215,168 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
 
     @FXML
     private void onSaveGeneral() {
+        if (saveButton.isDisabled()) {
+            return;
+        }
+        String name = groupNameField.getText().strip();
+        String description = groupDescriptionArea.getText().strip();
+        if (characterCount(name) < 2 || characterCount(name) > 100
+                || characterCount(description) > DESCRIPTION_LIMIT) {
+            showGeneralNotice(AlertBox.Kind.ERROR,
+                    "El nombre debe tener entre 2 y 100 caracteres y la descripción hasta 500.");
+            return;
+        }
+        var changes = new HashMap<String, String>();
+        if (!name.equals(currentGroup.name())) {
+            changes.put("name", name);
+        }
+        if (!description.equals(Objects.toString(currentGroup.description(), ""))) {
+            changes.put("description", description);
+        }
+        String groupId = currentGroup.id();
+        startGeneral();
+        tasks.run(() -> core.updateGroup(groupId, changes),
+                group -> finishGeneral(group, "Cambios guardados."), this::showGeneralError);
     }
 
     @FXML
     private void onDiscardGeneral() {
+        showGroupDetails();
+        AlertBox.hide(generalErrorBox);
     }
 
     @FXML
     private void onArchiveGroup() {
+        if (archiveGroupButton.isDisabled() || !Dialogs.confirm(settingsPane, "Archivar grupo",
+                "El grupo «" + currentGroup.name() + "» quedará en solo lectura.", "Archivar")) {
+            return;
+        }
+        String groupId = currentGroup.id();
+        startGeneral();
+        tasks.run(() -> core.archiveGroup(groupId),
+                group -> finishGeneral(group, "Grupo archivado. Puedes consultar su historial."),
+                this::showGeneralError);
     }
 
     @FXML
     private void onDeleteGroup() {
+        if (deleteGroupButton.isDisabled()) {
+            return;
+        }
+        deleteConfirmLabel.setText("Escribe «" + currentGroup.name() + "» para confirmar.");
+        deleteConfirmField.clear();
+        AlertBox.setShown(deleteConfirmOverlay, true);
+        deleteConfirmField.requestFocus();
     }
 
     @FXML
     private void onCancelDelete() {
+        AlertBox.setShown(deleteConfirmOverlay, false);
+        deleteConfirmField.clear();
     }
 
     @FXML
     private void onConfirmDelete() {
+        if (confirmDeleteButton.isDisabled() || !deleteConfirmOverlay.isVisible()) {
+            return;
+        }
+        String groupId = currentGroup.id();
+        String name = deleteConfirmField.getText();
+        startGeneral();
+        tasks.run(() -> {
+            core.deleteGroup(groupId, name);
+            return groupId;
+        }, params.groupDeleted(), error -> {
+            if (!closed) {
+                onCancelDelete();
+                showGeneralError(error);
+                if (error instanceof ApiException failure && failure.kind() == ApiErrorKind.VALIDATION) {
+                    showGeneralNotice(AlertBox.Kind.ERROR,
+                            "El nombre ya no coincide. Vuelve a abrir la configuración y confirma el nombre actual.");
+                }
+            }
+        });
     }
 
-    @FXML
-    private void onGenerateInvite() {
+    private void startGeneral() {
+        generalBusy = true;
+        AlertBox.hide(generalErrorBox);
+        updateGeneralControls();
+        updateRoleControls();
+    }
+
+    private void finishGeneral(Group group, String notice) {
+        if (closed) {
+            if (notice != null) {
+                params.groupUpdated().accept(group);
+            }
+            return;
+        }
+        generalBusy = false;
+        detailsLoaded = true;
+        currentGroup = group;
+        showGroupDetails();
+        params.groupUpdated().accept(group);
+        if (notice != null) {
+            showGeneralNotice(AlertBox.Kind.SUCCESS, notice);
+        } else if (group.archivedAt() != null) {
+            showGeneralNotice(AlertBox.Kind.INFO, "Grupo archivado. Puedes consultar su historial.");
+        }
+        updateRoleControls();
+        if (settingsTabs.getSelectionModel().getSelectedItem() == membersTab) {
+            onRefreshMembers();
+        }
+    }
+
+    private void showGeneralError(Throwable error) {
+        if (!closed) {
+            generalBusy = false;
+            updateGeneralControls();
+            updateRoleControls();
+            showGeneralNotice(AlertBox.Kind.ERROR, CoreMessages.forError(error));
+            if (settingsTabs.getSelectionModel().getSelectedItem() == membersTab) {
+                onRefreshMembers();
+            }
+        }
+    }
+
+    private void showGeneralNotice(AlertBox.Kind kind, String message) {
+        AlertBox.show(generalErrorBox, generalNoticeIcon, generalErrorLabel, kind, message);
+    }
+
+    private void showGroupDetails() {
+        groupNameField.setText(currentGroup.name());
+        groupDescriptionArea.setText(Objects.toString(currentGroup.description(), ""));
+        updateGeneralControls();
+    }
+
+    private boolean hasGeneralChanges() {
+        return currentGroup != null && (!groupNameField.getText().strip().equals(currentGroup.name())
+                || !groupDescriptionArea.getText().strip().equals(Objects.toString(currentGroup.description(), "")));
+    }
+
+    private void updateGeneralControls() {
+        boolean admin = currentGroup != null && currentGroup.isAdmin();
+        boolean archived = currentGroup != null && currentGroup.archivedAt() != null;
+        boolean available = detailsLoaded && !generalBusy && !busy;
+        boolean writable = available && admin && !archived;
+        groupNameField.setEditable(writable);
+        groupDescriptionArea.setEditable(writable);
+        groupDescriptionCountLabel.setText(characterCount(groupDescriptionArea.getText()) + " / " + DESCRIPTION_LIMIT);
+        saveButton.setDisable(!writable || !hasGeneralChanges());
+        discardButton.setDisable(!writable || !hasGeneralChanges());
+        AlertBox.setShown(dangerZoneBox, admin);
+        archiveGroupButton.setText(archived ? "Archivado" : "Archivar");
+        archiveGroupButton.setDisable(!writable);
+        deleteGroupButton.setDisable(!available || !admin);
+        deleteConfirmField.setDisable(!available);
+        cancelDeleteButton.setDisable(generalBusy);
+        confirmDeleteButton.setDisable(!available || !admin
+                || !currentGroup.name().equals(deleteConfirmField.getText()));
+    }
+
+    private static int characterCount(String text) {
+        return text.codePointCount(0, text.length());
     }
 
     @FXML
@@ -248,12 +394,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
         memberSearchField.clear();
     }
 
-
-    private void copyInvite(Object invitation) {
-    }
-
-    private void revokeInvite(Object invitation) {
-    }
 
     private MenuButton memberActions(GroupMember member) {
         boolean rolesAction = canChangeRoles();
@@ -367,7 +507,12 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     }
 
     private void applyGroup(GroupAccess access) {
+        boolean refreshDetails = !hasGeneralChanges();
         currentGroup = access.group();
+        detailsLoaded = true;
+        if (refreshDetails) {
+            showGroupDetails();
+        }
         canModerate = access.canModerate();
         roleVerified = true;
         params.groupUpdated().accept(currentGroup);
@@ -381,11 +526,12 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
         this.busy = busy;
         if (!closed) {
             updateRoleControls();
+            updateGeneralControls();
         }
     }
 
     private void updateRoleControls() {
-        refreshMembersButton.setDisable(params == null || busy);
+        refreshMembersButton.setDisable(params == null || busy || generalBusy);
         memberActionsColumn.setVisible(canChangeRoles() || (roleVerified && canModerate));
         membersTable.setDisable(busy);
         membersTable.refresh();

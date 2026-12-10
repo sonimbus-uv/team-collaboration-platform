@@ -397,7 +397,7 @@ public class ProfileController implements Parameterized<ProfileParams> {
             }
         }, failure -> {
             if (active && sessions.isAuthenticated()) {
-                AlertBox.setShown(contactEmailButton, true);
+                showProfileError(contactError(failure));
             }
         });
     }
@@ -501,6 +501,7 @@ public class ProfileController implements Parameterized<ProfileParams> {
                 case "/problems/invalid-verification-code" -> "El código es incorrecto o caducó.";
                 case "/problems/contact-email-in-use" -> "Ese correo ya está verificado en otra cuenta.";
                 case "/problems/contact-email-change-not-supported" -> "El correo de contacto ya está verificado.";
+                case "/problems/auth-unavailable" -> "La verificación del correo de contacto no está disponible.";
                 default -> CoreMessages.forError(failure);
             };
         }

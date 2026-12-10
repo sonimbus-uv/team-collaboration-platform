@@ -33,7 +33,7 @@
                    HBox.hgrow="ALWAYS"/>
         </HBox>
 
-        <VBox spacing="6">
+        <VBox fx:id="inputBox" spacing="6">
             <Label fx:id="fieldLabel" styleClass="field-label"/>
             <TextField fx:id="inputField" accessibleText="Valor"/>
             <Label fx:id="hintLabel" styleClass="hint-text" wrapText="true" minHeight="-Infinity"

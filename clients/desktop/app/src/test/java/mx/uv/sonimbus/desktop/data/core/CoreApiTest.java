@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import mx.uv.sonimbus.desktop.data.api.ApiConfig;
@@ -105,6 +106,77 @@ class CoreApiTest {
 
         assertEquals("POST", requestMethod);
         assertEquals("{\"name\":\"Equipo\"}", requestBody);
+    }
+
+    @Test
+    void groupDetailsAndMutationsUseTheGroupRouteAndExactDeleteName() throws ApiException {
+        respond(200, "{\"data\":" + GROUP + "}");
+
+        assertEquals("Equipo", api.getGroup("g1").name());
+        assertEquals("GET", requestMethod);
+        assertEquals("/api/v1/groups/g1", requestPath);
+
+        api.updateGroup("g1", Map.of("description", ""));
+        assertEquals("PATCH", requestMethod);
+        assertEquals("/api/v1/groups/g1", requestPath);
+        assertEquals("{\"description\":\"\"}", requestBody);
+
+        api.archiveGroup("g1");
+        assertEquals("POST", requestMethod);
+        assertEquals("/api/v1/groups/g1/archive", requestPath);
+        assertEquals("", requestBody);
+
+        respond(204, "");
+        api.deleteGroup("g1", "Equipo");
+        assertEquals("DELETE", requestMethod);
+        assertEquals("/api/v1/groups/g1", requestPath);
+        assertEquals("{\"name\":\"Equipo\"}", requestBody);
+    }
+
+    @Test
+    void channelMutationsUseTheRouteNestedUnderItsGroup() throws ApiException {
+        respond(200, "{\"data\":{\"id\":\"c1\",\"group_id\":\"g1\",\"name\":\"anuncios\",\"type\":\"text\"}}");
+        Channel previous = new Channel("c1", "g1", "general", null, "text", "member", null);
+
+        assertEquals("anuncios", api.updateChannel(previous, Map.of("name", "anuncios")).name());
+        assertEquals("PATCH", requestMethod);
+        assertEquals("/api/v1/groups/g1/channels/c1", requestPath);
+        assertEquals("{\"name\":\"anuncios\"}", requestBody);
+
+        respond(204, "");
+        api.deleteChannel(previous);
+        assertEquals("DELETE", requestMethod);
+        assertEquals("/api/v1/groups/g1/channels/c1", requestPath);
+    }
+
+    @Test
+    void messageMutationsUseTheirChannelAndReadTheReactionState() throws ApiException {
+        Message previous = new Message("m1", "c1", "u1", null, "k1", "Hola", null, null,
+                "2026-10-29T12:00:00Z", null, false);
+        respond(200, """
+                {"data":{"id":"m1","content":"Editado","reactions":[{"emoji":"👍","count":2,"reacted_by_me":true}]}}
+                """);
+
+        Message edited = api.editMessage(previous, "Editado");
+        assertEquals("Editado", edited.content());
+        assertEquals(List.of(new Message.Reaction("👍", 2, true)), edited.reactions());
+        assertEquals("PATCH", requestMethod);
+        assertEquals("/api/v1/channels/c1/messages/m1", requestPath);
+        assertEquals("{\"content\":\"Editado\"}", requestBody);
+
+        respond(200, "{\"data\":{\"emoji\":\"👍\",\"count\":1,\"active\":false}}");
+        assertEquals(new CoreApi.ReactionState("👍", 1, false), api.toggleReaction(previous, "👍"));
+        assertEquals("POST", requestMethod);
+        assertEquals("/api/v1/channels/c1/messages/m1/reactions", requestPath);
+        assertEquals("{\"emoji\":\"👍\"}", requestBody);
+
+        respond(204, "");
+        api.deleteMessage(previous, "Motivo de prueba");
+        assertEquals("DELETE", requestMethod);
+        assertEquals("/api/v1/channels/c1/messages/m1", requestPath);
+        assertEquals("{\"reason\":\"Motivo de prueba\"}", requestBody);
+        api.deleteMessage(previous, "");
+        assertEquals("", requestBody);
     }
 
     @Test
@@ -290,8 +362,10 @@ class CoreApiTest {
         authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(status, bytes.length);
-        exchange.getResponseBody().write(bytes);
+        exchange.sendResponseHeaders(status, status == 204 ? -1 : bytes.length);
+        if (status != 204) {
+            exchange.getResponseBody().write(bytes);
+        }
         exchange.close();
     }
 }

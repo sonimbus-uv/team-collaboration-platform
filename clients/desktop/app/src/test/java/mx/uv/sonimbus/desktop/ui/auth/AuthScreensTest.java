@@ -565,6 +565,22 @@ class AuthScreensTest {
     }
 
     @Test
+    void profileHidesVerificationActionsWhenContactStatusCannotBeLoaded(FxRobot robot) throws Exception {
+        signInForLink();
+        when(core.authContactEmail()).thenThrow(new ApiException(
+                new ApiException.ResponseDetails(503, null, "/problems/auth-unavailable"),
+                ApiErrorKind.UNAVAILABLE, "get-contact-email"));
+
+        open(robot, View.PROFILE, null);
+
+        assertFalse(node(robot, "#contactEmailButton").isVisible());
+        assertFalse(node(robot, "#contactEmailButton").isManaged());
+        assertFalse(node(robot, "#resendContactButton").isVisible());
+        assertEquals("La verificación del correo de contacto no está disponible.",
+                label(robot, "#profileErrorLabel").getText());
+    }
+
+    @Test
     void failedLogoutKeepsTheSessionAndAllowsRetry(FxRobot robot) throws Exception {
         when(authApi.login(EMAIL, PASSWORD)).thenReturn(tokenResponse());
         sessions.login(new mx.uv.sonimbus.desktop.domain.session.LoginCredentials(EMAIL, PASSWORD));

@@ -19,6 +19,7 @@ public final class CoreMessages {
     public static final String MESSAGE_NOT_SENT = "No se pudo enviar el mensaje. Se reintentará al reconectar.";
     public static final String MESSAGE_NOT_QUEUED = "No se pudo guardar el mensaje en este equipo. Intenta de nuevo.";
     public static final String MESSAGE_REJECTED = "El mensaje no es válido: de 1 a 4000 caracteres.";
+    private static final String GROUP_ARCHIVED = "El grupo está archivado y su contenido es de solo lectura.";
 
     private CoreMessages() {
     }
@@ -26,6 +27,13 @@ public final class CoreMessages {
     public static String forError(Throwable error) {
         if (!(error instanceof ApiException e)) {
             return UNEXPECTED;
+        }
+        String problem = e.problemType().orElse("");
+        if ("/problems/group-archived".equals(problem)) {
+            return GROUP_ARCHIVED;
+        }
+        if ("/problems/message-deleted".equals(problem)) {
+            return "El mensaje ya fue eliminado.";
         }
         return switch (e.kind()) {
             case UNAUTHORIZED -> SESSION_EXPIRED;
@@ -46,7 +54,7 @@ public final class CoreMessages {
             return switch (e.type()) {
                 case "validation-error" -> MESSAGE_REJECTED;
                 case "not-found" -> NOT_FOUND;
-                case "group-archived" -> "El grupo está archivado: solo se puede leer.";
+                case "group-archived" -> GROUP_ARCHIVED;
                 default -> MESSAGE_NOT_SENT;
             };
         }

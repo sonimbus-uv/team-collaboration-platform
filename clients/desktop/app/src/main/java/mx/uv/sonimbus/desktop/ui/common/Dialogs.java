@@ -6,6 +6,7 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Hyperlink;
@@ -33,6 +34,16 @@ public final class Dialogs {
         Alert alert = new Alert(Alert.AlertType.ERROR, message, ButtonType.OK);
         prepare(alert, owner, "Error", null);
         alert.showAndWait();
+    }
+
+    public static boolean confirm(Node owner, String title, String message, String action) {
+        ButtonType accept = new ButtonType(action, ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, message, accept, cancel);
+        prepare(alert, owner, title, null);
+        ((Button) alert.getDialogPane().lookupButton(accept)).setDefaultButton(false);
+        ((Button) alert.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
+        return alert.showAndWait().filter(accept::equals).isPresent();
     }
 
     public static void showInvitationCode(Node owner, String code) {

@@ -34,9 +34,21 @@ public final class ChannelConnection implements AutoCloseable {
 
         void onMessage(Message message);
 
+        default void onMessageUpdated(Message message) {
+        }
+
+        default void onMessageDeleted(String messageId, String reason) {
+        }
+
+        default void onReactionUpdated(ReactionUpdate reaction) {
+        }
+
         void onDisconnected();
 
         void onAccessDenied();
+    }
+
+    public record ReactionUpdate(String messageId, String emoji, int count, String userId, boolean active) {
     }
 
     public static final class SendException extends Exception {
@@ -202,9 +214,26 @@ public final class ChannelConnection implements AutoCloseable {
         switch (event) {
             case "phx_reply" -> handleReply(ref, payload);
             case "message.created" -> parseMessage(payload.path("payload")).ifPresent(listener::onMessage);
+            case "message.updated" -> parseMessage(payload.path("payload")).ifPresent(listener::onMessageUpdated);
+            case "message.deleted" -> {
+                JsonNode deleted = payload.path("payload");
+                if (deleted.path("id").isTextual()) {
+                    listener.onMessageDeleted(deleted.path("id").asText(), deleted.path("deleted_reason").asText());
+                }
+            }
+            case "reaction.updated" -> handleReaction(payload.path("payload"));
             case "token.expired", "phx_error", "phx_close" -> dropConnection();
             default -> {
             }
+        }
+    }
+
+    private void handleReaction(JsonNode reaction) {
+        if (reaction.path("message_id").isTextual() && reaction.path("emoji").isTextual()
+                && reaction.path("count").isIntegralNumber() && reaction.path("active").isBoolean()) {
+            listener.onReactionUpdated(new ReactionUpdate(reaction.path("message_id").asText(),
+                    reaction.path("emoji").asText(), reaction.path("count").asInt(),
+                    reaction.path("user_id").asText(), reaction.path("active").asBoolean()));
         }
     }
 
