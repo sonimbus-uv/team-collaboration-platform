@@ -39,6 +39,16 @@ el certificado de Core antes de reenviar el POST por la red `reports_core_gatewa
 El puerto `8448` queda dentro de la red de consumidores de Auth.
 [Activación y acceso desde Windows](../../services/auth/docs/development.md)
 
+### Rutas públicas de Core
+
+Los overlays `compose.files.yaml` y `compose.reports-gateway.yaml` montan la
+misma configuración pública de Core. Por el HTTPS del gateway se pueden
+listar y crear grupos y canales, listar, crear, consultar, editar y archivar
+proyectos, y listar, crear, consultar, editar, asignar, cambiar de estado y
+eliminar tareas. Las consultas de archivos compartidos y del historial de
+mensajes, junto con el WebSocket del chat, siguen usando ese gateway.
+Core comprueba el token y los permisos de cada operación.
+
 Prueba aislada de configuración y enrutamiento, con Nginx instalado:
 
 ```sh

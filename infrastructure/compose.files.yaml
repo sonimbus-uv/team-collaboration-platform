@@ -72,7 +72,7 @@ services:
     networks:
       core_gateway:
         ipv4_address: 172.30.252.3
-        aliases: [core-upstream]
+        aliases: [core-upstream, core-public-upstream]
 
   nginx:
     volumes:
