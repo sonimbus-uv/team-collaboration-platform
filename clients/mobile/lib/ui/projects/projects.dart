@@ -1,3 +1,4 @@
+import '../../data/core/userChannelRepository.dart';
 import 'package:flutter/material.dart';
 
 import 'projectTasks.dart';
@@ -8,9 +9,11 @@ import '../../data/groups/groupRepository.dart';
 class ProjectsAndTasksScreen extends StatefulWidget {
   const ProjectsAndTasksScreen({
     super.key,
+    this.events,
     required this.repository,
     required this.groupId,
   });
+  final Stream<UserChannelEvent>? events;
   final GroupRepository repository;
   final String groupId;
   @override
@@ -18,7 +21,7 @@ class ProjectsAndTasksScreen extends StatefulWidget {
 }
 
 class _ProjectsState extends State<ProjectsAndTasksScreen> {
-  late final model = ProjectsViewModel(widget.repository, widget.groupId)
+  late final model = ProjectsViewModel(widget.repository, widget.groupId, events:widget.events)
     ..load();
   @override
   void dispose() {
@@ -237,6 +240,7 @@ class _ProjectsState extends State<ProjectsAndTasksScreen> {
                   context,
                   MaterialPageRoute<void>(
                     builder: (_) => ProjectTasks(
+                      events: widget.events,
                       repository: widget.repository,
                       groupId: widget.groupId,
                       projectId: project['id'],

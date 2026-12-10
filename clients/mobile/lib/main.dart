@@ -151,6 +151,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
                     repository: _groups,
                     voice: _voice,
                     reports: _reports,
+                events: _userChannel.events,
                   );
                 return LoginScreen(repository: _auth);
               },
@@ -165,12 +166,14 @@ class _SonimbusAppState extends State<SonimbusApp> {
                 repository: _groups,
                 voice: _voice,
                 reports: _reports,
+                events: _userChannel.events,
               ),
               '/notifications': (context) =>
                   NotificationsScreen(repository: _groups, events: _userChannel.events),
               '/profile': (context) =>
                   ProfileScreen(repository: _auth, core: _groups),
               '/group-settings': (context) => GroupSettingsScreen(
+                events: _userChannel.events,
                 repository: _groups,
                 groupId: ModalRoute.of(context)!.settings.arguments as String,
               ),

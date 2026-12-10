@@ -12,6 +12,8 @@ import 'package:mobile/main.dart';
 
 class _Channel extends Fake implements UserChannelRepository {
   @override
+  Stream<UserChannelEvent> get events => const Stream.empty();
+  @override
   void setSession(AuthSession? session) {}
 }
 

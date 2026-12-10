@@ -1,3 +1,5 @@
+import '../../data/core/userChannelRepository.dart';
+
 import 'package:flutter/material.dart' show StringCharacters;
 
 import '../../data/groups/groupApiClient.dart';
@@ -5,7 +7,20 @@ import '../../data/groups/groupRepository.dart';
 import 'groupOperationViewModel.dart';
 
 class GroupSettingsViewModel extends GroupOperationViewModel {
-  GroupSettingsViewModel(this._repository, this.groupId);
+  GroupSettingsViewModel(
+    this._repository,
+    this.groupId, {
+    Stream<UserChannelEvent>? events,
+  }) {
+    watchGroup(events, () async {
+      await run(() async {
+        group = null;
+        accessRevision++;
+        group = await _repository.group(groupId);
+      }, _fallback);
+    }, groupId: groupId);
+  }
+  int accessRevision = 0;
   final GroupRepository _repository;
   final String groupId;
   Map<String, dynamic>? group;

@@ -1,3 +1,4 @@
+import '../../data/core/userChannelRepository.dart';
 import 'channels-panel.dart';
 import 'group-access-panel.dart';
 
@@ -11,9 +12,11 @@ import '../theme/app-theme-extension.dart';
 class GroupSettingsScreen extends StatefulWidget {
   const GroupSettingsScreen({
     super.key,
+    this.events,
     required this.repository,
     required this.groupId,
   });
+  final Stream<UserChannelEvent>? events;
   final GroupRepository repository;
   final String groupId;
 
@@ -27,12 +30,17 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    model = GroupSettingsViewModel(widget.repository, widget.groupId)
+    model = GroupSettingsViewModel(widget.repository, widget.groupId, events:widget.events)
       ..addListener(_refresh);
     _load();
   }
 
+  int _displayedRevision = 0;
   void _refresh() {
+    if (model.group != null && _displayedRevision != model.accessRevision) {
+      _displayedRevision = model.accessRevision;
+      _display();
+    }
     if (mounted) setState(() {});
   }
 
@@ -153,6 +161,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             _buildGeneralTab(colorScheme, appColors),
             if (model.group != null)
               InvitationPanel(
+                key: ValueKey(model.accessRevision),
                 repository: widget.repository,
                 groupId: widget.groupId,
                 archived: model.archived,
@@ -161,7 +170,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
               const SizedBox.shrink(),
             if (model.group != null)
               ChannelsPanel(
-                key: ValueKey((widget.groupId, model.archived, _accessVersion)),
+                key: ValueKey((widget.groupId, model.archived, model.accessRevision, _accessVersion)),
                 repository: widget.repository,
                 groupId: widget.groupId,
               )
@@ -170,7 +179,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
             for (final moderation in [false, true])
               if (model.group != null)
                 GroupAccessPanel(
-                  key: ValueKey((moderation, _accessVersion)),
+                  key: ValueKey((moderation, model.accessRevision, _accessVersion)),
                   repository: widget.repository,
                   groupId: widget.groupId,
                   moderation: moderation,

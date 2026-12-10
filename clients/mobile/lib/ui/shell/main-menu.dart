@@ -1,3 +1,4 @@
+import '../../data/core/userChannelRepository.dart';
 import '../../data/reports/reportsRepository.dart';
 import '../../ViewModels/shell/mainMenuViewModel.dart';
 import '../../data/groups/groupRepository.dart';
@@ -16,11 +17,12 @@ import '../voice/voice-channel.dart';
 import '../../data/voice/voiceRepository.dart';
 
 class MainShellScreen extends StatefulWidget {
-  const MainShellScreen({super.key, required this.reports, this.files, this.repository, this.voice});
+  const MainShellScreen({super.key, this.events, required this.reports, this.files, this.repository, this.voice});
 
   final ReportsRepository reports;
   final VoiceRepository? voice;
   final ChannelFilesApi? files;
+  final Stream<UserChannelEvent>? events;
   final GroupRepository? repository;
 
   @override
@@ -54,6 +56,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         model.groupId != null &&
         widget.repository != null)
       ProjectsAndTasksScreen(
+        events: widget.events,
         key: ValueKey(model.groupId),
         repository: widget.repository!,
         groupId: model.groupId!,
@@ -80,7 +83,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   void initState() {
     super.initState();
-    model = MainMenuViewModel(widget.repository)..addListener(_refresh);
+    model = MainMenuViewModel(widget.repository, events: widget.events)..addListener(_refresh);
     _loadGroups();
   }
 
