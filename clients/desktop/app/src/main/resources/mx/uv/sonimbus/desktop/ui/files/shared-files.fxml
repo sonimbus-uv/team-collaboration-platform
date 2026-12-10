@@ -106,7 +106,7 @@
     <!-- ================= Archivos + vista previa ================= -->
     <center>
         <StackPane>
-            <HBox fx:id="resultsBox">
+            <HBox>
                 <VBox spacing="10" HBox.hgrow="ALWAYS">
                     <padding>
                         <Insets top="8" right="24" bottom="16" left="24"/>
@@ -159,7 +159,7 @@
                     <HBox alignment="CENTER_LEFT">
                         <Label text="Vista previa" styleClass="panel-title"/>
                         <Region HBox.hgrow="ALWAYS"/>
-                        <Button fx:id="closePreviewButton" styleClass="icon-button-small"
+                        <Button styleClass="icon-button-small"
                             accessibleText="Cerrar vista previa" onAction="#onClosePreview">
                             <graphic>
                                 <SVGPath styleClass="icon-stroke, icon-small"
@@ -183,9 +183,9 @@
                         wrapText="true" minHeight="-Infinity" minWidth="0"
                         maxWidth="1.7976931348623157E308"/>
 
-                    <Button fx:id="downloadButton" text="Descargar" styleClass="button-primary"
+                    <Button text="Descargar" styleClass="button-primary"
                         maxWidth="1.7976931348623157E308" onAction="#onDownload"/>
-                    <Button fx:id="goToMessageButton" text="Ir al mensaje"
+                    <Button text="Ir al mensaje"
                         styleClass="button-secondary" maxWidth="1.7976931348623157E308"
                         onAction="#onGoToMessage"/>
                 </VBox>
@@ -205,7 +205,7 @@
                     text="Prueba con otros filtros o comparte un archivo desde un canal con el botón Adjuntar."
                     styleClass="subtitle" wrapText="true" textAlignment="CENTER"
                     minHeight="-Infinity" minWidth="0" maxWidth="1.7976931348623157E308"/>
-                <Button fx:id="clearFiltersButton" text="Limpiar filtros"
+                <Button text="Limpiar filtros"
                     styleClass="button-primary, button-compact" onAction="#onClearFilters"/>
             </VBox>
         </StackPane>

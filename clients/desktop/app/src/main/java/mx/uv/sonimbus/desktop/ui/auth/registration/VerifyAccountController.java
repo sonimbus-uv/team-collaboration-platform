@@ -54,6 +54,7 @@ public class VerifyAccountController implements Parameterized<VerifyAccountParam
     @FXML private Button verifyButton;
     @FXML private Button resendButton;
     @FXML private Hyperlink backToLoginLink;
+    @FXML private Hyperlink restartRegistrationLink;
 
     public VerifyAccountController(
             RegistrationService registrations,

@@ -8,6 +8,8 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.Separator?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
@@ -73,13 +75,18 @@
                     maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
             </HBox>
 
-            <VBox spacing="8">
-                <Label text="Código de verificación" labelFor="$codeField"/>
+            <GridPane vgap="8">
+                <columnConstraints>
+                    <ColumnConstraints hgrow="ALWAYS"/>
+                </columnConstraints>
+
                 <TextField fx:id="codeField" promptText="00000000" onAction="#onVerifyCode"
-                    accessibleText="Código de verificación de 8 dígitos"/>
+                    accessibleText="Código de verificación de 8 dígitos" GridPane.rowIndex="1"/>
+                <Label text="Código de verificación" labelFor="$codeField" GridPane.rowIndex="0"/>
                 <Label fx:id="expirationLabel" wrapText="true" styleClass="subtitle"
-                    minHeight="-Infinity" minWidth="0" maxWidth="1.7976931348623157E308"/>
-            </VBox>
+                    minHeight="-Infinity" minWidth="0" maxWidth="1.7976931348623157E308"
+                    GridPane.rowIndex="2"/>
+            </GridPane>
             <Button fx:id="verifyButton" text="Verificar cuenta" defaultButton="true"
                 maxWidth="1.7976931348623157E308" styleClass="button-primary"
                 onAction="#onVerifyCode"/>

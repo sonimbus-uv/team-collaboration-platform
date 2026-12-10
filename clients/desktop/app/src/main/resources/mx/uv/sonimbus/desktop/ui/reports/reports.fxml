@@ -81,8 +81,8 @@
                     <MenuButton fx:id="exportMenuButton" text="Exportar resultado" styleClass="menu-button-primary"
                             accessibleText="Exportar resultado" disable="true">
                         <items>
-                            <MenuItem fx:id="exportPdfMenuItem" text="Guardar PDF" onAction="#onExportPdf"/>
-                            <MenuItem fx:id="exportCsvMenuItem" text="Guardar CSV" onAction="#onExportCsv"/>
+                            <MenuItem text="Guardar PDF" onAction="#onExportPdf"/>
+                            <MenuItem text="Guardar CSV" onAction="#onExportCsv"/>
                         </items>
                     </MenuButton>
                 </FlowPane>
