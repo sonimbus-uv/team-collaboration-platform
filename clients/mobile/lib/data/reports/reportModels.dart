@@ -46,19 +46,29 @@ extension on _Json {
   );
 }
 
+enum ReportExportFormat { csv, pdf }
+
+typedef ReportSnapshot = ({
+  String groupId,
+  String kind,
+  String token,
+  DateTime expiresAt,
+});
+
 sealed class GroupReport {
-  GroupReport.fromJson(_Json json)
+  GroupReport.fromJson(_Json json, [this.snapshot])
     : startDate = json.field<String>('start_date'),
       endDate = json.field<String>('end_date'),
       timeZone = json.field<String>('time_zone');
 
+  final ReportSnapshot? snapshot;
   final String startDate;
   final String endDate;
   final String timeZone;
 }
 
 class MessageReport extends GroupReport {
-  MessageReport.fromJson(super.json)
+  MessageReport.fromJson(super.json, [super.snapshot])
     : collectionStartedAt = json.instant('collection_started_at'),
       days = [
         for (final day in json.field<List>('days').cast<_Json>())
@@ -77,7 +87,7 @@ class MessageReport extends GroupReport {
 }
 
 class ParticipationReport extends GroupReport {
-  ParticipationReport.fromJson(super.json)
+  ParticipationReport.fromJson(super.json, [super.snapshot])
     : coverage = json.coverage,
       observedFrom = json.instant('observed_from'),
       observedUntil = json.instant('observed_until'),
@@ -98,7 +108,7 @@ class ParticipationReport extends GroupReport {
 }
 
 class TaskStateReport extends GroupReport {
-  TaskStateReport.fromJson(super.json)
+  TaskStateReport.fromJson(super.json, [super.snapshot])
     : coverage = json.coverage,
       observedUntil = json.instant('observed_until'),
       statuses = _statuses(json.field<_Json?>('statuses')),

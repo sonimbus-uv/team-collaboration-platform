@@ -23,6 +23,51 @@ class ReportsViewModel extends ChangeNotifier {
   bool loading = false;
   String? error;
   bool canRetry = false;
+  String? exportError;
+  bool exporting = false;
+  bool _copyRejected = false;
+
+  Future<Uint8List?> exportVisible(ReportExportFormat format) async {
+    if (exporting || result == null) return null;
+    final copy = result!.snapshot;
+    if (_copyRejected ||
+        copy == null ||
+        !DateTime.now().isBefore(copy.expiresAt)) {
+      exportError = 'Actualiza la consulta para exportar este reporte.';
+      notifyListeners();
+      return null;
+    }
+    final revision = _revision;
+    exporting = true;
+    exportError = null;
+    notifyListeners();
+    try {
+      final bytes = await _repository.export(copy, format);
+      return revision == _revision ? bytes : null;
+    } on ReportsHttpException catch (e) {
+      if (revision == _revision) {
+        _copyRejected = e.problem == '/problems/invalid-report-snapshot';
+        if (e.statusCode == 401 || e.statusCode == 403) {
+          result = null;
+          error = 'Ya no tienes acceso a este reporte.';
+        } else {
+          exportError = _copyRejected
+              ? 'Actualiza la consulta para exportar este reporte.'
+              : 'No se pudo exportar el reporte.';
+        }
+      }
+    } catch (_) {
+      if (revision == _revision)
+        exportError = 'No se pudo exportar el reporte.';
+    } finally {
+      if (revision == _revision) {
+        exporting = false;
+        notifyListeners();
+      }
+    }
+    return null;
+  }
+
   int _revision = 0;
 
   String? get periodError {
@@ -61,6 +106,9 @@ class ReportsViewModel extends ChangeNotifier {
     loading = false;
     error = null;
     canRetry = false;
+    exporting = false;
+    exportError = null;
+    _copyRejected = false;
     notifyListeners();
   }
 
@@ -71,6 +119,9 @@ class ReportsViewModel extends ChangeNotifier {
     result = null;
     error = null;
     canRetry = false;
+    exporting = false;
+    exportError = null;
+    _copyRejected = false;
     notifyListeners();
     try {
       final allowed = await _checkAccess(groupId);

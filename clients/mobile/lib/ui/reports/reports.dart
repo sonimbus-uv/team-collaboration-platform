@@ -221,6 +221,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 '${report.startDate} al ${report.endDate} · ${report.timeZone}',
               ),
               _resultView(report),
+              if (model.exportError case final message?) Text(message),
             ] else
               const Text(
                 'Elige un tipo de reporte y un periodo, y pulsa Consultar.',
