@@ -4,6 +4,7 @@ import '../../ViewModels/reports/reportsViewModel.dart';
 import '../../data/reports/reportModels.dart';
 import '../../data/reports/reportsRepository.dart';
 import '../theme/app-theme-extension.dart';
+import 'messageReportView.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({
@@ -58,15 +59,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
     ReportType.tasks: 'Tareas por estado',
   };
 
-  String _summary(GroupReport report) => switch (report) {
-    MessageReport(:final total) =>
-      total == null ? 'Sin cobertura' : 'Mensajes: $total',
-    TaskStateReport(:final total) =>
+  Widget _resultView(GroupReport report) => switch (report) {
+    MessageReport() => MessageReportView(report: report),
+    TaskStateReport(:final total) => Text(
       total == null ? 'Sin cobertura' : 'Tareas: $total',
-    ParticipationReport(:final totals) =>
+    ),
+    ParticipationReport(:final totals) => Text(
       totals == null
           ? 'Sin cobertura'
           : 'Mensajes: ${totals.messages} · Tareas creadas: ${totals.tasksCreated} · Cambios de estado: ${totals.taskStatusChanges}',
+    ),
   };
 
   @override
@@ -216,7 +218,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               Text(
                 '${report.startDate} al ${report.endDate} · ${report.timeZone}',
               ),
-              Text(_summary(report)),
+              _resultView(report),
             ] else
               const Text(
                 'Elige un tipo de reporte y un periodo, y pulsa Consultar.',
