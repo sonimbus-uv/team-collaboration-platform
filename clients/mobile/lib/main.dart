@@ -167,7 +167,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
                 reports: _reports,
               ),
               '/notifications': (context) =>
-                  NotificationsScreen(repository: _groups),
+                  NotificationsScreen(repository: _groups, events: _userChannel.events),
               '/profile': (context) =>
                   ProfileScreen(repository: _auth, core: _groups),
               '/group-settings': (context) => GroupSettingsScreen(
