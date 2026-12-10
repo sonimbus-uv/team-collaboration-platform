@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/reports/reportsViewModel.dart';
 import '../theme/app-theme-extension.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -17,33 +18,26 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  String? _selectedReportType = 'Participación por miembro';
-  final List<String> _reportTypes = [
-    'Mensajes por periodo',
-    'Participación por miembro',
-    'Tareas por estado',
-  ];
+  late final model = ReportsViewModel(widget.groupId, widget.checkAccess)
+    ..addListener(_refresh);
 
-  DateTime _startDate = DateTime.now().subtract(const Duration(days: 14));
-  DateTime _endDate = DateTime.now();
-  bool _hasData = false;
-  bool _checkingAccess = false;
+  void _refresh() => setState(() {});
+
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
+  }
 
   Future<void> _selectDate(BuildContext context, bool isStart) async {
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: isStart ? _startDate : _endDate,
+      initialDate: isStart ? model.startDate : model.endDate,
       firstDate: DateTime(2020),
       lastDate: DateTime(2030),
     );
     if (mounted && picked != null) {
-      setState(() {
-        if (isStart) {
-          _startDate = picked;
-        } else {
-          _endDate = picked;
-        }
-      });
+      model.selectDate(picked, isStart: isStart);
     }
   }
 
@@ -52,21 +46,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _onQuery() async {
-    setState(() {
-      _checkingAccess = true;
-      _hasData = false;
-    });
-    try {
-      final allowed = await widget.checkAccess(widget.groupId);
-      if (mounted) setState(() => _hasData = allowed);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo comprobar el acceso al grupo.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _checkingAccess = false);
+    await model.query();
+    if (mounted && model.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(model.error!)),
+      );
     }
   }
 
@@ -99,12 +83,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
           PopupMenuButton<String>(
             icon: Icon(
               Icons.download,
-              color: _hasData
+              color: model.hasData
                   ? colorScheme.primary
                   : colorScheme.onSurfaceVariant,
             ),
             tooltip: 'Exportar reporte',
-            enabled: _hasData,
+            enabled: model.hasData,
             color: colorScheme.surface,
             surfaceTintColor: Colors.transparent,
             offset: const Offset(0, 45),
@@ -185,7 +169,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
-                    initialValue: _selectedReportType,
+                    initialValue: model.selectedType,
                     dropdownColor: colorScheme.surface,
                     iconEnabledColor: colorScheme.onSurfaceVariant,
                     style: TextStyle(
@@ -200,17 +184,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         vertical: 10,
                       ),
                     ),
-                    items: _reportTypes.map((String type) {
+                    items: ReportsViewModel.types.map((String type) {
                       return DropdownMenuItem<String>(
                         value: type,
                         child: Text(type),
                       );
                     }).toList(),
-                    onChanged: (String? newValue) {
-                      setState(() {
-                        _selectedReportType = newValue;
-                      });
-                    },
+                    onChanged: model.selectType,
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -218,7 +198,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       Expanded(
                         child: _buildDateSelector(
                           label: 'Desde',
-                          dateText: _formatDate(_startDate),
+                          dateText: _formatDate(model.startDate),
                           onTap: () => _selectDate(context, true),
                           colorScheme: colorScheme,
                         ),
@@ -227,7 +207,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       Expanded(
                         child: _buildDateSelector(
                           label: 'Hasta',
-                          dateText: _formatDate(_endDate),
+                          dateText: _formatDate(model.endDate),
                           onTap: () => _selectDate(context, false),
                           colorScheme: colorScheme,
                         ),
@@ -247,7 +227,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      onPressed: _checkingAccess ? null : _onQuery,
+                      onPressed: model.checkingAccess ? null : _onQuery,
                       child: const Text(
                         'Consultar',
                         style: TextStyle(
@@ -263,13 +243,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
             const SizedBox(height: 20),
 
             // ================= Resultados / Gráfica =================
-            if (_hasData) ...[
+            if (model.hasData) ...[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Text(
-                      _selectedReportType ?? '',
+                      model.selectedType,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -279,7 +259,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    '${_formatDate(_startDate)} al ${_formatDate(_endDate)}',
+                    '${_formatDate(model.startDate)} al ${_formatDate(model.endDate)}',
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,
@@ -300,7 +280,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 border: Border.all(color: appColors.divider),
               ),
               child: Center(
-                child: _hasData
+                child: model.hasData
                     ? Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -311,7 +291,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Gráfica de $_selectedReportType',
+                            'Gráfica de ${model.selectedType}',
                             style: TextStyle(
                               color: colorScheme.onSurface,
                               fontWeight: FontWeight.w600,
@@ -340,7 +320,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: _hasData
+                child: model.hasData
                     ? SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: DataTable(
