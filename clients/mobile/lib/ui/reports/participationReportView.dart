@@ -1,7 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/reports/reportPresentation.dart';
 import '../../data/reports/reportModels.dart';
 
 class ParticipationReportView extends StatelessWidget {
@@ -23,17 +22,7 @@ class ParticipationReportView extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final unattributed = report.unattributedMessages;
-    final maximum = report.members.fold<int>(unattributed ?? 0, (peak, member) {
-      final counts = member.counts;
-      return math.max(
-        peak,
-        math.max(
-          counts.messages,
-          math.max(counts.tasksCreated, counts.taskStatusChanges),
-        ),
-      );
-    });
-
+    final scale = report.chartScale;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -44,7 +33,7 @@ class ParticipationReportView extends StatelessWidget {
               : 'Cobertura completa',
         ),
         const SizedBox(height: 12),
-        if (maximum == 0)
+        if (scale.maximum == 0)
           const Text('Sin actividad en el intervalo observado.')
         else ...[
           Text('Actividad por participante', style: theme.textTheme.titleSmall),
@@ -54,19 +43,19 @@ class ParticipationReportView extends StatelessWidget {
             _bar(
               _messages,
               member.counts.messages,
-              maximum,
+              scale,
               theme.colorScheme.primary,
             ),
             _bar(
               _created,
               member.counts.tasksCreated,
-              maximum,
+              scale,
               theme.colorScheme.secondary,
             ),
             _bar(
               _changes,
               member.counts.taskStatusChanges,
-              maximum,
+              scale,
               theme.colorScheme.tertiary,
             ),
           ],
@@ -75,7 +64,7 @@ class ParticipationReportView extends StatelessWidget {
             _bar(
               _withoutAuthor,
               unattributed,
-              maximum,
+              scale,
               theme.colorScheme.primary,
             ),
           ],
@@ -115,22 +104,23 @@ class ParticipationReportView extends StatelessWidget {
     );
   }
 
-  Widget _bar(String label, int count, int maximum, Color color) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('$label: $count'),
-        ExcludeSemantics(
-          child: LinearProgressIndicator(
-            value: count / maximum,
-            color: color,
-            minHeight: 6,
-          ),
+  Widget _bar(String label, int count, ReportScale scale, Color color) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$label: $count'),
+            ExcludeSemantics(
+              child: LinearProgressIndicator(
+                value: scale.fraction(count),
+                color: color,
+                minHeight: 6,
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 
   DataRow _row(String label, int messages, int? created, int? changes) =>
       DataRow(

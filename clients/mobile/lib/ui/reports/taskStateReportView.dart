@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/reports/reportPresentation.dart';
 import '../../data/reports/reportModels.dart';
 
 class TaskStateReportView extends StatelessWidget {
@@ -8,20 +9,14 @@ class TaskStateReportView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statuses = report.statuses;
+    final rows = report.stateCounts;
     final total = report.total;
-    if (report.coverage == ReportCoverage.none ||
-        statuses == null ||
-        total == null) {
+    if (rows == null) {
       return const Text('Sin cobertura al cierre del periodo.');
     }
     final partial = report.coverage == ReportCoverage.partial;
     final cutoff = report.observedUntil?.toUtc();
-    final rows = {
-      'Pendientes': statuses.pending,
-      'En progreso': statuses.inProgress,
-      'Terminadas': statuses.done,
-    };
+    final scale = report.chartScale;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -34,9 +29,7 @@ class TaskStateReportView extends StatelessWidget {
         for (final row in rows.entries) ...[
           Text('${row.key}: ${row.value}'),
           ExcludeSemantics(
-            child: LinearProgressIndicator(
-              value: total == 0 ? 0 : row.value / total,
-            ),
+            child: LinearProgressIndicator(value: scale.fraction(row.value)),
           ),
           const SizedBox(height: 8),
         ],

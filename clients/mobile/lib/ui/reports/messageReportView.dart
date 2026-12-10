@@ -1,7 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
+import '../../ViewModels/reports/reportPresentation.dart';
 import '../../data/reports/reportModels.dart';
 
 class MessageReportView extends StatelessWidget {
@@ -18,13 +17,7 @@ class MessageReportView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final maximum = report.days.fold<int>(
-      0,
-      (n, day) => math.max(n, day.count ?? 0),
-    );
-    final hasPartial = report.days.any(
-      (day) => day.coverage == ReportCoverage.partial,
-    );
+    final scale = report.chartScale;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -35,12 +28,10 @@ class MessageReportView extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final day in report.days) _bar(day, maximum, theme),
-            ],
+            children: [for (final day in report.days) _bar(day, scale, theme)],
           ),
         ),
-        if (hasPartial) const Text('* Cobertura parcial'),
+        if (report.hasPartialDays) const Text('* Cobertura parcial'),
         if (report.total == 0)
           const Text('Sin mensajes en el intervalo observado.'),
         const SizedBox(height: 16),
@@ -69,7 +60,7 @@ class MessageReportView extends StatelessWidget {
     );
   }
 
-  Widget _bar(ReportDay day, int maximum, ThemeData theme) {
+  Widget _bar(ReportDay day, ReportScale scale, ThemeData theme) {
     final count = day.count;
     final parts = day.date.split('-');
     final partial = day.coverage == ReportCoverage.partial;
@@ -90,9 +81,7 @@ class MessageReportView extends StatelessWidget {
                   alignment: Alignment.bottomCenter,
                   child: Container(
                     width: 18,
-                    height: count == null || maximum == 0
-                        ? 0
-                        : 90.0 * count / maximum,
+                    height: 90.0 * scale.fraction(count),
                     color: partial
                         ? theme.colorScheme.tertiary
                         : theme.colorScheme.primary,
