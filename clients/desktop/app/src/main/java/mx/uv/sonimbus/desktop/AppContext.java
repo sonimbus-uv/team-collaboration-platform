@@ -18,6 +18,7 @@ import mx.uv.sonimbus.desktop.data.core.CoreVoiceTokenGateway;
 import mx.uv.sonimbus.desktop.data.local.SqliteOutboxStore;
 import mx.uv.sonimbus.desktop.data.logging.AuthLog;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
+import mx.uv.sonimbus.desktop.data.reports.HttpReportGateway;
 import mx.uv.sonimbus.desktop.data.session.Session;
 import mx.uv.sonimbus.desktop.data.session.WindowsRefreshTokenStore;
 import mx.uv.sonimbus.desktop.data.voice.FakeVoiceClient;
@@ -26,6 +27,7 @@ import mx.uv.sonimbus.desktop.domain.google.GoogleService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.password.PasswordService;
 import mx.uv.sonimbus.desktop.domain.registration.RegistrationService;
+import mx.uv.sonimbus.desktop.domain.reports.ReportGateway;
 import mx.uv.sonimbus.desktop.domain.session.SessionService;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
@@ -73,6 +75,7 @@ final class AppContext implements AutoCloseable {
         voice = new VoiceService(new CoreVoiceTokenGateway(coreApi), voiceClient());
         controllers
                 .register(CoreApi.class, coreApi)
+                .register(ReportGateway.class, new HttpReportGateway(config, coreSession))
                 .register(VoiceService.class, voice)
                 .register(RealtimeClient.class, new RealtimeClient(config, coreSession))
                 .register(

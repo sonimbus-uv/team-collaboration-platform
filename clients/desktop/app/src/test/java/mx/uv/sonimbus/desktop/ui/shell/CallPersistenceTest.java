@@ -15,6 +15,7 @@ import javafx.stage.Stage;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.voice.FakeVoiceClient;
+import mx.uv.sonimbus.desktop.domain.reports.ReportGateway;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
@@ -49,6 +50,7 @@ class CallPersistenceTest {
         views = new ViewManager(stage, controllers, new ThemeManager());
         controllers
                 .register(CoreApi.class, core)
+                .register(ReportGateway.class, mock(ReportGateway.class))
                 .register(VoiceService.class, voice)
                 .register(BackgroundTasks.class, new BackgroundTasks(Runnable::run, Platform::runLater));
         views.show(View.MAIN);

@@ -108,6 +108,79 @@ class CoreApiTest {
     }
 
     @Test
+    void projectAndTaskCreationUseGroupAndProjectRoutes() throws ApiException {
+        server.createContext("/api/v1/groups/g1/projects", exchange ->
+                send(exchange, 201, "{\"data\":{\"id\":\"p1\",\"name\":\"Proyecto\"}}"));
+        server.createContext("/api/v1/projects/p1/tasks", exchange ->
+                send(exchange, 201, "{\"data\":{\"id\":\"t1\",\"title\":\"Tarea\",\"status\":\"pending\",\"version\":1}}"));
+        server.createContext("/api/v1/tasks/t1/status", exchange ->
+                send(exchange, 200, "{\"data\":{\"id\":\"t1\",\"status\":\"done\",\"version\":2}}"));
+
+        CoreApi.Project project = api.createProject("g1", "Proyecto", "");
+        assertEquals("POST", requestMethod);
+        assertTrue(requestBody.contains("\"name\":\"Proyecto\""));
+        CoreApi.ProjectTask task = api.createProjectTask(project.id(), "Tarea", "");
+        assertEquals("POST", requestMethod);
+        assertTrue(requestBody.contains("\"title\":\"Tarea\""));
+        assertEquals("done", api.changeTaskStatus(task, "done").status());
+        assertEquals("PUT", requestMethod);
+        assertTrue(requestBody.contains("\"version\":1"));
+    }
+
+    @Test
+    void messageAttachmentLookupContinuesAcrossPagesAndMatchesMessageAndFile() throws ApiException {
+        server.createContext("/api/v1/groups/g1/files", exchange -> {
+            if (exchange.getRequestURI().getRawQuery().contains("before=more")) {
+                send(exchange, 200, """
+                        {"data":[{"message_id":"m1","file_id":"f1","filename":"informe.pdf",
+                                  "media_type":"application/pdf","size_bytes":124}],"next_cursor":null}
+                        """);
+            } else {
+                send(exchange, 200, """
+                        {"data":[{"message_id":"m1","file_id":"other","filename":"otro.pdf"}],"next_cursor":"more"}
+                        """);
+            }
+        });
+        Message message = new Message("m1", "c1", "u1", null, "client", "", null, "f1",
+                "2026-12-09T00:10:00Z", null, false);
+
+        var result = api.describeMessageAttachments("g1", "c1", List.of(message));
+
+        assertEquals("informe.pdf", result.get("m1").filename());
+        assertEquals("application/pdf", result.get("m1").mediaType());
+        assertTrue(requestQuery.contains("channel_id=c1"));
+        assertTrue(requestQuery.contains("from=2026-12-09"));
+    }
+
+    @Test
+    void assignmentSendsSelectedMemberAndClearsWithExplicitNull() throws ApiException {
+        respond(200, "{\"data\":{\"id\":\"t1\",\"version\":3,\"assignee_id\":\"m1\"}}");
+        var task = new CoreApi.ProjectTask("t1", "Tarea", null, "pending", null, 2);
+
+        CoreApi.ProjectTask assigned = api.assignTask(task, "m1");
+        assertEquals("/api/v1/tasks/t1/assignee", requestPath);
+        assertEquals("PUT", requestMethod);
+        assertTrue(requestBody.contains("\"assignee_id\":\"m1\""));
+        assertTrue(requestBody.contains("\"version\":2"));
+
+        api.assignTask(assigned, null);
+        assertTrue(requestBody.contains("\"assignee_id\":null"));
+        assertTrue(requestBody.contains("\"version\":3"));
+    }
+
+    @Test
+    void changesRoleForTheSpecifiedGroupMember() throws ApiException {
+        respond(200, "{\"data\":{\"user_id\":\"u2\",\"display_name\":\"Ana\",\"role\":\"moderator\"}}");
+
+        var updated = api.changeMemberRole("g1", "u2", "moderator");
+
+        assertEquals("PATCH", requestMethod);
+        assertEquals("/api/v1/groups/g1/members/u2", requestPath);
+        assertEquals("{\"role\":\"moderator\"}", requestBody);
+        assertEquals("moderator", updated.role());
+    }
+
+    @Test
     void joinErrorsAreDistinguishedByProblemType() {
         respond(422, problem("invitation-invalid", 422));
         assertEquals(ApiErrorKind.INVALID_INVITATION,

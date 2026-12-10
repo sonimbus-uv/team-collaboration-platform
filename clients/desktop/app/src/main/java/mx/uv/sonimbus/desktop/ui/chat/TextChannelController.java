@@ -5,9 +5,13 @@ import java.time.format.DateTimeFormatter;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javafx.application.Platform;
@@ -15,7 +19,6 @@ import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.Hyperlink;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.ListView;
@@ -28,6 +31,7 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.stage.FileChooser;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.CoreApi.SharedAttachment;
 import mx.uv.sonimbus.desktop.data.core.Message;
 import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
@@ -44,6 +48,7 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
     static final int PAGE_SIZE = 50;
     static final int CONTENT_MAX = 4000;
     private static final long MAX_ATTACHMENT_BYTES = 25_000_000;
+    private static final System.Logger LOG = System.getLogger(TextChannelController.class.getName());
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM, HH:mm")
             .withZone(ZoneId.systemDefault());
 
@@ -51,6 +56,8 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
     private final RealtimeClient realtime;
     private final BackgroundTasks tasks;
     private final OutboxService outbox;
+    private final Map<String, SharedAttachment> attachmentDetails = new HashMap<>();
+    private final Set<String> loadingAttachments = new HashSet<>();
     private ChatTimeline timeline;
     private TextChannelParams params;
     private ChannelConnection connection;
@@ -90,7 +97,8 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
     @FXML
     private void initialize() {
         timeline = new ChatTimeline(messagesList.getItems());
-        messagesList.setCellFactory(list -> new MessageCell(this::discard, this::downloadAttachment));
+        messagesList.setCellFactory(list -> new MessageCell(this::discard, this::downloadAttachment,
+                attachmentDetails));
         messagesList.getItems().addListener((ListChangeListener<ChatEntry>) change ->
                 showEmptyState());
         messageField.setTextFormatter(new TextFormatter<String>(change ->
@@ -129,6 +137,7 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
                 return;
             }
             ChatTimeline.oldestFirst(page.data()).forEach(this::accept);
+            loadAttachmentDetails(page.data());
             scrollToEnd();
             if (target != null) {
                 messagesList.getItems().stream()
@@ -316,6 +325,7 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
                         return;
                     }
                     accept(message);
+                    loadAttachmentDetails(List.of(message));
                     messageField.clear();
                     clearAttachment();
                     setSendingAttachment(false);
@@ -366,6 +376,28 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
         });
     }
 
+    private void loadAttachmentDetails(List<Message> messages) {
+        List<Message> missing = messages.stream()
+                .filter(message -> !message.deleted() && message.fileId() != null
+                        && !attachmentDetails.containsKey(message.id()) && loadingAttachments.add(message.id()))
+                .toList();
+        if (missing.isEmpty()) {
+            return;
+        }
+        TextChannelParams channel = params;
+        tasks.run(() -> core.describeMessageAttachments(channel.group().id(), channel.channel().id(), missing),
+                details -> {
+                    missing.forEach(message -> loadingAttachments.remove(message.id()));
+                    if (!closed && !details.isEmpty()) {
+                        attachmentDetails.putAll(details);
+                        messagesList.refresh();
+                    }
+                }, error -> {
+                    missing.forEach(message -> loadingAttachments.remove(message.id()));
+                    LOG.log(System.Logger.Level.DEBUG, "No se pudieron consultar los adjuntos del chat", error);
+                });
+    }
+
     @FXML
     private void onCancelReply() {
     }
@@ -409,6 +441,7 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
             Platform.runLater(() -> {
                 if (!closed) {
                     accept(message);
+                    loadAttachmentDetails(List.of(message));
                 }
             });
         }
@@ -440,11 +473,14 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
         private final Label author = new Label();
         private final Label time = new Label();
         private final Label text = new Label();
-        private final Hyperlink attachment = new Hyperlink("Descargar archivo adjunto");
+        private final MessageAttachmentCard attachment;
         private final ContextMenu menu = new ContextMenu();
-        private final VBox box = new VBox(2, new HBox(8, author, time), text, attachment);
+        private final VBox box;
+        private final Map<String, SharedAttachment> attachmentDetails;
 
-        MessageCell(Consumer<ChatEntry> onDiscard, Consumer<String> onDownload) {
+        MessageCell(Consumer<ChatEntry> onDiscard, Consumer<String> onDownload,
+                Map<String, SharedAttachment> attachmentDetails) {
+            this.attachmentDetails = attachmentDetails;
             MenuItem discard = new MenuItem("Descartar mensaje");
             discard.setOnAction(event -> {
                 if (getItem() != null) {
@@ -452,12 +488,13 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
                 }
             });
             menu.getItems().add(discard);
-            attachment.setOnAction(event -> {
+            attachment = new MessageAttachmentCard(() -> {
                 ChatEntry entry = getItem();
                 if (entry != null && entry.message() != null && entry.message().fileId() != null) {
                     onDownload.accept(entry.message().fileId());
                 }
             });
+            box = new VBox(4, new HBox(8, author, time), text, attachment);
             author.getStyleClass().add("message-author");
             time.getStyleClass().add("message-time");
             text.setWrapText(true);
@@ -491,6 +528,12 @@ public class TextChannelController implements Parameterized<TextChannelParams> {
             text.setText(entry.isPending() || !entry.message().deleted() ? entry.text() : "Mensaje eliminado");
             boolean hasAttachment = !entry.isPending() && !entry.message().deleted()
                     && entry.message().fileId() != null;
+            if (hasAttachment) {
+                attachment.show(attachmentDetails.get(entry.message().id()));
+            }
+            boolean hasText = text.getText() != null && !text.getText().isBlank();
+            text.setVisible(hasText);
+            text.setManaged(hasText);
             attachment.setVisible(hasAttachment);
             attachment.setManaged(hasAttachment);
             setGraphic(box);
