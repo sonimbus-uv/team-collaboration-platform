@@ -8,7 +8,6 @@ import 'data/core/userChannelRepository.dart';
 
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
@@ -30,9 +29,7 @@ import 'ui/theme/theme-scope.dart';
 import 'data/voice/voiceRepository.dart';
 
 Future<void> main() async {
-  if (kDebugMode &&
-      appFlavor == 'development' &&
-      _SonimbusAppState._authBase == 'https://localhost:8443') {
+  if (appFlavor == 'development') {
     WidgetsFlutterBinding.ensureInitialized();
     final ca = await rootBundle.load('assets/development/gateway-ca.crt');
     SecurityContext.defaultContext.setTrustedCertificatesBytes(
