@@ -1,0 +1,352 @@
+name: expo-backend
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-team_collaboration}
+      POSTGRES_USER: ${POSTGRES_USER:-team_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [backend]
+
+  postgres-init:
+    image: postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-team_collaboration}
+      PGUSER: ${POSTGRES_USER:-team_user}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Configura AUTH_DB_PASSWORD}
+      CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?Configura CORE_DB_PASSWORD para el inicializador compartido}
+      FILES_DB_PASSWORD: ${FILES_DB_PASSWORD:?Configura FILES_DB_PASSWORD para el inicializador compartido}
+      REPORTS_DB_PASSWORD: ${REPORTS_DB_PASSWORD:?Configura REPORTS_DB_PASSWORD para el inicializador compartido}
+    command: ["sh", "/database/init.sh"]
+    volumes:
+      - ../database/postgres:/database:ro
+    networks: [backend]
+
+  scylladb:
+    image: scylladb/scylla:${SCYLLA_VERSION:-2026.3.4}
+    restart: unless-stopped
+    command:
+      - --smp
+      - "${SCYLLA_SMP:-1}"
+      - --memory
+      - "${SCYLLA_MEMORY:-750M}"
+      - --reserve-memory
+      - "${SCYLLA_RESERVE_MEMORY:-250M}"
+      - --overprovisioned
+      - "1"
+      - --developer-mode
+      - "1"
+    volumes:
+      - scylla_data:/var/lib/scylla
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    mem_limit: ${SCYLLA_MEM_LIMIT:-1200m}
+    networks: [backend]
+
+  scylla-init:
+    image: scylladb/scylla:${SCYLLA_VERSION:-2026.3.4}
+    restart: "no"
+    depends_on:
+      scylladb:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ../database/scylla
+        target: /cql
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        for f in /cql/0*.cql; do
+        echo "Aplicando $$f" && cqlsh scylladb 9042 -f "$$f" || exit 1;
+        done
+    networks: [backend]
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change_this_minio_password}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - backend
+
+  # Bucket de archivos (T-05). Idempotente; termina al crearlo o si ya existe.
+  minio-init:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change_this_minio_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-sonimbus-files}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null &&
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+    networks:
+      - backend
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    restart: unless-stopped
+    hostname: rabbitmq
+    mem_limit: 512m
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - type: bind
+        source: ./rabbitmq/rabbitmq.conf
+        target: /etc/rabbitmq/conf.d/20-sonimbus.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+    networks:
+      backend: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.6
+        aliases: [expo-rabbitmq]
+
+  rabbitmq-init:
+    image: curlimages/curl:8.14.1
+    restart: "no"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:-rabbitadmin}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
+      RABBITMQ_AUTH_PASSWORD: ${RABBITMQ_AUTH_PASSWORD:?Define RABBITMQ_AUTH_PASSWORD en infrastructure/.env}
+      RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:?Define RABBITMQ_CORE_PASSWORD en infrastructure/.env}
+      RABBITMQ_FILES_PASSWORD: ${RABBITMQ_FILES_PASSWORD:?Configura RABBITMQ_FILES_PASSWORD}
+      RABBITMQ_REPORTS_PASSWORD: ${RABBITMQ_REPORTS_PASSWORD:?Configura RABBITMQ_REPORTS_PASSWORD}
+    entrypoint: ["sh", "/init/init.sh"]
+    volumes:
+      - type: bind
+        source: ./rabbitmq/init.sh
+        target: /init/init.sh
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./rabbitmq/definitions.json
+        target: /init/definitions.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - backend
+
+  livekit:
+    image: livekit/livekit-server:${LIVEKIT_VERSION:-v1.13.7}
+    profiles:
+      - voice
+    restart: unless-stopped
+    network_mode: host
+    command: ["--config", "/etc/livekit/livekit.yaml"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-}: ${LIVEKIT_API_SECRET:-}"
+    volumes:
+      - type: bind
+        source: ./livekit/livekit.yaml
+        target: /etc/livekit/livekit.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+
+  core:
+    image: ${CORE_IMAGE:-ghcr.io/sonimbus-uv/team-collaboration-platform/core:${EXPO_IMAGE_TAG:-stable}}
+    pull_policy: always
+    restart: unless-stopped
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      scylla-init:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: ecto://core_service:${CORE_DB_PASSWORD:?Define CORE_DB_PASSWORD en infrastructure/.env}@postgres:5432/${POSTGRES_DB:-team_collaboration}
+      SECRET_KEY_BASE: ${CORE_SECRET_KEY_BASE:?Define CORE_SECRET_KEY_BASE en infrastructure/.env}
+      CORE_JWT_ISSUER: ${CORE_JWT_ISSUER:?Define CORE_JWT_ISSUER en infrastructure/.env}
+      CORE_JWKS_URL: ${CORE_JWKS_URL:-https://auth-gateway:8445/.well-known/jwks.json}
+      CORE_JWKS_CA_FILE: /run/auth-ca/ca.crt
+      CORE_CONSUMERS_ENABLED: "true"
+      CORE_AMQP_URL: ${CORE_AMQP_URL:-amqp://core_service:${RABBITMQ_CORE_PASSWORD:?Configura RABBITMQ_CORE_PASSWORD}@rabbitmq:5672}
+      CORE_SESSION_CHECK_URL: https://auth-gateway:8444/internal/v1/sessions/check
+      CORE_SESSION_CHECK_TOKEN_FILE: /run/core-auth/session-check
+      CORE_PROFILE_AUTH_MANAGED: "true"
+      CORE_SCYLLA_NODES: scylladb:9042
+      CORE_REPORTS_AMQP_URL: ${CORE_REPORTS_AMQP_URL:-amqp://core_service:${RABBITMQ_CORE_PASSWORD:?Configura RABBITMQ_CORE_PASSWORD}@rabbitmq:5672}
+      CORE_REPORTS_INTERNAL_IP: 172.30.254.3
+      CORE_REPORTS_GATEWAY_IP: 172.30.254.2
+      CORE_REPORTS_INTERNAL_CERT_FILE: /run/core-pki/core.crt
+      CORE_REPORTS_INTERNAL_KEY_FILE: /run/core-pki/core.key
+      CORE_REPORTS_TOKEN_HASH_FILE: /run/core-reports/credential.sha256
+      CORE_FILES_CHECK_IP: 172.30.252.3
+      CORE_FILES_CHECK_GATEWAY_IP: 172.30.252.2
+      CORE_FILES_CHECK_CERT_PATH: /run/core-pki/core.crt
+      CORE_FILES_CHECK_KEY_PATH: /run/core-pki/core.key
+      CORE_FILES_TOKEN_HASH_FILE: /run/core-files/credential.sha256
+      CORE_FILES_ATTACHMENT_URL: https://auth-gateway:8447
+      CORE_FILES_ATTACHMENT_TOKEN_FILE: /run/core-attachment/credential
+      CORE_FILES_ATTACHMENT_CA_FILE: /run/auth-ca/ca.crt
+      CORE_WS_ALLOWED_ORIGINS: ${CORE_WS_ALLOWED_ORIGINS:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+    volumes:
+      - ${AUTH_PKI_DIR:?Configura AUTH_PKI_DIR}/public:/run/auth-ca:ro
+      - ${AUTH_PKI_DIR:?Configura AUTH_PKI_DIR}/core:/run/core-pki:ro
+      - ${CORE_SESSION_CHECK_TOKEN_FILE:?Configura CORE_SESSION_CHECK_TOKEN_FILE}:/run/core-auth/session-check:ro
+      - ${CORE_FILES_TOKEN_HASH_FILE:?Configura CORE_FILES_TOKEN_HASH_FILE}:/run/core-files/credential.sha256:ro
+      - ${CORE_FILES_ATTACHMENT_TOKEN_FILE:?Configura CORE_FILES_ATTACHMENT_TOKEN_FILE}:/run/core-attachment/credential:ro
+      - ${CORE_REPORTS_TOKEN_HASH_FILE:?Configura CORE_REPORTS_TOKEN_HASH_FILE}:/run/core-reports/credential.sha256:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      backend: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.3
+      core_gateway:
+        ipv4_address: 172.30.252.3
+        aliases: [core-upstream, core-public-upstream]
+      reports_core_gateway:
+        ipv4_address: 172.30.254.3
+        aliases: [reports-core-upstream]
+
+  files:
+    extends:
+      file: compose.files-runtime.yaml
+      service: files
+    image: ${FILES_IMAGE:-ghcr.io/sonimbus-uv/team-collaboration-platform/files:${EXPO_IMAGE_TAG:-stable}}
+    pull_policy: always
+    environment:
+      FILES_AMQP_URL: ${FILES_AMQP_URL:-amqp://files_service:${RABBITMQ_FILES_PASSWORD:?Configura RABBITMQ_FILES_PASSWORD}@rabbitmq:5672}
+    depends_on:
+      rabbitmq-init:
+        condition: service_completed_successfully
+
+  reports:
+    image: ${REPORTS_IMAGE:-ghcr.io/sonimbus-uv/team-collaboration-platform/reports:${EXPO_IMAGE_TAG:-stable}}
+    pull_policy: always
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      REPORTS_DB_HOST: postgres
+      REPORTS_DB_NAME: ${POSTGRES_DB:-team_collaboration}
+      REPORTS_DB_PASSWORD: ${REPORTS_DB_PASSWORD:?Configura REPORTS_DB_PASSWORD}
+      REPORTS_AMQP_URL: ${REPORTS_AMQP_URL:-amqp://reports_service:${RABBITMQ_REPORTS_PASSWORD:?Configura RABBITMQ_REPORTS_PASSWORD}@rabbitmq:5672}
+      REPORTS_AMQP_MANAGED_TOPOLOGY: "true"
+      REPORTS_TIME_ZONE: ${REPORTS_TIME_ZONE:-America/Mexico_City}
+      REPORTS_EXPORT_SECRET: ${REPORTS_EXPORT_SECRET:?Configura REPORTS_EXPORT_SECRET}
+      REPORTS_AUTH_INTERNAL_URL: https://auth-gateway:8444
+      REPORTS_AUTH_JWKS_URL: https://auth-gateway:8445/.well-known/jwks.json
+      REPORTS_AUTH_JWT_ISSUER: ${CORE_JWT_ISSUER:?Configura CORE_JWT_ISSUER}
+      REPORTS_AUTH_SERVICE_TOKEN_FILE: /run/reports-auth/credential
+      REPORTS_AUTH_CA_FILE: /run/reports-ca/ca.crt
+      REPORTS_CORE_INTERNAL_URL: https://auth-gateway:8448
+      REPORTS_CORE_SERVICE_TOKEN_FILE: /run/reports-core/credential
+      REPORTS_CORE_CA_FILE: /run/reports-ca/ca.crt
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        bin/sonimbus_reports eval 'SonimbusReports.Release.migrate()'
+        exec bin/sonimbus_reports start
+    volumes:
+      - ${AUTH_PKI_DIR:?Configura AUTH_PKI_DIR}/public:/run/reports-ca:ro
+      - ${REPORTS_AUTH_TOKEN_FILE:?Configura REPORTS_AUTH_TOKEN_FILE}:/run/reports-auth/credential:ro
+      - ${REPORTS_CORE_TOKEN_FILE:?Configura REPORTS_CORE_TOKEN_FILE}:/run/reports-core/credential:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3004/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      backend: {}
+      auth_consumers:
+        ipv4_address: 172.30.251.5
+
+networks:
+  backend:
+  auth_consumers:
+    external: true
+    name: sonimbus-expo-transit
+  core_gateway:
+    name: sonimbus-expo-core-gateway
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.252.0/29
+  files_gateway:
+    name: sonimbus-expo-files-gateway
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.253.0/29
+  reports_core_gateway:
+    name: sonimbus-expo-reports-core-gateway
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.254.0/29
+
+volumes:
+  postgres_data:
+  scylla_data:
+  minio_data:
+  rabbitmq_data:

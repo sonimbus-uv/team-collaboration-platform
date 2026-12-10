@@ -1,0 +1,49 @@
+name: Expo Compose
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/compose.*.yaml'
+      - 'gateway/nginx/**'
+      - '.github/workflows/expo-compose.yml'
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve the Expo Compose configurations
+        working-directory: infrastructure
+        run: |
+          set -euo pipefail
+          env_file="$RUNNER_TEMP/expo.env"
+          auth_runtime="$RUNNER_TEMP/expo-auth-runtime.env"
+          touch "$auth_runtime"
+          grep -hEo '\$\{[A-Z0-9_]+:\?' compose.expo-auth.yaml compose.expo-backend.yaml \
+            compose.auth.yaml compose.files-runtime.yaml |
+            sed -e 's/^${//' -e 's/:?$//' |
+            sort -u |
+            awk '{ print $0 "=expo-ci" }' > "$env_file"
+          image_tag="sha-$GITHUB_SHA"
+          printf 'AUTH_IMAGE=example.invalid/auth:ci\nAUTH_RUNTIME_ENV=%s\nEXPO_IMAGE_TAG=%s\n' \
+            "$auth_runtime" "$image_tag" >> "$env_file"
+          docker compose --env-file "$env_file" -f compose.expo-auth.yaml config --quiet
+          docker compose --env-file "$env_file" -f compose.expo-backend.yaml config --format json |
+            jq -e --arg tag "$image_tag" '
+              [.services.core, .services.files, .services.reports] |
+              all(has("build") | not) and
+              all(.image | startswith("ghcr.io/") and endswith(":" + $tag))
+            '
+          docker compose --env-file "$env_file" -f compose.expo-backend.yaml \
+            -f compose.expo-backend.local.yaml config --format json |
+            jq -e '
+              [.services.core, .services.files, .services.reports] |
+              all(has("build")) and all(.image | endswith(":local"))
+            '
