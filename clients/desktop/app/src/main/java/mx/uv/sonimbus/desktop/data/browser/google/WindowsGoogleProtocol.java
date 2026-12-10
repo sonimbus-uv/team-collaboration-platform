@@ -3,15 +3,13 @@ package mx.uv.sonimbus.desktop.data.browser.google;
 import mx.uv.sonimbus.desktop.domain.google.GoogleError;
 import mx.uv.sonimbus.desktop.domain.google.GoogleException;
 
-import java.io.File;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 public final class WindowsGoogleProtocol {
     public void register() throws GoogleException {
@@ -61,15 +59,18 @@ public final class WindowsGoogleProtocol {
                 + "\"\r\n";
     }
 
-    static String launchCommand() {
+    static String launchCommand() throws IOException {
         Path java = Path.of(System.getProperty("java.home"), "bin", "javaw.exe").toAbsolutePath();
-        String classpath =
-                Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                        .map(entry -> Path.of(entry).toAbsolutePath().normalize().toString())
-                        .collect(Collectors.joining(File.pathSeparator));
+        Path callbackClasses;
+        try {
+            callbackClasses = Path.of(GoogleCallbackLauncher.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI()).toAbsolutePath();
+        } catch (URISyntaxException | IllegalArgumentException failure) {
+            throw new IOException("Could not locate the Google callback launcher", failure);
+        }
         return quote(java.toString())
                 + " -cp "
-                + quote(classpath)
+                + quote(callbackClasses.toString())
                 + " "
                 + GoogleCallbackLauncher.class.getName()
                 + " \"%1\"";

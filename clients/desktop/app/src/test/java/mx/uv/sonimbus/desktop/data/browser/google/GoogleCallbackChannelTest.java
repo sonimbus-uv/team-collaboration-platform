@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
+import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -21,6 +22,7 @@ import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 class GoogleCallbackChannelTest {
     @TempDir Path directory;
@@ -107,13 +109,24 @@ class GoogleCallbackChannelTest {
     }
 
     @Test
-    void protocolLaunchCommandQuotesPathsAndDoesNotUseShell() {
+    void protocolLaunchCommandQuotesPathsAndDoesNotUseShell() throws Exception {
         String command = WindowsGoogleProtocol.launchCommand();
         assertTrue(command.startsWith("\""));
         assertTrue(command.endsWith("\"%1\""));
         assertTrue(command.contains(GoogleCallbackLauncher.class.getName()));
         assertFalse(command.contains("cmd.exe"));
         assertFalse(command.contains("powershell"));
+        assertFalse(command.contains("javafx-controls"));
+    }
+
+    @Test
+    void retriesTheSameAuthorizationUriWhenDefaultBrowserFails() throws IOException {
+        URI authorization = URI.create("https://auth.example.test/api/v1/auth/google/authorize?ticket=" + CODE);
+        AtomicReference<URI> fallback = new AtomicReference<>();
+        WindowsBrowser.open(authorization, ignored -> {
+            throw new IOException("Shell did not open the browser");
+        }, fallback::set);
+        assertEquals(authorization, fallback.get());
     }
 
     private URI callback(UUID id) {

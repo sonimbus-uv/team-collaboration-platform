@@ -16,6 +16,7 @@ public enum GoogleError {
     NETWORK,
     UNCERTAIN,
     BROWSER,
+    CALLBACK_UNAVAILABLE,
     PLATFORM,
     BUSY
 }

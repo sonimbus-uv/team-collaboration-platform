@@ -7,7 +7,6 @@ import mx.uv.sonimbus.desktop.domain.google.GoogleBrowser;
 import mx.uv.sonimbus.desktop.domain.google.GoogleError;
 import mx.uv.sonimbus.desktop.domain.google.GoogleException;
 
-import java.awt.Desktop;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,9 +25,7 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
         if (cancelled.getAsBoolean()) {
             throw new GoogleException(GoogleError.CANCELLED);
         }
-        try (GoogleCallbackChannel active =
-                        new GoogleCallbackChannel(
-                                attempt.attemptId(), GoogleCallbackChannel.directory())) {
+        try (GoogleCallbackChannel active = openCallback(attempt)) {
             channel = active;
             if (cancelled.getAsBoolean()) {
                 throw new GoogleException(GoogleError.CANCELLED);
@@ -56,19 +53,27 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
                 throw known;
             }
             throw new GoogleException(GoogleError.INVALID_RESPONSE, null, failed.getCause());
-        } catch (IOException | UnsupportedOperationException | SecurityException failure) {
-            throw new GoogleException(GoogleError.BROWSER, null, failure);
         } finally {
             channel = null;
         }
     }
 
-    private void openBrowser(GoogleAttempt attempt) throws IOException, GoogleException {
-        if (!Desktop.isDesktopSupported()
-                || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-            throw new GoogleException(GoogleError.BROWSER);
+    private GoogleCallbackChannel openCallback(GoogleAttempt attempt) throws GoogleException {
+        try {
+            return new GoogleCallbackChannel(attempt.attemptId(), GoogleCallbackChannel.directory());
+        } catch (IOException | SecurityException failure) {
+            AuthLog.unexpectedFailure("google-callback-setup", failure);
+            throw new GoogleException(GoogleError.CALLBACK_UNAVAILABLE, null, failure);
         }
-        Desktop.getDesktop().browse(attempt.authorizationUrl());
+    }
+
+    private void openBrowser(GoogleAttempt attempt) throws GoogleException {
+        try {
+            WindowsBrowser.open(attempt.authorizationUrl());
+        } catch (IOException failure) {
+            AuthLog.unexpectedFailure("google-browser-open", failure);
+            throw new GoogleException(GoogleError.BROWSER, null, failure);
+        }
     }
 
     @Override
