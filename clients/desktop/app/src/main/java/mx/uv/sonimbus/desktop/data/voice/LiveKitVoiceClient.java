@@ -35,6 +35,7 @@ import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
 
 public final class LiveKitVoiceClient implements VoiceClient {
 
+    private static final System.Logger LOG = System.getLogger(LiveKitVoiceClient.class.getName());
     private static final long CONNECT_TIMEOUT_SECONDS = 15;
     private static final String CAMERA_TRACK = "camera";
     private static final int CAMERA_WIDTH = 640;
@@ -122,6 +123,7 @@ public final class LiveKitVoiceClient implements VoiceClient {
                 current.client.setCameraEnabled(enabled);
             }
         } catch (RuntimeException | LinkageError e) {
+            LOG.log(System.Logger.Level.WARNING, "No se pudo cambiar el estado de la cámara", e);
             throw new VoiceException(VoiceError.CAMERA_UNAVAILABLE, e);
         }
         current.cameraEnabled = enabled;

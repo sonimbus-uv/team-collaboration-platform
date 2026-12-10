@@ -18,7 +18,7 @@ public final class VoiceMessages {
     public static final String CAMERA_ON = "Activar cámara";
     public static final String CAMERA_OFF = "Apagar cámara";
     public static final String CAMERA_UNAVAILABLE =
-            "No se pudo usar la cámara. Comprueba que esté conectada y que ninguna otra aplicación la ocupe.";
+            "No se pudo usar la cámara. Revisa los permisos de cámara y cierra las aplicaciones que la estén usando.";
 
     private VoiceMessages() {
     }

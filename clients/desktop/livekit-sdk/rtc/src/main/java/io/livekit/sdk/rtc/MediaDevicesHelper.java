@@ -133,44 +133,50 @@ public class MediaDevicesHelper {
    */
   public LocalVideoTrack createVideoTrack(
       String deviceId, String name, int width, int height, int frameRate) {
-    VideoDeviceSource videoSource = null;
+    List<VideoDevice> devices = MediaDevices.getVideoCaptureDevices();
+    if (devices.isEmpty()) {
+      throw new IllegalStateException("No video capture device available");
+    }
+
+    if (deviceId != null) {
+      int index = Integer.parseInt(deviceId);
+      if (index >= 0 && index < devices.size()) {
+        return openCamera(devices.get(index), name, width, height, frameRate);
+      }
+    }
+
+    IllegalStateException unavailable = new IllegalStateException("No camera could start capture");
+    for (VideoDevice device : devices) {
+      try {
+        return openCamera(device, name, width, height, frameRate);
+      } catch (IllegalStateException failure) {
+        unavailable.addSuppressed(failure);
+      }
+    }
+    throw unavailable;
+  }
+
+  private LocalVideoTrack openCamera(
+      VideoDevice device, String name, int width, int height, int frameRate) {
+    VideoDeviceSource videoSource = new VideoDeviceSource();
     try {
-      List<VideoDevice> devices = MediaDevices.getVideoCaptureDevices();
-      if (devices.isEmpty()) {
-        throw new IllegalStateException("No video capture device available");
-      }
-
-      int deviceIndex = 0;
-      if (deviceId != null) {
-        deviceIndex = Integer.parseInt(deviceId);
-        if (deviceIndex < 0 || deviceIndex >= devices.size()) {
-          deviceIndex = 0;
-        }
-      }
-
-      VideoDevice selectedDevice = devices.get(deviceIndex);
-
-      // Create capability with desired resolution
       VideoCaptureCapability capability = new VideoCaptureCapability(width, height, frameRate);
-
-      videoSource = new VideoDeviceSource();
-      videoSource.setVideoCaptureDevice(selectedDevice);
+      videoSource.setVideoCaptureDevice(device);
       videoSource.setVideoCaptureCapability(capability);
-      videoSource.start();
+      LocalVideoTrack.setCaptureRunning(videoSource, true);
 
       // Use same ID for native track and LocalVideoTrack so server cid matches
       String trackId = "video-" + UUID.randomUUID();
       VideoTrack nativeTrack = factory.createVideoTrack(trackId, videoSource);
 
       return new LocalVideoTrack(trackId, name, nativeTrack, width, height, videoSource);
-    } catch (Exception e) {
-      if (videoSource != null) {
+    } catch (RuntimeException failure) {
+      try {
         videoSource.dispose();
+      } catch (RuntimeException cleanupFailure) {
+        failure.addSuppressed(cleanupFailure);
       }
-      if (e instanceof IllegalStateException) {
-        throw (IllegalStateException) e;
-      }
-      throw new IllegalStateException("Failed to create video track: " + e.getMessage(), e);
+      throw new IllegalStateException("Could not create a camera track", failure);
     }
   }
 
