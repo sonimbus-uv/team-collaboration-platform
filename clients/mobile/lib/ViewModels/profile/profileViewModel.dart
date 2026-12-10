@@ -13,6 +13,56 @@ class ProfileViewModel extends ChangeNotifier {
 
   final AuthRepository _repository;
   bool _disposed = false;
+  AuthProfile? profile;
+  String? profileMessage;
+  bool profileBusy = false;
+
+  Future<bool> loadProfile() => _runProfileAction(_repository.profile);
+
+  Future<bool> saveProfile(String input, String? avatar) async {
+    if (profileBusy || profile == null) return false;
+    final name = input.trim();
+    if (name.isEmpty || name.runes.length > 100) {
+      profileMessage = 'Escribe un nombre de 1 a 100 caracteres.';
+      notifyListeners();
+      return false;
+    }
+    if (name.runes.any((c) => c < 32 || (c >= 127 && c <= 159))) {
+      profileMessage = 'El nombre contiene caracteres de control.';
+      notifyListeners();
+      return false;
+    }
+    return _runProfileAction(
+      () => _repository.updateProfile(name, avatar),
+      success: 'Perfil actualizado.',
+    );
+  }
+
+  Future<bool> _runProfileAction(
+    Future<AuthProfile> Function() action, {
+    String? success,
+  }) async {
+    if (profileBusy) return false;
+    profileBusy = true;
+    profileMessage = null;
+    notifyListeners();
+    try {
+      final profile = await action();
+      if (_disposed) return false;
+      this.profile = profile;
+      profileMessage = success;
+      return true;
+    } on Exception {
+      profileMessage = success == null
+          ? 'No se pudo cargar el perfil.'
+          : 'No se pudo guardar el perfil.';
+      return false;
+    } finally {
+      profileBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   bool isLoggingOut = false;
   String? logoutError;
 
