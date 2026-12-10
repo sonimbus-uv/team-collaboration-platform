@@ -3,7 +3,14 @@ import 'package:flutter/material.dart';
 import '../theme/app-theme-extension.dart';
 
 class ReportsScreen extends StatefulWidget {
-  const ReportsScreen({super.key});
+  const ReportsScreen({
+    super.key,
+    required this.groupId,
+    required this.checkAccess,
+  });
+
+  final String groupId;
+  final Future<bool> Function(String groupId) checkAccess;
 
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
@@ -20,6 +27,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   DateTime _startDate = DateTime.now().subtract(const Duration(days: 14));
   DateTime _endDate = DateTime.now();
   bool _hasData = false;
+  bool _checkingAccess = false;
 
   Future<void> _selectDate(BuildContext context, bool isStart) async {
     final DateTime? picked = await showDatePicker(
@@ -28,7 +36,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2030),
     );
-    if (picked != null) {
+    if (mounted && picked != null) {
       setState(() {
         if (isStart) {
           _startDate = picked;
@@ -43,10 +51,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
-  void _onQuery() {
+  Future<void> _onQuery() async {
     setState(() {
-      _hasData = true;
+      _checkingAccess = true;
+      _hasData = false;
     });
+    try {
+      final allowed = await widget.checkAccess(widget.groupId);
+      if (mounted) setState(() => _hasData = allowed);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo comprobar el acceso al grupo.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checkingAccess = false);
+    }
   }
 
   @override
@@ -226,7 +247,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      onPressed: _onQuery,
+                      onPressed: _checkingAccess ? null : _onQuery,
                       child: const Text(
                         'Consultar',
                         style: TextStyle(

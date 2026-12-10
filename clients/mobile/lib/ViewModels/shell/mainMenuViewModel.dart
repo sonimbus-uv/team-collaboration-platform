@@ -8,6 +8,25 @@ class MainMenuViewModel extends GroupOperationViewModel {
   List<Map<String, dynamic>> groups = [], channels = [];
   String? channelError;
   int _selection = 0;
+
+  bool get canViewReports => groupId != null && groups.any(
+    (group) => group['id'] == groupId && group['role'] == 'admin',
+  );
+
+  Future<bool> refreshReportAccess(String id) async {
+    if (groupId != id || !canViewReports) return false;
+    final selection = _selection;
+    final updated = await _repository!.groups();
+    if (selection != _selection) return false;
+    groups = updated;
+    if (!groups.any((group) => group['id'] == id)) {
+      await select(null);
+      return false;
+    }
+    changed();
+    return canViewReports;
+  }
+
   Future<bool> load({String? preferredId}) => run(() async {
     final repository = _repository;
     if (repository == null) return;

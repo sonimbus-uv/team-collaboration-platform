@@ -58,7 +58,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
       )
     else
       const Center(child: Text('Selecciona un grupo para ver sus proyectos.')),
-    const ReportsScreen(),
+    if (model.canViewReports)
+      ReportsScreen(
+        key: ValueKey(model.groupId),
+        groupId: model.groupId!,
+        checkAccess: model.refreshReportAccess,
+      )
+    else
+      Center(
+        child: Text(
+          model.groupId == null
+              ? 'Selecciona un grupo para ver sus reportes.'
+              : 'Solo los administradores pueden consultar los reportes del grupo.',
+        ),
+      ),
   ];
 
   @override
@@ -323,13 +336,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     colorScheme,
                     appColors,
                   ),
-                  _buildSidebarItem(
-                    'Reportes',
-                    3,
-                    Icons.bar_chart_outlined,
-                    colorScheme,
-                    appColors,
-                  ),
+                  if (model.canViewReports)
+                    _buildSidebarItem(
+                      'Reportes',
+                      3,
+                      Icons.bar_chart_outlined,
+                      colorScheme,
+                      appColors,
+                    ),
                 ],
               ),
             ),
