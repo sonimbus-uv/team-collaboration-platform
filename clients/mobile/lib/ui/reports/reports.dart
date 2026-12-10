@@ -204,9 +204,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
             if (model.loading)
               const LinearProgressIndicator()
-            else if (model.error case final error?)
-              Text(error)
-            else if (model.result case final report?) ...[
+            else if (model.error case final error?) ...[
+              Semantics(liveRegion: true, child: Text(error)),
+              if (model.canRetry)
+                TextButton.icon(
+                  onPressed: model.query,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar'),
+                ),
+            ] else if (model.result case final report?) ...[
               Text(
                 _labels[model.selectedType]!,
                 style: theme.textTheme.titleMedium,

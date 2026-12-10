@@ -90,6 +90,30 @@ void main() {
     model.selectDate(DateTime(2026, 12, 3), isStart: false);
     expect(model.result, isNull);
   });
+  for (final failure in [
+    const ReportsHttpException(503),
+    TimeoutException('offline'),
+  ]) {
+    test('retries the same filters after ${failure.runtimeType}', () async {
+      final repo = TestReports();
+      final model = ReportsViewModel('g', (_) async => true, repo);
+      addTearDown(model.dispose);
+      final first = model.query();
+      await Future<void>.delayed(Duration.zero);
+      repo.replies.single.completeError(failure);
+      await first;
+      expect(model.canRetry, isTrue);
+      expect(model.result, isNull);
+      final retry = model.query();
+      expect(model.canRetry, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.calls.last, repo.calls.first);
+      repo.replies.last.complete(report);
+      await retry;
+      expect(model.error, isNull);
+      expect(model.result, same(report));
+    });
+  }
   test('a denied group never reaches Reports', () async {
     final repo = TestReports();
     final model = ReportsViewModel('g', (_) async => false, repo);
@@ -108,6 +132,7 @@ void main() {
       repo.replies.single.completeError(const ReportsHttpException(403));
       await first;
       expect(model.error, contains('rol'));
+      expect(model.canRetry, isFalse);
       final retry = model.query();
       expect(model.error, isNull);
       await Future<void>.delayed(Duration.zero);

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 
 import '../../data/reports/reportModels.dart';
@@ -18,6 +22,7 @@ class ReportsViewModel extends ChangeNotifier {
   GroupReport? result;
   bool loading = false;
   String? error;
+  bool canRetry = false;
   int _revision = 0;
 
   String? get periodError {
@@ -55,6 +60,7 @@ class ReportsViewModel extends ChangeNotifier {
     result = null;
     loading = false;
     error = null;
+    canRetry = false;
     notifyListeners();
   }
 
@@ -64,6 +70,7 @@ class ReportsViewModel extends ChangeNotifier {
     loading = true;
     result = null;
     error = null;
+    canRetry = false;
     notifyListeners();
     try {
       final allowed = await _checkAccess(groupId);
@@ -81,16 +88,30 @@ class ReportsViewModel extends ChangeNotifier {
       if (revision == _revision) result = report;
     } on ReportsHttpException catch (e) {
       if (revision == _revision) {
+        canRetry =
+            e.statusCode >= 500 || e.statusCode == 429 || e.statusCode == 408;
         error = switch (e.statusCode) {
-          401 => 'Tu sesión terminó.',
+          401 => 'No se pudo autorizar la consulta con la sesión actual.',
           403 => 'Tu rol no permite consultar estos reportes.',
           400 => 'Revisa el grupo y el periodo de consulta.',
-          _ => 'Reports no está disponible. Intenta de nuevo.',
+          429 => 'Demasiadas consultas. Espera un momento antes de reintentar.',
+          _ => 'Reports no está disponible.',
         };
       }
-    } catch (_) {
-      if (revision == _revision)
-        error = 'No se pudo consultar el reporte. Intenta de nuevo.';
+    } catch (failure) {
+      if (revision == _revision) {
+        canRetry =
+            failure is TimeoutException ||
+            failure is SocketException ||
+            failure is http.ClientException;
+        error = switch (failure) {
+          TimeoutException() => 'Se agotó el tiempo de espera de la consulta.',
+          SocketException() || http.ClientException() =>
+            'No se pudo conectar. Comprueba tu conexión.',
+          FormatException() => 'Reports devolvió una respuesta inválida.',
+          _ => 'No se pudo consultar el reporte.',
+        };
+      }
     } finally {
       if (revision == _revision) {
         loading = false;
