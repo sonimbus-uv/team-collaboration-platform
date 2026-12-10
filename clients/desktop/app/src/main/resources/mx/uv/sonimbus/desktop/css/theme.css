@@ -834,6 +834,130 @@
     -fx-font-size: 14px;
 }
 
+.message-attachment {
+    -fx-background-color: -sn-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -sn-accent -sn-border -sn-border -sn-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 2 1 1 1;
+    -fx-padding: 9 10;
+}
+
+.message-attachment-format {
+    -fx-alignment: center;
+    -fx-min-width: 58;
+    -fx-padding: 8 5;
+    -fx-background-color: -sn-hover;
+    -fx-background-radius: 5;
+    -fx-text-fill: -sn-accent;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.message-attachment-name {
+    -fx-text-fill: -sn-text;
+    -fx-font-weight: bold;
+}
+
+.message-attachment-size {
+    -fx-text-fill: -sn-text-muted;
+    -fx-font-size: 12px;
+}
+
+.report-filters {
+    -fx-background-color: -sn-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -sn-border;
+    -fx-border-radius: 8;
+    -fx-padding: 12;
+}
+
+.action-with-field {
+    -fx-min-height: 44;
+    -fx-pref-height: 44;
+    -fx-max-height: 44;
+}
+
+.member-actions-menu {
+    -fx-min-width: 118;
+    -fx-pref-height: 34;
+    -fx-padding: 0;
+}
+
+.member-actions-menu > .label {
+    -fx-padding: 0 5 0 10;
+    -fx-text-fill: -sn-text;
+}
+
+.member-actions-menu > .arrow-button {
+    -fx-padding: 0 10 0 3;
+}
+
+.report-summary {
+    -fx-background-color: -sn-surface;
+    -fx-background-radius: 10;
+    -fx-border-color: -sn-border;
+    -fx-border-radius: 10;
+    -fx-padding: 16;
+}
+
+.report-metric {
+    -fx-background-color: -sn-bg;
+    -fx-background-radius: 7;
+    -fx-border-color: -sn-divider;
+    -fx-border-radius: 7;
+    -fx-min-width: 144;
+    -fx-padding: 10 14;
+}
+
+.report-metric-value {
+    -fx-text-fill: -sn-text;
+    -fx-font-size: 24px;
+    -fx-font-weight: bold;
+}
+
+.report-table .column-header .label,
+.report-cell-value {
+    -fx-text-fill: -sn-text;
+}
+
+.report-chart {
+    -fx-padding: 12 14 6 10;
+}
+
+.report-chart .axis {
+    -fx-tick-label-fill: -sn-text;
+    -fx-tick-label-font-size: 12px;
+}
+
+.report-chart .axis-label {
+    -fx-text-fill: -sn-text-muted;
+}
+
+.report-chart .chart-plot-background {
+    -fx-background-color: -sn-surface;
+}
+
+.report-chart .chart-horizontal-grid-lines {
+    -fx-stroke: -sn-divider;
+}
+
+.report-chart .default-color0.chart-bar {
+    -fx-bar-fill: -sn-accent;
+}
+
+.data-table.report-table .column-header {
+    -fx-size: 50;
+}
+
+.data-table.report-table .table-row-cell.report-total {
+    -fx-background-color: -sn-hover;
+}
+
+.data-table.report-table .report-total .report-cell-value {
+    -fx-font-weight: bold;
+}
+
 .message-pending {
     -fx-text-fill: -sn-text-muted;
     -fx-font-size: 14px;

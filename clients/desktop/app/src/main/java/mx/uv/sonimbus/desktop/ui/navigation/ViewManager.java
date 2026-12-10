@@ -107,13 +107,24 @@ public final class ViewManager {
 
     public void showTextForm(TextFormDialogController.Copy copy,
             BiConsumer<TextFormDialogController, String> onSubmit) {
+        openTextForm(copy, form -> form.configure(copy, input -> onSubmit.accept(form, input)));
+    }
+
+    public void showTextFormWithDescription(TextFormDialogController.Copy copy, int maxText, int maxDescription,
+            BiConsumer<TextFormDialogController, TextFormDialogController.Input> onSubmit) {
+        openTextForm(copy, form -> form.configureWithDescription(
+                copy, maxText, maxDescription, input -> onSubmit.accept(form, input)));
+    }
+
+    private void openTextForm(TextFormDialogController.Copy copy,
+            java.util.function.Consumer<TextFormDialogController> configure) {
         if (!authenticated.getAsBoolean()) {
             show(View.LOGIN);
             return;
         }
         FXMLLoader loader = loadFxml("common/text-form-dialog.fxml");
         TextFormDialogController form = loader.getController();
-        form.configure(copy, input -> onSubmit.accept(form, input));
+        configure.accept(form);
         showModal(loader.getRoot(), copy.title());
     }
 

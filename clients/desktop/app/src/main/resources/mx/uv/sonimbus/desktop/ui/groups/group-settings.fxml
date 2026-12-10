@@ -247,18 +247,25 @@
                                     <Region HBox.hgrow="ALWAYS"/>
                                     <GridPane vgap="4">
                                         <TextField fx:id="memberSearchField"
-                                            promptText="Nombre o correo" prefWidth="260"
-                                            accessibleText="Buscar miembro"
-                                            onAction="#onSearchMember" GridPane.rowIndex="1"/>
+                                            promptText="Nombre del miembro" prefWidth="200"
+                                            accessibleText="Buscar miembro" GridPane.rowIndex="1"/>
                                         <Label text="Buscar miembro" labelFor="$memberSearchField"
                                             styleClass="filter-label" GridPane.rowIndex="0"/>
                                     </GridPane>
+                                    <Button fx:id="refreshMembersButton" text="Actualizar"
+                                        styleClass="button-secondary, button-compact" onAction="#onRefreshMembers"/>
+                                </HBox>
+
+                                <HBox fx:id="memberNoticeBox" spacing="8" alignment="CENTER_LEFT"
+                                    visible="false" managed="false" minHeight="-Infinity">
+                                    <Label fx:id="memberNoticeIcon"/>
+                                    <Label fx:id="memberNoticeLabel" wrapText="true" minWidth="0"/>
                                 </HBox>
 
                                 <TableView fx:id="membersTable" styleClass="data-table"
                                     accessibleText="Miembros del grupo" VBox.vgrow="ALWAYS">
                                     <columnResizePolicy>
-                                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS"/>
                                     </columnResizePolicy>
                                     <placeholder>
                                         <Label text="Sin miembros que mostrar"
@@ -270,7 +277,7 @@
                                         <TableColumn fx:id="memberRoleColumn" text="Rol"
                                             prefWidth="200" sortable="false"/>
                                         <TableColumn fx:id="memberActionsColumn" text="Acciones"
-                                            prefWidth="220" sortable="false"/>
+                                            prefWidth="170" minWidth="148" sortable="false"/>
                                     </columns>
                                 </TableView>
 
@@ -284,43 +291,9 @@
                         </content>
                     </Tab>
 
-                    <!-- ================= Moderación (CU-15), sin prototipo ================= -->
                     <Tab fx:id="moderationTab" text="Moderación">
                         <content>
-                            <VBox spacing="14">
-                                <padding>
-                                    <Insets top="20" right="28" bottom="20" left="28"/>
-                                </padding>
-
-                                <Label fx:id="blockedCountLabel" text="BLOQUEADOS (0)"
-                                    styleClass="section-heading"/>
-                                <Label
-                                    text="Un miembro bloqueado no puede volver a unirse con una invitación. Para expulsar o bloquear a alguien usa la pestaña «Miembros y roles»."
-                                    styleClass="section-subtitle" wrapText="true"
-                                    minHeight="-Infinity" minWidth="0"
-                                    maxWidth="1.7976931348623157E308"/>
-
-                                <TableView fx:id="blockedTable" styleClass="data-table"
-                                    accessibleText="Miembros bloqueados" VBox.vgrow="ALWAYS">
-                                    <columnResizePolicy>
-                                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
-                                    </columnResizePolicy>
-                                    <placeholder>
-                                        <Label text="No hay miembros bloqueados"
-                                            styleClass="empty-state"/>
-                                    </placeholder>
-                                    <columns>
-                                        <TableColumn fx:id="blockedMemberColumn" text="Miembro"
-                                            prefWidth="300"/>
-                                        <TableColumn fx:id="blockedDateColumn" text="Bloqueado el"
-                                            prefWidth="140"/>
-                                        <TableColumn fx:id="blockedByColumn" text="Bloqueado por"
-                                            prefWidth="180"/>
-                                        <TableColumn fx:id="blockedActionsColumn" text="Acciones"
-                                            prefWidth="160" sortable="false"/>
-                                    </columns>
-                                </TableView>
-                            </VBox>
+                            <fx:include fx:id="groupModeration" source="group-moderation.fxml"/>
                         </content>
                     </Tab>
                 </tabs>

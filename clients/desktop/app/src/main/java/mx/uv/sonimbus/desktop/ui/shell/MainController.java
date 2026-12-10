@@ -31,12 +31,15 @@ import mx.uv.sonimbus.desktop.domain.voice.VoiceListener;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
 import mx.uv.sonimbus.desktop.ui.chat.TextChannelParams;
+import mx.uv.sonimbus.desktop.ui.groups.GroupSettingsController;
+import mx.uv.sonimbus.desktop.ui.projects.ProjectsController;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
 import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.Initials;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.files.SharedFilesController;
+import mx.uv.sonimbus.desktop.ui.reports.ReportsController;
 import mx.uv.sonimbus.desktop.ui.groups.GroupDialogParams;
 import mx.uv.sonimbus.desktop.ui.navigation.ContentHost;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
@@ -224,6 +227,7 @@ public class MainController implements Navigable, ContentHost {
         createTextChannelButton.setDisable(!selected || !group.isAdmin());
         createVoiceChannelButton.setDisable(!selected || !group.isAdmin());
         groupSettingsButton.setDisable(!selected);
+        reportsButton.setDisable(!selected || !group.isAdmin());
     }
 
     @FXML
@@ -262,7 +266,22 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onOpenGroupSettings() {
-        viewManager.showContent(View.GROUP_SETTINGS);
+        if (currentGroup != null) {
+            viewManager.showContent(View.GROUP_SETTINGS,
+                    new GroupSettingsController.Params(currentGroup, this::applyGroupSettings));
+        }
+    }
+
+    private void applyGroupSettings(Group group) {
+        if (currentGroup == null || !currentGroup.id().equals(group.id())) {
+            return;
+        }
+        currentGroup = group;
+        int selectedIndex = groupsList.getSelectionModel().getSelectedIndex();
+        if (selectedIndex >= 0 && groupsList.getItems().get(selectedIndex).id().equals(group.id())) {
+            groupsList.getItems().set(selectedIndex, group);
+        }
+        showGroupActions(group);
     }
 
 
@@ -350,12 +369,17 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onShowProjects() {
-        viewManager.showContent(View.PROJECTS);
+        if (currentGroup != null) {
+            viewManager.showContent(View.PROJECTS, currentGroup);
+        }
     }
 
     @FXML
     private void onShowReports() {
-        viewManager.showContent(View.REPORTS);
+        Group group = currentGroup;
+        if (group != null && group.isAdmin()) {
+            viewManager.showContent(View.REPORTS, new ReportsController.Params(group.id()));
+        }
     }
 
     @FXML
