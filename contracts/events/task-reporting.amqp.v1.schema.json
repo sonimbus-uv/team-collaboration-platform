@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Task reporting events v1 (RabbitMQ)",
+  "type": "object",
+  "required": ["type", "version", "event_id", "payload"],
+  "properties": {
+    "version": {"const": 1},
+    "event_id": {"$ref": "#/$defs/uuid"}
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "type": {"const": "task.reporting_baseline"},
+        "payload": {
+          "type": "object",
+          "required": ["group_id", "observed_at", "tasks"],
+          "properties": {
+            "group_id": {"$ref": "#/$defs/uuid"},
+            "observed_at": {"$ref": "#/$defs/utc"},
+            "tasks": {"type": "array", "items": {"$ref": "#/$defs/taskState"}}
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {"const": "task.reporting_updated"},
+        "payload": {
+          "allOf": [
+            {"$ref": "#/$defs/taskState"},
+            {
+              "type": "object",
+              "required": ["group_id", "actor_id", "occurred_at", "operation"],
+              "properties": {
+                "group_id": {"$ref": "#/$defs/uuid"},
+                "actor_id": {"$ref": "#/$defs/uuid"},
+                "occurred_at": {"$ref": "#/$defs/utc"},
+                "operation": {"enum": ["created", "status_changed", "archived", "deleted", "restored"]}
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {"type": "string", "format": "uuid"},
+    "utc": {"type": "string", "format": "date-time", "pattern": "(?:Z|\\+00:00)$"},
+    "taskState": {
+      "type": "object",
+      "required": ["task_id", "task_version", "status"],
+      "properties": {
+        "task_id": {"$ref": "#/$defs/uuid"},
+        "task_version": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "status": {"enum": ["pending", "in_progress", "done"]}
+      }
+    }
+  }
+}

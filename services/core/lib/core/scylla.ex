@@ -27,10 +27,13 @@ defmodule Core.Scylla do
          {:ok, result} <- Xandra.Cluster.execute(__MODULE__, prepared, params) do
       {:ok, result}
     else
-      {:error, error} ->
-        Logger.error("fallo de ScyllaDB: #{error_kind(error)}")
-        {:error, :unavailable}
+      {:error, error} -> unavailable(error)
     end
+  end
+
+  defp unavailable(error) do
+    Logger.error("fallo de ScyllaDB: #{error_kind(error)}")
+    {:error, :unavailable}
   end
 
   defp error_kind(%Xandra.Error{reason: reason}), do: inspect(reason)

@@ -29,7 +29,7 @@ config :core, CoreWeb.Endpoint,
 # Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
-  metadata: [:request_id]
+  metadata: [:request_id, :operation, :event_id, :event_type, :group_id, :reason]
 
 # El token del WebSocket puede llegar como parámetro: no debe quedar en los
 # registros.

@@ -1,6 +1,8 @@
 {
   "vhosts": [
-    { "name": "/" }
+    {
+      "name": "/"
+    }
   ],
   "exchanges": [
     {
@@ -20,6 +22,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "reports.dead_letters",
+      "type": "fanout",
+      "internal": false,
+      "arguments": {},
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false
     }
   ],
   "queues": [
@@ -39,7 +50,9 @@
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
-      "arguments": { "x-queue-type": "classic" }
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     },
     {
       "name": "files.session-revoked.v1",
@@ -57,7 +70,9 @@
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
-      "arguments": { "x-queue-type": "classic" }
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     },
     {
       "name": "core.user-updated.v1",
@@ -75,7 +90,25 @@
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
-      "arguments": { "x-queue-type": "classic" }
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "reports.messages.v1",
+      "arguments": {
+        "x-dead-letter-exchange": "reports.dead_letters"
+      },
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false
+    },
+    {
+      "name": "reports.messages.failed",
+      "arguments": {},
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false
     }
   ],
   "bindings": [
@@ -125,6 +158,38 @@
       "destination": "core.user-updated.v1.dlq",
       "destination_type": "queue",
       "routing_key": "core.user-updated.v1",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events",
+      "destination": "reports.messages.v1",
+      "routing_key": "message.created",
+      "vhost": "/",
+      "destination_type": "queue",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events",
+      "destination": "reports.messages.v1",
+      "routing_key": "task.reporting_baseline",
+      "vhost": "/",
+      "destination_type": "queue",
+      "arguments": {}
+    },
+    {
+      "source": "sonimbus.events",
+      "destination": "reports.messages.v1",
+      "routing_key": "task.reporting_updated",
+      "vhost": "/",
+      "destination_type": "queue",
+      "arguments": {}
+    },
+    {
+      "source": "reports.dead_letters",
+      "destination": "reports.messages.failed",
+      "routing_key": "",
+      "vhost": "/",
+      "destination_type": "queue",
       "arguments": {}
     }
   ]

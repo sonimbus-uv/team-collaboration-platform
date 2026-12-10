@@ -4,8 +4,8 @@ defmodule Core.Projects do
   alias Core.Authorization
   alias Core.Community
   alias Core.Community.{Group, Member}
-  alias Core.Projects.Project
-  alias Core.Repo
+  alias Core.Projects.{Project, Task}
+  alias Core.{Repo, TaskReporting}
 
   def list_projects(group_id, user_id, archived? \\ false) do
     with {:ok, group, _role} <- Community.get_group_for_member(group_id, user_id) do
@@ -55,19 +55,39 @@ defmodule Core.Projects do
   end
 
   def archive_project(project_id, user_id, attrs) do
-    with {:ok, project, group, role} <- fetch_for_member(project_id, user_id),
-         :ok <- Authorization.authorize(group.id, role, :manage_projects),
-         :ok <- require_writable_group(group),
-         :ok <- require_active(project),
-         :ok <- confirm_open_tasks(project, attrs) do
-      project |> Ecto.Changeset.change(archived_at: DateTime.utc_now()) |> Repo.update()
+    with {:ok, _project, group, _role} <- fetch_for_member(project_id, user_id) do
+      TaskReporting.transact(group.id, fn stream ->
+        with {:ok, project, current_group, role} <- fetch_for_member(project_id, user_id),
+             :ok <- Authorization.authorize(current_group.id, role, :manage_projects),
+             :ok <- require_writable_group(current_group),
+             :ok <- require_active(project),
+             :ok <- confirm_open_tasks(project, attrs) do
+          archive_with_tasks(project, stream, user_id)
+        end
+      end)
+    end
+  end
+
+  defp archive_with_tasks(project, stream, actor_id) do
+    archived_at = TaskReporting.next_event_at(stream)
+
+    with {:ok, archived} <-
+           project |> Ecto.Changeset.change(archived_at: archived_at) |> Repo.update(),
+         {_count, tasks} <-
+           Repo.update_all(
+             from(task in Task, where: task.project_id == ^project.id, select: task),
+             set: [updated_at: archived_at],
+             inc: [version: 1]
+           ),
+         :ok <- TaskReporting.record(stream, tasks, actor_id, :archived, archived_at) do
+      {:ok, archived}
     end
   end
 
   defp confirm_open_tasks(project, attrs) do
     open =
       Repo.aggregate(
-        from(t in Core.Projects.Task, where: t.project_id == ^project.id and t.status != :done),
+        from(t in Task, where: t.project_id == ^project.id and t.status != :done),
         :count
       )
 
