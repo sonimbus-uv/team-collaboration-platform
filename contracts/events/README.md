@@ -71,8 +71,10 @@ El [esquema de `session.revoked` v1](session.revoked.v1.schema.json) no admite `
 |---|---|---|---|
 | [`session.revoked` v1](session.revoked.md) | Auth | Core, Files | Diseño #35; implementación e integración pendientes |
 | [`user.updated` v1](user.updated.md) | Auth | Core, Files, Reports | Candidato; Auth aún no lo publica |
-| `message.created` | Core | Reports | Por definir |
-| [`task.updated` v1](task.updated.md#por-rabbitmq) | Core | Reports | Candidato; mismo `payload` que el evento WebSocket |
+| [`message.created` v1](message.created.amqp.md) | Core | Reports | Publicación e ingesta implementadas |
+| [`task.updated` v1](task.updated.md#por-rabbitmq) | Core | Consumidores del contrato de Core | Encolado en la outbox de Core. |
+| [`task.reporting_updated` v1](../reports/task-activity.md) | Core | Reports | Consumidor implementado. Productor pendiente en Core. |
+| [`task.reporting_baseline` v1](../reports/task-activity.md) | Core | Reports | Consumidor implementado. Instantánea inicial pendiente en Core. |
 | [`member.joined` v1](member.joined.md) | Core | Reports | Candidato; sin publicador hasta tener RabbitMQ |
 
 Ver las reglas en [`contracts/README.md`](../README.md).

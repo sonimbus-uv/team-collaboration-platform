@@ -52,10 +52,44 @@ if config_env() in [:dev, :prod] do
   config :core, CoreWeb.Endpoint, check_origin: ws_origins
 end
 
+if config_env() != :test and System.get_env("CORE_REPORTS_INTERNAL_IP") do
+  {:ok, ip} =
+    :inet.parse_ipv4_address(String.to_charlist(System.fetch_env!("CORE_REPORTS_INTERNAL_IP")))
+
+  {:ok, gateway_ip} =
+    "CORE_REPORTS_GATEWAY_IP"
+    |> System.fetch_env!()
+    |> String.to_charlist()
+    |> :inet.parse_ipv4_address()
+
+  {:ok, <<_::256>> = credential_digest} =
+    "CORE_REPORTS_TOKEN_HASH_FILE"
+    |> System.fetch_env!()
+    |> File.read!()
+    |> String.trim()
+    |> Base.decode16(case: :mixed)
+
+  config :core, CoreWeb.ReportsAccess,
+    credential_digest: credential_digest,
+    gateway_ip: gateway_ip,
+    listener: [
+      plug: CoreWeb.ReportsAccess,
+      scheme: :https,
+      ip: ip,
+      port: String.to_integer(System.get_env("CORE_REPORTS_INTERNAL_PORT", "3442")),
+      certfile: System.fetch_env!("CORE_REPORTS_INTERNAL_CERT_FILE"),
+      keyfile: System.fetch_env!("CORE_REPORTS_INTERNAL_KEY_FILE")
+    ]
+end
+
 # ScyllaDB (D-05): nodos como "host:puerto", separados por comas.
 config :core, Core.Scylla,
   nodes: System.get_env("CORE_SCYLLA_NODES", "localhost:9042") |> String.split(",", trim: true),
   keyspace: System.get_env("CORE_SCYLLA_KEYSPACE", "sonimbus_core")
+
+if config_env() != :test and System.get_env("CORE_REPORTS_AMQP_URL") not in [nil, ""] do
+  config :core, Core.Messaging.ReportsPublisher, System.fetch_env!("CORE_REPORTS_AMQP_URL")
+end
 
 if System.get_env("CORE_CONSUMERS_ENABLED") == "true" do
   config :core, Core.Events,

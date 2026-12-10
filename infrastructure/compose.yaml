@@ -50,6 +50,43 @@ services:
     networks:
       - backend
 
+  reports:
+    profiles:
+      - reports
+    build:
+      context: ..
+      dockerfile: services/reports/Dockerfile
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      REPORTS_AMQP_URL: ${REPORTS_AMQP_URL:-amqp://reports_service:${RABBITMQ_REPORTS_PASSWORD:-}@rabbitmq:5672}
+      REPORTS_AMQP_MANAGED_TOPOLOGY: "true"
+      REPORTS_DB_HOST: postgres
+      REPORTS_DB_NAME: ${POSTGRES_DB:-team_collaboration}
+      REPORTS_DB_PASSWORD: ${REPORTS_DB_PASSWORD:?Define REPORTS_DB_PASSWORD en infrastructure/.env}
+      REPORTS_TIME_ZONE: ${REPORTS_TIME_ZONE:-America/Mexico_City}
+      REPORTS_EXPORT_SECRET: ${REPORTS_EXPORT_SECRET:-}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        bin/sonimbus_reports eval 'SonimbusReports.Release.migrate()'
+        exec bin/sonimbus_reports start
+    ports:
+      - "127.0.0.1:${REPORTS_HTTP_PORT:-3004}:3004"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:3004/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
   redis:
     image: redis:8-alpine
     restart: unless-stopped
@@ -233,6 +270,7 @@ services:
     image: rabbitmq:4.1-management-alpine
     profiles:
       - broker
+      - reports
     restart: unless-stopped
     hostname: rabbitmq
     mem_limit: 512m
@@ -263,6 +301,7 @@ services:
     image: curlimages/curl:8.14.1
     profiles:
       - broker
+      - reports
     restart: "no"
     depends_on:
       rabbitmq:
@@ -272,6 +311,7 @@ services:
       RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:?Define RABBITMQ_ADMIN_PASSWORD en infrastructure/.env}
       RABBITMQ_AUTH_PASSWORD: ${RABBITMQ_AUTH_PASSWORD:?Define RABBITMQ_AUTH_PASSWORD en infrastructure/.env}
       RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:?Define RABBITMQ_CORE_PASSWORD en infrastructure/.env}
+      RABBITMQ_REPORTS_PASSWORD: ${RABBITMQ_REPORTS_PASSWORD:-}
     entrypoint: ["sh", "/init/init.sh"]
     volumes:
       - type: bind
@@ -314,7 +354,8 @@ services:
 
   core:
     build:
-      context: ../services/core
+      context: ..
+      dockerfile: services/core/Dockerfile
     image: sonimbus-core:local
     profiles:
       - core
@@ -330,6 +371,7 @@ services:
       CORE_JWT_ISSUER: ${CORE_JWT_ISSUER:?Define CORE_JWT_ISSUER en infrastructure/.env}
       CORE_JWKS_URL: ${CORE_JWKS_URL:-https://auth-gateway:8445/.well-known/jwks.json}
       CORE_SCYLLA_NODES: scylladb:9042
+      CORE_REPORTS_AMQP_URL: ${CORE_REPORTS_AMQP_URL:-}
       CORE_WS_ALLOWED_ORIGINS: ${CORE_WS_ALLOWED_ORIGINS:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
@@ -362,7 +404,7 @@ networks:
 
 volumes:
   postgres_data:
+  rabbitmq_data:
   redis_data:
   scylla_data:
   minio_data:
-  rabbitmq_data:

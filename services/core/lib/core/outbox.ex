@@ -14,12 +14,20 @@ defmodule Core.Outbox do
   end
 
   def pending(limit \\ 100) when is_integer(limit) and limit > 0 do
-    Repo.all(
-      from e in Event,
-        where: is_nil(e.published_at),
-        order_by: [asc: e.occurred_at, asc: e.event_id],
-        limit: ^limit
-    )
+    Repo.all(pending_query(limit))
+  end
+
+  def pending_types(types, limit) do
+    pending_query(limit)
+    |> where([event], event.type in ^types)
+    |> Repo.all()
+  end
+
+  defp pending_query(limit) do
+    from event in Event,
+      where: is_nil(event.published_at),
+      order_by: [asc: event.occurred_at, asc: event.event_id],
+      limit: ^limit
   end
 
   def mark_published(event_id, at \\ DateTime.utc_now()) do

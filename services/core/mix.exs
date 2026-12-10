@@ -39,6 +39,8 @@ defmodule Core.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      {:sonimbus_access_tokens, path: "../shared/access_tokens"},
+      {:amqp, "~> 4.3"},
       {:phoenix, "~> 1.8.16"},
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},
