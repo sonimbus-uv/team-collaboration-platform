@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'data/groups/groupRepository.dart';
 import 'data/groups/groupApiClient.dart';
+import 'data/core/userChannelRepository.dart';
 
 import 'dart:io';
 
@@ -42,8 +43,9 @@ Future<void> main() async {
 }
 
 class SonimbusApp extends StatefulWidget {
-  const SonimbusApp({super.key, this.authRepository});
+  const SonimbusApp({super.key, this.authRepository, this.userChannel});
   final AuthRepository? authRepository;
+  final UserChannelRepository? userChannel;
 
   @override
   State<SonimbusApp> createState() => _SonimbusAppState();
@@ -59,10 +61,14 @@ class _SonimbusAppState extends State<SonimbusApp> {
     defaultValue: _authBase,
   );
   final _navigator = GlobalKey<NavigatorState>();
+  late final UserChannelRepository _userChannel;
+  late final StreamSubscription<AuthSession?> _channelSession;
   late final StreamSubscription<void> _ended;
   @override
   void initState() {
     super.initState();
+    _userChannel = widget.userChannel ?? UserChannelRepository(Uri.parse(_coreBase), _auth.restoreSession, _auth.checkRejectedToken);
+    _channelSession = _auth.sessionChanges.listen(_userChannel.setSession);
     _ended = _auth.sessionEnded.listen((_) {
       if (mounted)
         _navigator.currentState?.pushNamedAndRemoveUntil(
@@ -108,6 +114,8 @@ class _SonimbusAppState extends State<SonimbusApp> {
 
   @override
   void dispose() {
+    _channelSession.cancel();
+    if (widget.userChannel == null) _userChannel.dispose();
     _ended.cancel();
     if (widget.authRepository == null) _auth.dispose();
     _client.close();

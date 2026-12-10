@@ -12,6 +12,8 @@ class _Repository extends Fake implements AuthRepository {
   int logoutCalls = 0;
   final ended = StreamController<void>.broadcast();
   @override
+  Stream<AuthSession?> get sessionChanges => const Stream.empty();
+  @override
   Stream<void> get sessionEnded => ended.stream;
   AuthSession? restored;
 
