@@ -1,41 +1,54 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
+import '../../ViewModels/reports/reportsViewModel.dart';
+import '../../data/reports/reportModels.dart';
+import '../../data/reports/reportsRepository.dart';
 import '../theme/app-theme-extension.dart';
+import 'messageReportView.dart';
+import 'taskStateReportView.dart';
+import 'participationReportView.dart';
 
 class ReportsScreen extends StatefulWidget {
-  const ReportsScreen({super.key});
+  const ReportsScreen({
+    super.key,
+    required this.groupId,
+    required this.repository,
+    required this.checkAccess,
+  });
+
+  final String groupId;
+  final ReportsRepository repository;
+  final Future<bool> Function(String groupId) checkAccess;
 
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  String? _selectedReportType = 'Participación por miembro';
-  final List<String> _reportTypes = [
-    'Mensajes por periodo',
-    'Participación por miembro',
-    'Tareas por estado',
-  ];
+  late final model = ReportsViewModel(
+    widget.groupId,
+    widget.checkAccess,
+    widget.repository,
+  )..addListener(_refresh);
 
-  DateTime _startDate = DateTime.now().subtract(const Duration(days: 14));
-  DateTime _endDate = DateTime.now();
-  bool _hasData = false;
+  void _refresh() => setState(() {});
+
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
+  }
 
   Future<void> _selectDate(BuildContext context, bool isStart) async {
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: isStart ? _startDate : _endDate,
+      initialDate: isStart ? model.startDate : model.endDate,
       firstDate: DateTime(2020),
       lastDate: DateTime(2030),
     );
-    if (picked != null) {
-      setState(() {
-        if (isStart) {
-          _startDate = picked;
-        } else {
-          _endDate = picked;
-        }
-      });
+    if (mounted && picked != null) {
+      model.selectDate(picked, isStart: isStart);
     }
   }
 
@@ -43,11 +56,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
-  void _onQuery() {
-    setState(() {
-      _hasData = true;
-    });
-  }
+  static const _labels = {
+    ReportType.messages: 'Mensajes por periodo',
+    ReportType.participation: 'Participación por miembro',
+    ReportType.tasks: 'Tareas por estado',
+  };
+
+  Widget _resultView(GroupReport report) => switch (report) {
+    MessageReport() => MessageReportView(report: report),
+    TaskStateReport() => TaskStateReportView(report: report),
+    ParticipationReport() => ParticipationReportView(report: report),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -74,69 +93,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
             color: colorScheme.onSurface,
           ),
         ),
-        actions: [
-          PopupMenuButton<String>(
-            icon: Icon(
-              Icons.download,
-              color: _hasData
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant,
-            ),
-            tooltip: 'Exportar reporte',
-            enabled: _hasData,
-            color: colorScheme.surface,
-            surfaceTintColor: Colors.transparent,
-            offset: const Offset(0, 45),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: appColors.divider),
-            ),
-            onSelected: (String value) {
-              // TODO: Lógica para exportar PDF o CSV (CU-30)
-            },
-            itemBuilder: (BuildContext menuContext) => <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'pdf',
-                child: ListTile(
-                  leading: Icon(
-                    Icons.picture_as_pdf_outlined,
-                    size: 20,
-                    color: colorScheme.primary,
-                  ),
-                  title: Text(
-                    'PDF (.pdf)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-              PopupMenuItem<String>(
-                value: 'csv',
-                child: ListTile(
-                  leading: Icon(
-                    Icons.table_chart_outlined,
-                    size: 20,
-                    color: colorScheme.primary,
-                  ),
-                  title: Text(
-                    'CSV (.csv)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
@@ -163,8 +119,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedReportType,
+                  DropdownButtonFormField<ReportType>(
+                    initialValue: model.selectedType,
                     dropdownColor: colorScheme.surface,
                     iconEnabledColor: colorScheme.onSurfaceVariant,
                     style: TextStyle(
@@ -179,17 +135,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         vertical: 10,
                       ),
                     ),
-                    items: _reportTypes.map((String type) {
-                      return DropdownMenuItem<String>(
+                    items: ReportType.values.map((type) {
+                      return DropdownMenuItem<ReportType>(
                         value: type,
-                        child: Text(type),
+                        child: Text(_labels[type]!),
                       );
                     }).toList(),
-                    onChanged: (String? newValue) {
-                      setState(() {
-                        _selectedReportType = newValue;
-                      });
-                    },
+                    onChanged: model.selectType,
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -197,7 +149,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       Expanded(
                         child: _buildDateSelector(
                           label: 'Desde',
-                          dateText: _formatDate(_startDate),
+                          dateText: _formatDate(model.startDate),
                           onTap: () => _selectDate(context, true),
                           colorScheme: colorScheme,
                         ),
@@ -206,13 +158,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       Expanded(
                         child: _buildDateSelector(
                           label: 'Hasta',
-                          dateText: _formatDate(_endDate),
+                          dateText: _formatDate(model.endDate),
                           onTap: () => _selectDate(context, false),
                           colorScheme: colorScheme,
                         ),
                       ),
                     ],
                   ),
+                  if (model.periodError case final message?) ...[
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message,
+                        style: TextStyle(color: colorScheme.error),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -226,7 +188,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      onPressed: _onQuery,
+                      onPressed: model.canQuery ? model.query : null,
                       child: const Text(
                         'Consultar',
                         style: TextStyle(
@@ -241,147 +203,57 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ),
             const SizedBox(height: 20),
 
-            // ================= Resultados / Gráfica =================
-            if (_hasData) ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      _selectedReportType ?? '',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
+            if (model.loading)
+              const LinearProgressIndicator()
+            else if (model.error case final error?) ...[
+              Semantics(liveRegion: true, child: Text(error)),
+              if (model.canRetry)
+                TextButton.icon(
+                  onPressed: model.query,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar'),
+                ),
+            ] else if (model.result case final report?) ...[
+              Text(
+                _labels[model.selectedType]!,
+                style: theme.textTheme.titleMedium,
+              ),
+              Text(
+                '${report.startDate} al ${report.endDate} · ${report.timeZone}',
+              ),
+              if (!kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android &&
+                  report.snapshot != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: PopupMenuButton<ReportExportFormat>(
+                    tooltip: 'Exportar reporte',
+                    enabled: !model.exporting,
+                    icon: const Icon(Icons.download),
+                    onSelected: (format) async {
+                      final saved = await model.saveVisible(format);
+                      if (mounted && saved == true) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Reporte guardado.')),
+                        );
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      for (final format in ReportExportFormat.values)
+                        PopupMenuItem(
+                          value: format,
+                          child: Text(format.name.toUpperCase()),
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${_formatDate(_startDate)} al ${_formatDate(_endDate)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                ),
+              if (model.exporting) const LinearProgressIndicator(),
+              _resultView(report),
+              if (model.exportError case final message?) Text(message),
+            ] else
+              const Text(
+                'Elige un tipo de reporte y un periodo, y pulsa Consultar.',
               ),
-              const SizedBox(height: 12),
-            ],
-
-            // Contenedor de la gráfica
-            Container(
-              height: 220,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colorScheme.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: appColors.divider),
-              ),
-              child: Center(
-                child: _hasData
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.bar_chart,
-                            size: 48,
-                            color: colorScheme.primary,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Gráfica de $_selectedReportType',
-                            style: TextStyle(
-                              color: colorScheme.onSurface,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        'Elige un tipo de reporte y un periodo, y pulsa Consultar',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: 14,
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // ================= Tabla de datos =================
-            Container(
-              decoration: BoxDecoration(
-                color: colorScheme.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: appColors.divider),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: _hasData
-                    ? SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          headingRowColor: WidgetStateProperty.all(
-                            appColors.highlight,
-                          ),
-                          dividerThickness: 1,
-                          headingTextStyle: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.onSurface,
-                          ),
-                          dataTextStyle: TextStyle(
-                            color: colorScheme.onSurface,
-                          ),
-                          columns: const [
-                            DataColumn(label: Text('Miembro')),
-                            DataColumn(label: Text('Asignadas')),
-                            DataColumn(label: Text('Terminadas')),
-                            DataColumn(label: Text('Vencidas')),
-                          ],
-                          rows: const [
-                            DataRow(
-                              cells: [
-                                DataCell(Text('Luis Vázquez')),
-                                DataCell(Text('6')),
-                                DataCell(Text('5')),
-                                DataCell(Text('0')),
-                              ],
-                            ),
-                            DataRow(
-                              cells: [
-                                DataCell(Text('Ana López')),
-                                DataCell(Text('6')),
-                                DataCell(Text('4')),
-                                DataCell(Text('1')),
-                              ],
-                            ),
-                            DataRow(
-                              cells: [
-                                DataCell(Text('Carlos Ruiz')),
-                                DataCell(Text('5')),
-                                DataCell(Text('3')),
-                                DataCell(Text('0')),
-                              ],
-                            ),
-                          ],
-                        ),
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
-                        child: Center(
-                          child: Text(
-                            'Sin datos para mostrar',
-                            style: TextStyle(
-                              color: colorScheme.onSurfaceVariant,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ),
-              ),
-            ),
           ],
         ),
       ),

@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
 
 import '../../ViewModels/notifications/notificationsViewModel.dart';
+import '../../data/core/userChannelRepository.dart';
 import '../../data/groups/groupRepository.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.repository});
+  const NotificationsScreen({
+    super.key,
+    required this.repository,
+    required this.events,
+  });
+  final Stream<UserChannelEvent> events;
   final GroupRepository repository;
   @override
   State<NotificationsScreen> createState() => _NotificationsState();
 }
 
 class _NotificationsState extends State<NotificationsScreen> {
-  late final model = NotificationsViewModel(widget.repository)..load();
+  late final model = NotificationsViewModel(
+    widget.repository,
+    events: widget.events,
+  )..load();
   static const labels = {
     'task.assigned': 'Te asignaron una tarea',
     'message.reply': 'Respondieron a tu mensaje',

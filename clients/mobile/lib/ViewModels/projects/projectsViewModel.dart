@@ -1,3 +1,5 @@
+import '../../data/core/userChannelRepository.dart';
+
 import 'package:flutter/material.dart' show DateUtils, StringCharacters;
 
 import '../../data/groups/groupRepository.dart';
@@ -5,7 +7,15 @@ import '../../data/groups/groupApiClient.dart';
 import '../groups/groupOperationViewModel.dart';
 
 class ProjectsViewModel extends GroupOperationViewModel {
-  ProjectsViewModel(this.repository, this.groupId);
+  ProjectsViewModel(
+    this.repository,
+    this.groupId, {
+    Stream<UserChannelEvent>? events,
+  }) {
+    watchGroup(events, () async {
+      await load();
+    }, groupId: groupId);
+  }
   final GroupRepository repository;
   final String groupId;
   bool archived = false;
@@ -18,6 +28,9 @@ class ProjectsViewModel extends GroupOperationViewModel {
   Future<bool> load({bool? showArchived}) => run(() async {
     final filter = showArchived ?? archived;
     canManage = false;
+    loaded = false;
+    selected = null;
+    projects = [];
     final rows = await repository.projects(groupId, archived: filter);
     projects = rows;
     selected = null;

@@ -51,12 +51,17 @@ class GroupRepository {
   Future<Map<String, dynamic>> updateGroup(
     String id,
     String name,
-    String description,
-  ) async => _groupData(
+    String description, {
+    String? imageId,
+  }) async => _groupData(
     await _coreRequest(
       'PATCH',
       'groups/$id',
-      data: {'name': name, 'description': description},
+      data: {
+        'name': name,
+        'description': description,
+        if (imageId != null) 'image_id': imageId,
+      },
     ),
   );
 

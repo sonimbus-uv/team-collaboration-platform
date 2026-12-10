@@ -1,3 +1,5 @@
+import '../../data/core/userChannelRepository.dart';
+
 import 'package:flutter/material.dart' show StringCharacters;
 
 import '../groups/groupOperationViewModel.dart';
@@ -7,7 +9,26 @@ import '../../data/groups/groupApiClient.dart';
 typedef TaskRow = Map<String, dynamic>;
 
 class TasksViewModel extends GroupOperationViewModel {
-  TasksViewModel(this.repository, this.groupId, this.projectId);
+  TasksViewModel(
+    this.repository,
+    this.groupId,
+    this.projectId, {
+    Stream<UserChannelEvent>? events,
+  }) {
+    watchGroup(
+      events,
+      () async {
+        final ok = await load();
+        if (!ok) {
+          rows = [];
+          selected = null;
+          changed();
+        }
+      },
+      groupId: groupId,
+      projectId: projectId,
+    );
+  }
   final GroupRepository repository;
   final String groupId, projectId;
   List<TaskRow> rows = [], members = [];
@@ -37,6 +58,9 @@ class TasksViewModel extends GroupOperationViewModel {
     final roles = await repository.roles(groupId);
     accountId = await repository.currentAccountId();
     members = await repository.members(groupId);
+    if (selected != null) {
+      selected = rows.where((row) => row['id'] == selected!['id']).firstOrNull;
+    }
     admin = group['role'] == 'admin';
     writable = group['archived_at'] == null && project['archived_at'] == null;
     canAssign =

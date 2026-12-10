@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'voicePresence.dart';
 import '../auth/authRepository.dart';
 import '../groups/groupApiClient.dart';
 
@@ -7,6 +8,9 @@ class VoiceRepository {
   VoiceRepository(this._auth, this._core);
   final AuthRepository _auth;
   final GroupApiClient _core;
+
+  VoicePresence presence(String channelId, void Function() changed) =>
+      VoicePresence(_core.core, _auth, channelId, changed);
 
   Future<({String url, String token})> issueToken(String channelId) async {
     final session = await _auth.restoreSession();
