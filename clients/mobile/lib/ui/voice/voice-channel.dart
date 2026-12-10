@@ -55,7 +55,18 @@ class _VoiceChannelViewState extends State<VoiceChannelView> {
                   children: [
                     for (final person in participants)
                       ListTile(
-                        leading: const Icon(Icons.person_outline),
+                        leading: Icon(
+                          person.mic ? Icons.mic : Icons.mic_off,
+                          semanticLabel: person.mic
+                              ? 'Micrófono activo'
+                              : 'Micrófono silenciado',
+                        ),
+                        trailing: person.camera
+                            ? const Icon(
+                                Icons.videocam,
+                                semanticLabel: 'Cámara activa',
+                              )
+                            : null,
                         title: Text(
                           person.local ? '${person.name} (tú)' : person.name,
                         ),

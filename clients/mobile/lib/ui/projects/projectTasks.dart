@@ -1,3 +1,4 @@
+import '../../data/core/userChannelRepository.dart';
 import 'package:flutter/material.dart';
 
 import '../../ViewModels/projects/tasksViewModel.dart';
@@ -6,11 +7,13 @@ import '../../data/groups/groupRepository.dart';
 class ProjectTasks extends StatefulWidget {
   const ProjectTasks({
     super.key,
+    this.events,
     required this.repository,
     required this.groupId,
     required this.projectId,
     required this.name,
   });
+  final Stream<UserChannelEvent>? events;
   final GroupRepository repository;
   final String groupId, projectId, name;
   @override
@@ -22,6 +25,7 @@ class _ProjectTasksState extends State<ProjectTasks> {
     widget.repository,
     widget.groupId,
     widget.projectId,
+    events: widget.events,
   )..load();
   @override
   void dispose() {

@@ -1,16 +1,79 @@
+import 'dart:async';
+
+import '../../data/core/userChannelRepository.dart';
 import '../../data/groups/groupRepository.dart';
 import '../groups/groupOperationViewModel.dart';
 
 class NotificationsViewModel extends GroupOperationViewModel {
-  NotificationsViewModel(this.repository);
+  NotificationsViewModel(this.repository, {Stream<UserChannelEvent>? events}) {
+    _subscription = events?.listen(_onEvent);
+  }
+
+  StreamSubscription<UserChannelEvent>? _subscription;
+  bool _refreshPending = false;
+
+  void _onEvent(UserChannelEvent event) {
+    if (event.name != 'notification.created' ||
+        event.payload['version'] != 1 ||
+        event.payload['payload'] is! Map)
+      return;
+    // Core supplies the global unread count, including rows outside this page.
+    if (!_refreshPending) {
+      _refreshPending = true;
+      scheduleMicrotask(_refreshIfIdle);
+    }
+  }
+
+  void _refreshIfIdle() {
+    if (busy || !_refreshPending) return;
+    _refreshPending = false;
+    unawaited(
+      run(
+        () => _page(unread, preserveOlder: true),
+        'No se pudo actualizar la bandeja.',
+      ),
+    );
+  }
+
+  @override
+  Future<bool> run(Future<void> Function() action, String fallback) async {
+    final ok = await super.run(action, fallback);
+    _refreshIfIdle();
+    return ok;
+  }
+
+  @override
+  void dispose() {
+    _refreshPending = false;
+    _subscription?.cancel();
+    super.dispose();
+  }
+
   final GroupRepository repository;
   List<Map<String, dynamic>> items = [];
   bool unread = false, loaded = false;
   int unreadCount = 0;
   String? cursor;
-  Future<void> _page(bool filter, {String? before}) async {
+  Future<void> _page(
+    bool filter, {
+    String? before,
+    bool preserveOlder = false,
+  }) async {
     final page = await repository.inbox(unread: filter, before: before);
     final rows = (page['data'] as List).cast<Map<String, dynamic>>();
+    // Retain older pages only when the refreshed head overlaps the loaded list.
+    if (preserveOlder && rows.isNotEmpty && page['next_cursor'] != null) {
+      final overlap = items.indexWhere((row) => row['id'] == rows.last['id']);
+      if (overlap >= 0) {
+        final ids = rows.map((row) => row['id']).toSet();
+        items = [
+          ...rows,
+          ...items.skip(overlap + 1).where((row) => !ids.contains(row['id'])),
+        ];
+        unreadCount = page['unread_count'] as int;
+        return;
+      }
+    }
     items = before == null
         ? rows
         : [

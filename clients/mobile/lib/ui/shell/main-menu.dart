@@ -1,3 +1,5 @@
+import '../../data/core/userChannelRepository.dart';
+import '../../data/reports/reportsRepository.dart';
 import '../../ViewModels/shell/mainMenuViewModel.dart';
 import '../../data/groups/groupRepository.dart';
 
@@ -15,10 +17,12 @@ import '../voice/voice-channel.dart';
 import '../../data/voice/voiceRepository.dart';
 
 class MainShellScreen extends StatefulWidget {
-  const MainShellScreen({super.key, this.files, this.repository, this.voice});
+  const MainShellScreen({super.key, this.events, required this.reports, this.files, this.repository, this.voice});
 
+  final ReportsRepository reports;
   final VoiceRepository? voice;
   final ChannelFilesApi? files;
+  final Stream<UserChannelEvent>? events;
   final GroupRepository? repository;
 
   @override
@@ -52,19 +56,34 @@ class _MainShellScreenState extends State<MainShellScreen> {
         model.groupId != null &&
         widget.repository != null)
       ProjectsAndTasksScreen(
+        events: widget.events,
         key: ValueKey(model.groupId),
         repository: widget.repository!,
         groupId: model.groupId!,
       )
     else
       const Center(child: Text('Selecciona un grupo para ver sus proyectos.')),
-    const ReportsScreen(),
+    if (model.canViewReports)
+      ReportsScreen(
+        key: ValueKey(model.groupId),
+        groupId: model.groupId!,
+        checkAccess: model.refreshReportAccess,
+        repository: widget.reports,
+      )
+    else
+      Center(
+        child: Text(
+          model.groupId == null
+              ? 'Selecciona un grupo para ver sus reportes.'
+              : 'Solo los administradores pueden consultar los reportes del grupo.',
+        ),
+      ),
   ];
 
   @override
   void initState() {
     super.initState();
-    model = MainMenuViewModel(widget.repository)..addListener(_refresh);
+    model = MainMenuViewModel(widget.repository, events: widget.events)..addListener(_refresh);
     _loadGroups();
   }
 
@@ -323,13 +342,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     colorScheme,
                     appColors,
                   ),
-                  _buildSidebarItem(
-                    'Reportes',
-                    3,
-                    Icons.bar_chart_outlined,
-                    colorScheme,
-                    appColors,
-                  ),
+                  if (model.canViewReports)
+                    _buildSidebarItem(
+                      'Reportes',
+                      3,
+                      Icons.bar_chart_outlined,
+                      colorScheme,
+                      appColors,
+                    ),
                 ],
               ),
             ),

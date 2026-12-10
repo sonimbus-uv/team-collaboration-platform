@@ -1,3 +1,4 @@
+import 'package:mobile/data/core/userChannelRepository.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,13 @@ import 'package:http/testing.dart';
 import 'package:mobile/data/auth/authApiClient.dart';
 import 'package:mobile/data/auth/authRepository.dart';
 import 'package:mobile/main.dart';
+
+class _Channel extends Fake implements UserChannelRepository {
+  @override
+  Stream<UserChannelEvent> get events => const Stream.empty();
+  @override
+  void setSession(AuthSession? session) {}
+}
 
 void main() {
   for (final finalStatus in [204, 401]) {
@@ -60,7 +68,7 @@ void main() {
         final repo = AuthRepository(api, clock: () => now);
         await repo.login(email: 'a@example.test', password: 'Current123!');
         now = now.add(const Duration(minutes: 2));
-        await tester.pumpWidget(SonimbusApp(authRepository: repo));
+        await tester.pumpWidget(SonimbusApp(authRepository: repo, userChannel: _Channel()));
         final nav = tester.state<NavigatorState>(find.byType(Navigator));
         nav.pushNamed('/profile');
         await tester.pumpAndSettle();

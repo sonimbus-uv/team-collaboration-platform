@@ -37,7 +37,7 @@ class MainActivity : FlutterActivity() {
                             pendingDownload = bytes
                             openDialog(
                                 Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                    type = "application/octet-stream"
+                                    type = call.argument<String>("mimeType") ?: "application/octet-stream"
                                     addCategory(Intent.CATEGORY_OPENABLE)
                                     putExtra(Intent.EXTRA_TITLE, filename)
                                 },

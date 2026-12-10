@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:mobile/data/files/channel_files_api.dart';
+import 'package:mobile/ViewModels/groups/groupSettingsViewModel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/data/groups/groupRepository.dart';
@@ -8,6 +12,11 @@ class GroupApi extends Fake implements GroupRepository {
   GroupApi(String role) : data = {'name': 'Original', 'role': role};
   final Map<String, dynamic> data;
   String? deleted;
+  @override
+  Future<List<Map<String, dynamic>>> channels(String id) async => [
+    {'id': 'private', 'type': 'text', 'min_role': 'admin'},
+    {'id': 'general', 'type': 'text', 'min_role': 'member'},
+  ];
 
   @override
   Future<Map<String, dynamic>> group(String id) async => Map.of(data);
@@ -16,9 +25,14 @@ class GroupApi extends Fake implements GroupRepository {
   Future<Map<String, dynamic>> updateGroup(
     String id,
     String name,
-    String description,
-  ) async {
-    data.addAll({'name': name, 'description': description});
+    String description, {
+    String? imageId,
+  }) async {
+    data.addAll({
+      'name': name,
+      'description': description,
+      if (imageId != null) 'image_id': imageId,
+    });
     return Map.of(data);
   }
 
@@ -56,7 +70,45 @@ Future<void> open(WidgetTester tester, GroupApi api) async {
   await tester.pumpAndSettle();
 }
 
+class ImageFiles extends Fake implements ChannelFilesApi {
+  final photo = SelectedFile('group.png', Uint8List.fromList([1]));
+  @override
+  Future<SelectedFile?> pick() async => photo;
+  @override
+  Future<String> upload(String channelId, SelectedFile file) async {
+    expect(channelId, 'general');
+    expect(file, same(photo));
+    return 'file-id';
+  }
+
+  @override
+  Future<SelectedFile> download(String id) async {
+    expect(id, 'file-id');
+    return photo;
+  }
+}
+
 void main() {
+  test(
+    'admin saves the Files id and a member sees the image on reopening',
+    () async {
+      final api = GroupApi('admin');
+      final files = ImageFiles();
+      final editor = GroupSettingsViewModel(api, 'group', files: files);
+      await editor.load();
+      expect(await editor.chooseImage(), isTrue);
+      expect(api.data['image_id'], isNull);
+      expect(await editor.save('Original', ''), isTrue);
+      expect(api.data['image_id'], 'file-id');
+      editor.dispose();
+      api.data['role'] = 'member';
+      final reader = GroupSettingsViewModel(api, 'group', files: files);
+      expect(await reader.load(), isTrue);
+      expect(reader.image, same(files.photo));
+      expect(await reader.chooseImage(), isFalse);
+      reader.dispose();
+    },
+  );
   testWidgets('a member can read the group and has no management actions', (
     tester,
   ) async {

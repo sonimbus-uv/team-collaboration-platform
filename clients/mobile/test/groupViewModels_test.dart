@@ -21,7 +21,8 @@ class TestGroups extends Fake implements GroupRepository {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> groups() async => [
+  Future<List<Map<String, dynamic>>> groups() async => memberships;
+  List<Map<String, dynamic>> memberships = [
     {'id': 'a'},
     {'id': 'b'},
   ];
@@ -97,6 +98,26 @@ void main() {
     await stale;
     expect(model.groupId, 'b');
     expect(model.channels.single['id'], 'canal-b');
+  });
+  test('reports follow the active group and its current membership', () async {
+    final repo = TestGroups()
+      ..memberships = [
+        {'id': 'a', 'role': 'member'},
+        {'id': 'b', 'role': 'admin'},
+      ];
+    repo.slowChannels.complete([]);
+    final model = MainMenuViewModel(repo);
+    addTearDown(model.dispose);
+    expect(model.canViewReports, isFalse);
+    await model.load(preferredId: 'b');
+    expect(await model.refreshReportAccess('b'), isTrue);
+    await model.select('a');
+    expect(model.canViewReports, isFalse);
+    expect(await model.refreshReportAccess('b'), isFalse);
+    await model.select('b');
+    repo.memberships = [{'id': 'b', 'role': 'member'}];
+    expect(await model.refreshReportAccess('b'), isFalse);
+    expect(model.canViewReports, isFalse);
   });
   test('active invitations reflect creation and revocation', () async {
     final model = InvitationPanelViewModel(TestGroups(), 'g');
