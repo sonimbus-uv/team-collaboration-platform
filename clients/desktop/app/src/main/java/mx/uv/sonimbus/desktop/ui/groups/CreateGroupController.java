@@ -7,7 +7,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Group;
@@ -15,7 +14,6 @@ import mx.uv.sonimbus.desktop.ui.common.AlertBox;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.BusyButton;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
-import mx.uv.sonimbus.desktop.ui.common.Initials;
 import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
 
 public class CreateGroupController implements Parameterized<GroupDialogParams> {
@@ -35,10 +33,6 @@ public class CreateGroupController implements Parameterized<GroupDialogParams> {
     @FXML private TextField nameField;
     @FXML private TextArea descriptionArea;
     @FXML private Label descriptionCountLabel;
-    @FXML private Label imageInitialsLabel;
-    @FXML private ImageView groupImageView;
-    @FXML private Button chooseImageButton;
-    @FXML private Button removeImageButton;
     @FXML private Button cancelButton;
     @FXML private Button createButton;
 
@@ -54,11 +48,9 @@ public class CreateGroupController implements Parameterized<GroupDialogParams> {
         descriptionArea.textProperty().addListener((obs, old, text) ->
                 descriptionCountLabel.setText(text.length() + " / " + DESCRIPTION_MAX));
         nameField.textProperty().addListener((obs, old, text) -> {
-            imageInitialsLabel.setText(Initials.of(text));
             nameField.getStyleClass().remove(FIELD_INVALID);
             AlertBox.hide(errorBox);
         });
-        chooseImageButton.setDisable(true);
     }
 
     @Override
@@ -69,14 +61,6 @@ public class CreateGroupController implements Parameterized<GroupDialogParams> {
     @Override
     public void setParameters(GroupDialogParams parameters) {
         this.params = Objects.requireNonNull(parameters);
-    }
-
-    @FXML
-    private void onChooseImage() {
-    }
-
-    @FXML
-    private void onRemoveImage() {
     }
 
     @FXML

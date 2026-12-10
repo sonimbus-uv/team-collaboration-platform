@@ -44,7 +44,8 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
   private LocalVideoTrack publishedVideoTrack;
 
   private CompletableFuture<Room> connectFuture;
-  private boolean hasPublishedTracks = false;
+  private volatile boolean hasPublishedTracks;
+  private volatile boolean acceptingSignaling;
   private final NegotiationGate negotiation = new NegotiationGate();
 
   public RtcClient() {
@@ -64,18 +65,25 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
   /** Connect to a LiveKit room. */
   public CompletableFuture<Room> connect(String url, String token) {
     connectFuture = new CompletableFuture<>();
+    acceptingSignaling = true;
     signalClient.connect(url, token);
     return connectFuture;
   }
 
   /** Disconnect from the room. */
   public void disconnect() {
-    negotiation.reset();
+    stopNegotiation();
     releaseLocalTracks();
     signalClient.sendLeave();
     signalClient.disconnect();
     rtcEngine.close();
     room.disconnect();
+  }
+
+  private void stopNegotiation() {
+    acceptingSignaling = false;
+    negotiation.stop();
+    hasPublishedTracks = false;
   }
 
   private synchronized void releaseLocalTracks() {
@@ -239,6 +247,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
   @Override
   public void onStateChanged(SignalState state) {
     if (state == SignalState.FAILED) {
+      stopNegotiation();
       releaseLocalTracks();
       rtcEngine.close();
     }
@@ -247,10 +256,18 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   @Override
   public void onJoinResponse(LivekitRtc.JoinResponse response) {
+    if (!acceptingSignaling) {
+      return;
+    }
     // Initialize RTC engine with ICE servers from join response
     List<IceServerConfig> iceServers = convertIceServers(response.getIceServersList());
     rtcEngine.initialize(iceServers);
-    negotiation.reset();
+    negotiation.start();
+    if (!acceptingSignaling) {
+      negotiation.stop();
+      rtcEngine.close();
+      return;
+    }
 
     signalHandler.onJoinResponse(response);
 
@@ -267,6 +284,9 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   @Override
   public void onAnswer(LivekitRtc.SessionDescription answer) {
+    if (!acceptingSignaling) {
+      return;
+    }
     RTCSessionDescription rtcAnswer = new RTCSessionDescription(RTCSdpType.ANSWER, answer.getSdp());
     rtcEngine.setPublisherAnswer(
         rtcAnswer,
@@ -281,13 +301,18 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
           @Override
           public void onFailure(String error) {
             negotiation.reset();
-            onError("Failed to set answer: " + error);
+            if (acceptingSignaling) {
+              onError("Failed to set answer: " + error);
+            }
           }
         });
   }
 
   @Override
   public void onOffer(LivekitRtc.SessionDescription offer) {
+    if (!acceptingSignaling) {
+      return;
+    }
     // Store mid to track SID mapping from offer
     Map<String, String> midMap = offer.getMidToTrackIdMap();
     if (midMap != null && !midMap.isEmpty()) {
@@ -300,6 +325,9 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
         new RtcEngine.SdpCallback() {
           @Override
           public void onSuccess(RTCSessionDescription answer) {
+            if (!acceptingSignaling) {
+              return;
+            }
             LivekitRtc.SessionDescription sdpAnswer =
                 LivekitRtc.SessionDescription.newBuilder()
                     .setType("answer")
@@ -310,7 +338,9 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
           @Override
           public void onFailure(String error) {
-            onError("Failed to handle offer: " + error);
+            if (acceptingSignaling) {
+              onError("Failed to handle offer: " + error);
+            }
           }
         });
   }
@@ -357,6 +387,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   @Override
   public void onLeave(LivekitRtc.LeaveRequest leave) {
+    stopNegotiation();
     releaseLocalTracks();
     rtcEngine.close();
     signalClient.disconnect();
@@ -555,7 +586,7 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
 
   @Override
   public void onPublisherNegotiationNeeded() {
-    if (!hasPublishedTracks || !negotiation.begin()) {
+    if (!acceptingSignaling || !hasPublishedTracks || !negotiation.begin()) {
       return;
     }
 
@@ -563,6 +594,9 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
         new RtcEngine.SdpCallback() {
           @Override
           public void onSuccess(RTCSessionDescription description) {
+            if (!acceptingSignaling) {
+              return;
+            }
             LivekitRtc.SessionDescription offer =
                 LivekitRtc.SessionDescription.newBuilder()
                     .setType("offer")
@@ -574,7 +608,9 @@ public class RtcClient implements SignalListener, RtcEngineListener, LocalTrackM
           @Override
           public void onFailure(String error) {
             negotiation.reset();
-            onError("Failed to create offer: " + error);
+            if (acceptingSignaling) {
+              onError("Failed to create offer: " + error);
+            }
           }
         });
   }

@@ -68,20 +68,30 @@ public class LocalVideoTrack {
   }
 
   public synchronized void setMuted(boolean muted) {
-    if (disposed) {
+    if (disposed || this.muted == muted) {
       return;
     }
-    boolean changed = this.muted != muted;
-    this.muted = muted;
+    if (source != null) {
+      setCaptureRunning(source, !muted);
+    }
     if (nativeTrack != null) {
       nativeTrack.setEnabled(!muted);
     }
-    if (changed && source != null) {
-      if (muted) {
-        source.stop();
-      } else {
+    this.muted = muted;
+  }
+
+  static void setCaptureRunning(VideoDeviceSource source, boolean running) {
+    try {
+      if (running) {
         source.start();
+      } else {
+        source.stop();
       }
+    } catch (Error nativeFailure) {
+      if (nativeFailure.getClass() != Error.class) {
+        throw nativeFailure;
+      }
+      throw new IllegalStateException("The native camera could not change capture state", nativeFailure);
     }
   }
 
@@ -94,8 +104,13 @@ public class LocalVideoTrack {
       nativeTrack.dispose();
     }
     if (source != null) {
-      source.stop();
-      source.dispose();
+      try {
+        if (!muted) {
+          setCaptureRunning(source, false);
+        }
+      } finally {
+        source.dispose();
+      }
     }
   }
 }

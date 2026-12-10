@@ -1,0 +1,20 @@
+services:
+  core:
+    build:
+      context: ..
+      dockerfile: services/core/Dockerfile
+    image: sonimbus-core:local
+    pull_policy: missing
+
+  files:
+    build:
+      context: ../services/files
+    image: sonimbus-files:local
+    pull_policy: missing
+
+  reports:
+    build:
+      context: ..
+      dockerfile: services/reports/Dockerfile
+    image: sonimbus-reports:local
+    pull_policy: missing

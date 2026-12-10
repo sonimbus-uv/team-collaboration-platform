@@ -68,7 +68,11 @@ final class FakeCoreSocket implements AutoCloseable {
     }
 
     void push(String event, String payload) throws IOException {
-        sendText("[null,null,\"channel:c1\",\"" + event + "\"," + payload + "]");
+        push("channel:c1", event, payload);
+    }
+
+    void push(String topic, String event, String payload) throws IOException {
+        sendText("[null,null,\"" + topic + "\",\"" + event + "\"," + payload + "]");
     }
 
     void dropConnection() throws IOException {
@@ -169,7 +173,7 @@ final class FakeCoreSocket implements AutoCloseable {
             frames.add(frame);
             if (autoJoin && "phx_join".equals(frame.get(3).asText())) {
                 String ref = frame.get(1).asText();
-                sendTo(socket, "[\"" + ref + "\",\"" + ref + "\",\"channel:c1\",\"phx_reply\","
+                sendTo(socket, "[\"" + ref + "\",\"" + ref + "\"," + frame.get(2) + ",\"phx_reply\","
                         + "{\"status\":\"ok\",\"response\":{}}]");
             }
         }

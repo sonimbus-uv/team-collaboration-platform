@@ -1,6 +1,17 @@
 services:
+  core:
+    networks:
+      backend:
+        aliases: [core-public-upstream]
+
   nginx:
     volumes:
+      - ../gateway/nginx/tls/files-core-public.conf:/etc/nginx/files-public/core.conf:ro
+      - ../gateway/nginx/tls/core-channels.conf:/etc/nginx/files-public/core-channels.conf:ro
+      - ../gateway/nginx/tls/core-expo-public.conf:/etc/nginx/files-public/core-expo-public.conf:ro
+      - ../gateway/nginx/tls/core-invitations.conf:/etc/nginx/files-public/core-invitations.conf:ro
+      - ../gateway/nginx/tls/core-moderation.conf:/etc/nginx/files-public/core-moderation.conf:ro
+      - ../gateway/nginx/tls/files-core-proxy-headers.conf:/etc/nginx/files-core-proxy-headers.conf:ro
       - type: bind
         source: ../gateway/nginx/overrides
         target: /etc/nginx/overrides

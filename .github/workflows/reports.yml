@@ -6,14 +6,10 @@ on:
       - 'services/reports/**'
       - 'services/shared/access_tokens/**'
       - '.github/workflows/reports.yml'
+      - '.github/workflows/publish-backend-image.yml'
       - '.tool-versions'
   push:
     branches: [main]
-    paths:
-      - 'services/reports/**'
-      - 'services/shared/access_tokens/**'
-      - '.github/workflows/reports.yml'
-      - '.tool-versions'
   workflow_dispatch:
 
 permissions:
@@ -77,3 +73,13 @@ jobs:
           name: reports-coverage
           path: services/reports/cover/
           if-no-files-found: ignore
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_owner == vars.AUTH_PUBLISH_OWNER
+    needs: test
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-backend-image.yml
+    with:
+      service: reports

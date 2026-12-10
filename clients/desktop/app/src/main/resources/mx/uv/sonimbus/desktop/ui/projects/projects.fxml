@@ -5,8 +5,10 @@
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.FlowPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
@@ -22,7 +24,7 @@
 
     <!-- ================= Lista de proyectos (CU-25) ================= -->
     <left>
-        <VBox styleClass="projects-panel" spacing="8" minWidth="200" prefWidth="220" maxWidth="220">
+        <VBox styleClass="projects-panel" spacing="8" minWidth="128" prefWidth="176" maxWidth="176">
             <padding>
                 <Insets top="14" right="10" bottom="14" left="10"/>
             </padding>
@@ -41,17 +43,19 @@
 
     <!-- ================= Tablero de tareas (CU-26) ================= -->
     <center>
+        <ScrollPane fx:id="boardScroll" fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER"
+                    styleClass="plain-scroll" minWidth="0">
         <StackPane>
             <VBox fx:id="boardBox" spacing="12">
                 <padding>
                     <Insets top="14" right="16" bottom="14" left="16"/>
                 </padding>
 
-                <HBox alignment="BOTTOM_LEFT" spacing="12">
-                    <VBox spacing="2" HBox.hgrow="ALWAYS">
-                        <Label fx:id="projectNameLabel" styleClass="dialog-title"/>
-                        <Label fx:id="projectSummaryLabel" styleClass="section-subtitle"/>
-                    </VBox>
+                <VBox spacing="3">
+                    <Label fx:id="projectNameLabel" styleClass="dialog-title" wrapText="true" minWidth="0"/>
+                    <Label fx:id="projectSummaryLabel" styleClass="section-subtitle" wrapText="true" minWidth="0"/>
+                </VBox>
+                <FlowPane alignment="CENTER_LEFT" rowValignment="BOTTOM" hgap="10" vgap="6" minWidth="0">
                     <!-- Control antes que su Label para que labelFor resuelva -->
                     <GridPane vgap="4">
                         <ComboBox fx:id="assigneeFilterCombo" prefWidth="170" promptText="Todos"
@@ -61,10 +65,10 @@
                                styleClass="filter-label" GridPane.rowIndex="0"/>
                     </GridPane>
                     <Button fx:id="newTaskButton" text="+ Nueva tarea"
-                            styleClass="button-primary, button-compact" onAction="#onNewTask"/>
-                </HBox>
+                            styleClass="button-primary, button-compact, action-with-field" onAction="#onNewTask"/>
+                </FlowPane>
 
-                <GridPane hgap="12" VBox.vgrow="ALWAYS">
+                <GridPane fx:id="taskBoard" hgap="8" vgap="8" minWidth="0" VBox.vgrow="ALWAYS">
                     <columnConstraints>
                         <ColumnConstraints percentWidth="33.333"/>
                         <ColumnConstraints percentWidth="33.333"/>
@@ -75,12 +79,12 @@
                     </rowConstraints>
 
                     <!-- Pendiente -->
-                    <VBox styleClass="board-column" spacing="8" GridPane.columnIndex="0">
+                    <VBox styleClass="board-column" spacing="8" minWidth="0" GridPane.columnIndex="0">
                         <padding>
                             <Insets top="10" right="10" bottom="10" left="10"/>
                         </padding>
                         <HBox alignment="CENTER_LEFT" spacing="8">
-                            <Label text="Pendiente" styleClass="status-chip">
+                            <Label text="Pendiente" styleClass="status-chip" wrapText="true" minWidth="0">
                                 <graphic>
                                     <SVGPath styleClass="icon-stroke, icon-small"
                                              content="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0Z"/>
@@ -90,7 +94,8 @@
                             <Label fx:id="pendingCountLabel" text="0" styleClass="board-count"
                                    accessibleText="Tareas pendientes: 0"/>
                         </HBox>
-                        <ListView fx:id="pendingTasksList" styleClass="task-list"
+                        <ListView fx:id="pendingTasksList" styleClass="task-list" minWidth="0"
+                                  minHeight="116" prefHeight="250"
                                   accessibleText="Tareas pendientes" VBox.vgrow="ALWAYS"/>
                         <Button fx:id="addPendingTaskButton" text="+ Agregar tarea"
                                 styleClass="button-secondary, button-dashed"
@@ -99,12 +104,12 @@
                     </VBox>
 
                     <!-- En progreso -->
-                    <VBox styleClass="board-column" spacing="8" GridPane.columnIndex="1">
+                    <VBox styleClass="board-column" spacing="8" minWidth="0" GridPane.columnIndex="1">
                         <padding>
                             <Insets top="10" right="10" bottom="10" left="10"/>
                         </padding>
                         <HBox alignment="CENTER_LEFT" spacing="8">
-                            <Label text="En progreso" styleClass="status-chip, status-active">
+                            <Label text="En progreso" styleClass="status-chip, status-active" wrapText="true" minWidth="0">
                                 <graphic>
                                     <SVGPath styleClass="icon-stroke-active, icon-small"
                                              content="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0Z M12 7v5l3 2"/>
@@ -114,7 +119,8 @@
                             <Label fx:id="inProgressCountLabel" text="0" styleClass="board-count"
                                    accessibleText="Tareas en progreso: 0"/>
                         </HBox>
-                        <ListView fx:id="inProgressTasksList" styleClass="task-list"
+                        <ListView fx:id="inProgressTasksList" styleClass="task-list" minWidth="0"
+                                  minHeight="116" prefHeight="250"
                                   accessibleText="Tareas en progreso" VBox.vgrow="ALWAYS"/>
                         <Button fx:id="addInProgressTaskButton" text="+ Agregar tarea"
                                 styleClass="button-secondary, button-dashed"
@@ -123,12 +129,12 @@
                     </VBox>
 
                     <!-- Completada ("Terminada" en el prototipo) -->
-                    <VBox styleClass="board-column" spacing="8" GridPane.columnIndex="2">
+                    <VBox styleClass="board-column" spacing="8" minWidth="0" GridPane.columnIndex="2">
                         <padding>
                             <Insets top="10" right="10" bottom="10" left="10"/>
                         </padding>
                         <HBox alignment="CENTER_LEFT" spacing="8">
-                            <Label text="Completada" styleClass="status-chip, status-success">
+                            <Label text="Completada" styleClass="status-chip, status-success" wrapText="true" minWidth="0">
                                 <graphic>
                                     <SVGPath styleClass="icon-stroke-success, icon-small"
                                              content="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0Z M8 12l3 3 5-6"/>
@@ -138,7 +144,8 @@
                             <Label fx:id="completedCountLabel" text="0" styleClass="board-count"
                                    accessibleText="Tareas completadas: 0"/>
                         </HBox>
-                        <ListView fx:id="completedTasksList" styleClass="task-list"
+                        <ListView fx:id="completedTasksList" styleClass="task-list" minWidth="0"
+                                  minHeight="116" prefHeight="250"
                                   accessibleText="Tareas completadas" VBox.vgrow="ALWAYS"/>
                     </VBox>
                 </GridPane>
@@ -148,5 +155,11 @@
             <Label fx:id="noProjectLabel" text="Selecciona un proyecto o crea uno nuevo"
                    styleClass="empty-state" visible="false" managed="false"/>
         </StackPane>
+        </ScrollPane>
     </center>
+    <bottom>
+        <Label fx:id="noticeLabel" styleClass="empty-state" wrapText="true" visible="false" managed="false">
+            <BorderPane.margin><Insets top="8" right="16" bottom="12" left="16"/></BorderPane.margin>
+        </Label>
+    </bottom>
 </BorderPane>

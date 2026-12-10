@@ -34,6 +34,7 @@ public class VoiceChannelController
         implements Parameterized<VoiceChannelParams>, Navigable {
 
     private final VoiceService voice;
+    private final VoiceActions actions;
     private final BackgroundTasks tasks;
     private final VoiceListener listener = new RoomListener();
     private final Map<String, VideoImage> pendingFrames = new ConcurrentHashMap<>();
@@ -41,6 +42,8 @@ public class VoiceChannelController
     private VoiceChannelParams params;
     private ViewManager viewManager;
     private boolean closed;
+    private boolean mutePending;
+    private boolean cameraPending;
 
     @FXML private VBox noticesBox;
     @FXML private HBox unavailableBox;
@@ -57,8 +60,9 @@ public class VoiceChannelController
     @FXML private ToggleButton cameraToggle;
     @FXML private Button leaveButton;
 
-    public VoiceChannelController(VoiceService voice, BackgroundTasks tasks) {
+    public VoiceChannelController(VoiceService voice, VoiceActions actions, BackgroundTasks tasks) {
         this.voice = Objects.requireNonNull(voice);
+        this.actions = Objects.requireNonNull(actions);
         this.tasks = Objects.requireNonNull(tasks);
     }
 
@@ -94,38 +98,39 @@ public class VoiceChannelController
     @FXML
     private void onToggleMute() {
         boolean muted = muteToggle.isSelected();
+        mutePending = true;
         showMuteState(muted);
-        tasks.run(() -> {
-            voice.setMicrophoneMuted(muted);
-            return null;
-        }, ignored -> { }, error -> showFailure(VoiceError.UNEXPECTED));
+        muteToggle.setDisable(true);
+        actions.mute(muted, () -> finishMediaChange(null, false), error -> finishMediaChange(error, false));
     }
 
     @FXML
     private void onToggleCamera() {
         boolean enabled = cameraToggle.isSelected();
+        cameraPending = true;
         showCameraState(enabled);
         cameraToggle.setDisable(true);
-        tasks.run(() -> {
-            voice.setCameraEnabled(enabled);
-            return null;
-        }, ignored -> {
-            if (!closed) {
-                refresh();
+        actions.camera(enabled, () -> finishMediaChange(null, true), error -> finishMediaChange(error, true));
+    }
+
+    private void finishMediaChange(Throwable error, boolean camera) {
+        if (camera) {
+            cameraPending = false;
+        } else {
+            mutePending = false;
+        }
+        if (!closed) {
+            refresh();
+            if (error != null) {
+                showFailure(error instanceof VoiceException failure ? failure.error() : VoiceError.UNEXPECTED);
             }
-        }, error -> {
-            if (!closed) {
-                showCameraState(!enabled);
-                cameraToggle.setDisable(voice.state() != VoiceState.CONNECTED);
-                showFailure(error instanceof VoiceException e ? e.error() : VoiceError.UNEXPECTED);
-            }
-        });
+        }
     }
 
     @FXML
     private void onLeave() {
         detach();
-        voice.leave();
+        actions.leave();
         if (viewManager != null) {
             viewManager.closeContent();
         }
@@ -146,10 +151,7 @@ public class VoiceChannelController
         showCameraState(false);
         videos.clear();
         String channelId = params.channel().id();
-        tasks.run(() -> {
-            voice.join(channelId);
-            return null;
-        }, ignored -> {
+        actions.join(channelId, () -> {
             if (!closed) {
                 refresh();
             }
@@ -169,8 +171,8 @@ public class VoiceChannelController
         switch (state) {
             case CONNECTED -> {
                 hideNotices();
-                muteToggle.setDisable(false);
-                cameraToggle.setDisable(false);
+                muteToggle.setDisable(mutePending);
+                cameraToggle.setDisable(cameraPending);
             }
             case LISTEN_ONLY -> {
                 showNotice(listenOnlyBox);
@@ -182,13 +184,20 @@ public class VoiceChannelController
                 muteToggle.setDisable(true);
                 cameraToggle.setDisable(true);
             }
-            case DISCONNECTED -> { }
+            case DISCONNECTED -> {
+                muteToggle.setDisable(true);
+                cameraToggle.setDisable(true);
+            }
         }
     }
 
     private void showFailure(VoiceError error) {
         switch (error) {
             case UNAVAILABLE -> showUnavailable(VoiceMessages.UNAVAILABLE);
+            case NO_ACCESS -> {
+                showUnavailable(VoiceMessages.forError(error));
+                params.accessLost().accept(params.channel());
+            }
             case SESSION_EXPIRED -> { }
             default -> Dialogs.showError(participantsPane, VoiceMessages.forError(error));
         }
@@ -231,8 +240,12 @@ public class VoiceChannelController
                 .filter(VoiceParticipant::local)
                 .findFirst()
                 .ifPresent(local -> {
-                    showMuteState(local.microphoneMuted());
-                    showCameraState(local.cameraEnabled());
+                    if (!mutePending) {
+                        showMuteState(local.microphoneMuted());
+                    }
+                    if (!cameraPending) {
+                        showCameraState(local.cameraEnabled());
+                    }
                 });
     }
 

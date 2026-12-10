@@ -59,6 +59,7 @@ class ChannelReconnectionTest {
         final Semaphore joined = new Semaphore(0);
         final Semaphore disconnected = new Semaphore(0);
         final AtomicInteger joins = new AtomicInteger();
+        final CompletableFuture<String> revoked = new CompletableFuture<>();
 
         @Override
         public void onJoined() {
@@ -78,6 +79,11 @@ class ChannelReconnectionTest {
         @Override
         public void onAccessDenied() {
         }
+
+        @Override
+        public void onMembershipRevoked(String groupId) {
+            revoked.complete(groupId);
+        }
     }
 
     private static final Instant SESSION_END = Instant.parse("2026-11-21T10:00:00Z");
@@ -89,6 +95,7 @@ class ChannelReconnectionTest {
     private final Events events = new Events();
     private FakeCoreSocket core;
     private ChannelConnection connection;
+    private Session session;
 
     @BeforeEach
     void start() throws Exception {
@@ -100,8 +107,8 @@ class ChannelReconnectionTest {
         AtomicInteger issued = new AtomicInteger();
         when(gateway.refresh("refresh-0")).thenAnswer(call -> tokens(account, sid, "access-" + issued.incrementAndGet()));
         sessions.signInFederated(tokens(account, sid, "access-0"));
-        connection = new ChannelConnection(HttpClient.newHttpClient(), core.url(),
-                new Session(sessions, () -> { }), "c1", events, json);
+        session = new Session(sessions, () -> { });
+        connection = new ChannelConnection(HttpClient.newHttpClient(), core.url(), session, "c1", events, json);
     }
 
     private SessionTokens tokens(UUID account, UUID sid, String access) {
@@ -126,6 +133,19 @@ class ChannelReconnectionTest {
         assertTrue(await(events.joined));
         assertTrue(core.subprotocols().get(0).contains(ChannelConnection.AUTH_TOKEN_PREFIX
                 + ChannelConnection.encodeToken("access-0")));
+    }
+
+    @Test
+    void userChannelDeliversMembershipRevocationFromCore() throws Exception {
+        connection.close();
+        connection = new ChannelConnection(HttpClient.newHttpClient(), core.url(), session,
+                "user:", "u1", events, json);
+        connection.connect();
+        assertTrue(await(events.joined));
+
+        core.push("user:u1", "moderation.applied", "{\"payload\":{\"action\":\"expel\",\"group_id\":\"g1\"}}");
+
+        assertEquals("g1", events.revoked.get(5, TimeUnit.SECONDS));
     }
 
     @Test

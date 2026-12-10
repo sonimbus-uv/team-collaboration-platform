@@ -1,16 +1,20 @@
 package mx.uv.sonimbus.desktop.ui.shell;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -27,34 +31,43 @@ import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
+import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceListener;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
 import mx.uv.sonimbus.desktop.ui.chat.TextChannelParams;
+import mx.uv.sonimbus.desktop.ui.groups.GroupSettingsController;
+import mx.uv.sonimbus.desktop.ui.projects.ProjectsController;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
 import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.Initials;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.files.SharedFilesController;
+import mx.uv.sonimbus.desktop.ui.reports.ReportsController;
 import mx.uv.sonimbus.desktop.ui.groups.GroupDialogParams;
 import mx.uv.sonimbus.desktop.ui.navigation.ContentHost;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import mx.uv.sonimbus.desktop.ui.voice.VoiceChannelParams;
 
 public class MainController implements Navigable, ContentHost {
 
     private static final String SELECTED = "selected";
     private static final int MAX_VISIBLE_CHANNELS = 4;
+    private static final System.Logger LOG = System.getLogger(MainController.class.getName());
     static final Pattern CHANNEL_NAME = Pattern.compile("^[a-z0-9-]{1,80}$");
     static final int DISPLAY_NAME_MAX = 100;
 
     private final CoreApi core;
     private final BackgroundTasks tasks;
     private final VoiceService voice;
+    private final VoiceActions voiceActions;
+    private final RealtimeClient realtime;
     private final VoiceListener callListener = new VoiceListener() {
         @Override
         public void stateChanged(VoiceState state) {
@@ -62,9 +75,17 @@ public class MainController implements Navigable, ContentHost {
         }
     };
     private String callChannelName = "";
+    private String callGroupId;
+    private boolean checkingMembership;
+    private boolean detached;
+    private long membershipRevision;
+    private ChannelConnection membershipConnection;
     private boolean showingVoiceChannel;
     private ViewManager viewManager;
     private Group currentGroup;
+    private Channel displayedChannel;
+    private boolean canManageChannels;
+    private boolean replacingChannel;
     private final LinkedHashMap<View, Parent> overlays = new LinkedHashMap<>();
     private String sectionTitle = "";
     private String sectionSubtitle = "";
@@ -100,10 +121,13 @@ public class MainController implements Navigable, ContentHost {
     @FXML private StackPane sectionContentPane;
     @FXML private Label emptyStateLabel;
 
-    public MainController(CoreApi core, BackgroundTasks tasks, VoiceService voice) {
+    public MainController(CoreApi core, BackgroundTasks tasks, VoiceService voice, VoiceActions voiceActions,
+            RealtimeClient realtime) {
         this.core = Objects.requireNonNull(core);
         this.tasks = Objects.requireNonNull(tasks);
         this.voice = Objects.requireNonNull(voice);
+        this.voiceActions = Objects.requireNonNull(voiceActions);
+        this.realtime = Objects.requireNonNull(realtime);
     }
 
     @FXML
@@ -117,20 +141,24 @@ public class MainController implements Navigable, ContentHost {
             }
         });
         textChannelsList.getSelectionModel().selectedItemProperty().addListener((obs, old, channel) -> {
-            if (channel != null) {
+            if (channel != null && !replacingChannel) {
                 openTextChannel(channel);
             }
         });
         voiceChannelsList.getSelectionModel().selectedItemProperty().addListener((obs, old, channel) -> {
-            if (channel != null) {
+            if (channel != null && !replacingChannel) {
                 openVoiceChannel(channel);
             }
         });
         voice.addListener(callListener);
         contentPane.sceneProperty().addListener((obs, old, scene) -> {
-            if (old != null && scene == null) {
+            if (scene == null && old != null) {
+                detached = true;
+                if (membershipConnection != null) {
+                    membershipConnection.close();
+                }
                 voice.removeListener(callListener);
-                voice.leave();
+                voiceActions.leave();
             }
         });
         showGroupActions(null);
@@ -169,11 +197,30 @@ public class MainController implements Navigable, ContentHost {
         profileInitialsLabel.setText(Initials.of(profile.displayName()));
         profileButton.setAccessibleText("Mi perfil, " + profile.displayName());
         Tooltip.install(profileButton, new Tooltip(profile.displayName()));
+        if (!detached && membershipConnection == null && profile.userId() != null) {
+            membershipConnection = realtime.membership(profile.userId(),
+                    () -> tasks.onUi(this::refreshMembership), groupId -> tasks.onUi(() -> {
+                        if (!detached) {
+                            groupDeleted(groupId);
+                        }
+                    }));
+            if (membershipConnection != null) {
+                membershipConnection.connect();
+            }
+        }
     }
 
 
     private void loadGroups(String selectId) {
+        long revision = membershipRevision;
         tasks.run(core::listGroups, groups -> {
+            if (detached) {
+                return;
+            }
+            if (revision != membershipRevision) {
+                loadGroups(selectId);
+                return;
+            }
             groupsList.getItems().setAll(groups);
             if (selectId == null) {
                 return;
@@ -185,16 +232,55 @@ public class MainController implements Navigable, ContentHost {
         }, this::showError);
     }
 
+    void refreshMembership() {
+        if (detached || checkingMembership || groupsList.getItems().isEmpty()) {
+            return;
+        }
+        List<Group> knownGroups = List.copyOf(groupsList.getItems());
+        long revision = membershipRevision;
+        checkingMembership = true;
+        tasks.run(core::listGroups, visibleGroups -> {
+            checkingMembership = false;
+            if (detached) {
+                return;
+            }
+            if (revision != membershipRevision) {
+                refreshMembership();
+                return;
+            }
+            Set<String> visibleIds = visibleGroups.stream().map(Group::id).collect(Collectors.toSet());
+            knownGroups.stream().map(Group::id).filter(id -> !visibleIds.contains(id))
+                    .forEach(this::groupDeleted);
+        }, error -> {
+            checkingMembership = false;
+            LOG.log(System.Logger.Level.DEBUG, "No se pudo actualizar la membresía de los grupos", error);
+        });
+    }
+
     private void selectGroup(Group group, String selectChannelId) {
         currentGroup = group;
-        groupNameLabel.setText(group.name());
-        groupNameLabel.setTooltip(new Tooltip(group.name()));
-        groupInitialsLabel.setText(Initials.of(group.name()));
+        canManageChannels = group.isAdmin();
         textChannelsList.getItems().clear();
         voiceChannelsList.getItems().clear();
         showGroupActions(group);
         resetContent();
         loadChannels(group, selectChannelId);
+        loadChannelPermission(group);
+    }
+
+    private void loadChannelPermission(Group group) {
+        if (group.archivedAt() != null) {
+            return;
+        }
+        tasks.run(() -> core.listGroupRoles(group.id()), roles -> {
+            if (currentGroup != null && group.id().equals(currentGroup.id())
+                    && Objects.equals(group.role(), currentGroup.role())) {
+                roles.stream().filter(role -> role.role().equals(group.role())).findFirst().ifPresent(role -> {
+                    canManageChannels = role.allows("manage_channels");
+                    showGroupActions(currentGroup);
+                });
+            }
+        }, error -> { });
     }
 
     private void loadChannels(Group group, String selectChannelId) {
@@ -213,17 +299,32 @@ public class MainController implements Navigable, ContentHost {
                     .findFirst()
                     .or(() -> selectChannelId == null ? text.stream().findFirst() : Optional.empty())
                     .ifPresent(c -> textChannelsList.getSelectionModel().select(c));
-        }, this::showError);
+        }, error -> {
+            if (isAccessLoss(error)) {
+                refreshMembership();
+            } else if (currentGroup != null && currentGroup.id().equals(group.id())) {
+                showError(error);
+            }
+        });
     }
 
     private void showGroupActions(Group group) {
         boolean selected = group != null;
         groupPanel.setVisible(selected);
         groupPanel.setManaged(selected);
-        inviteButton.setDisable(!selected || !group.canInvite());
-        createTextChannelButton.setDisable(!selected || !group.isAdmin());
-        createVoiceChannelButton.setDisable(!selected || !group.isAdmin());
+        boolean writable = selected && group.archivedAt() == null;
+        inviteButton.setDisable(!writable || !group.canInvite());
+        createTextChannelButton.setDisable(!writable || !canManageChannels);
+        createVoiceChannelButton.setDisable(!writable || !canManageChannels);
         groupSettingsButton.setDisable(!selected);
+        reportsButton.setDisable(!selected || !group.isAdmin());
+        if (selected) {
+            groupNameLabel.setText(group.name());
+            groupNameLabel.setTooltip(new Tooltip(group.name()));
+            groupInitialsLabel.setText(Initials.of(group.name()));
+        }
+        textChannelsList.refresh();
+        voiceChannelsList.refresh();
     }
 
     @FXML
@@ -237,13 +338,14 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void groupAdded(Group group) {
+        membershipRevision++;
         loadGroups(group.id());
     }
 
     @FXML
     private void onInvite() {
         Group group = currentGroup;
-        if (group == null || !group.canInvite()) {
+        if (group == null || group.archivedAt() != null || !group.canInvite()) {
             return;
         }
         inviteButton.setDisable(true);
@@ -262,9 +364,169 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onOpenGroupSettings() {
-        viewManager.showContent(View.GROUP_SETTINGS);
+        if (currentGroup != null) {
+            viewManager.showContent(View.GROUP_SETTINGS,
+                    new GroupSettingsController.Params(currentGroup, this::applyGroupSettings, this::groupDeleted));
+        }
     }
 
+    private void applyGroupSettings(Group group) {
+        if (currentGroup == null || !currentGroup.id().equals(group.id())) {
+            return;
+        }
+        boolean roleChanged = !Objects.equals(currentGroup.role(), group.role());
+        currentGroup = group;
+        if (roleChanged) {
+            canManageChannels = group.isAdmin();
+            loadChannelPermission(group);
+        }
+        int selectedIndex = groupsList.getSelectionModel().getSelectedIndex();
+        if (selectedIndex >= 0 && groupsList.getItems().get(selectedIndex).id().equals(group.id())) {
+            groupsList.getItems().set(selectedIndex, group);
+        }
+        showGroupActions(group);
+    }
+
+    private void groupDeleted(String groupId) {
+        membershipRevision++;
+        if (Objects.equals(callGroupId, groupId)) {
+            onLeaveCall();
+        }
+        boolean wasSelected = currentGroup != null && currentGroup.id().equals(groupId);
+        if (wasSelected) {
+            groupsList.getSelectionModel().clearSelection();
+            currentGroup = null;
+        }
+        groupsList.getItems().removeIf(group -> group.id().equals(groupId));
+        if (!wasSelected) {
+            return;
+        }
+        textChannelsList.getItems().clear();
+        voiceChannelsList.getItems().clear();
+        showGroupActions(null);
+        resetContent();
+        groupsList.getSelectionModel().selectFirst();
+    }
+
+    private void channelAccessLost(Channel channel) {
+        refreshMembership();
+        if (currentGroup == null || !currentGroup.id().equals(channel.groupId())) {
+            return;
+        }
+        if (displaying(channel)) {
+            resetContent();
+        }
+        tasks.run(() -> core.listChannels(channel.groupId()), accessible -> {
+            if (!detached && accessible.stream().noneMatch(item -> item.id().equals(channel.id()))) {
+                removeChannel(channel);
+            }
+        }, error -> {
+            if (isAccessLoss(error)) {
+                refreshMembership();
+            }
+        });
+    }
+
+    private static boolean isAccessLoss(Throwable error) {
+        return error instanceof ApiException failure && switch (failure.kind()) {
+            case NOT_FOUND, FORBIDDEN, BANNED -> true;
+            default -> false;
+        };
+    }
+
+    private boolean canManage(Channel channel) {
+        return currentGroup != null && currentGroup.archivedAt() == null && canManageChannels
+                && currentGroup.id().equals(channel.groupId());
+    }
+
+    private void editChannel(Channel channel) {
+        if (!canManage(channel)) {
+            return;
+        }
+        var copy = new TextFormDialogController.Copy("Editar canal", "", "Nombre del canal",
+                "Usa minúsculas, números y guiones. Máximo 80 caracteres.", "Guardar cambios");
+        var initial = new TextFormDialogController.Input(channel.name(), channel.description());
+        viewManager.showTextFormWithDescription(copy, 80, 500, initial, (form, input) -> {
+            String name = input.text().strip();
+            if (!CHANNEL_NAME.matcher(name).matches()) {
+                form.showError("Usa solo minúsculas, números y guiones (máximo 80).");
+                return;
+            }
+            var changes = new HashMap<String, String>();
+            if (!name.equals(channel.name())) {
+                changes.put("name", name);
+            }
+            if (!input.description().equals(Objects.toString(channel.description(), ""))) {
+                changes.put("description", input.description());
+            }
+            if (changes.isEmpty()) {
+                form.showError("Cambia el nombre o la descripción antes de guardar.");
+                return;
+            }
+            form.runSubmission("Guardando…", () -> core.updateChannel(channel, changes),
+                    this::replaceChannel, this::formError);
+        });
+    }
+
+    private void replaceChannel(Channel updated) {
+        if (currentGroup == null || !currentGroup.id().equals(updated.groupId())) {
+            return;
+        }
+        ListView<Channel> list = updated.isText() ? textChannelsList : voiceChannelsList;
+        for (int index = 0; index < list.getItems().size(); index++) {
+            if (list.getItems().get(index).id().equals(updated.id())) {
+                replacingChannel = true;
+                try {
+                    list.getItems().set(index, updated);
+                } finally {
+                    replacingChannel = false;
+                }
+                break;
+            }
+        }
+        if (voice.isCurrentChannel(updated.id())) {
+            callChannelName = updated.name();
+            updateCallButton();
+        }
+        if (displaying(updated)) {
+            displayedChannel = updated;
+            setSectionHeader((updated.isText() ? "# " : "🔊 ") + updated.name(), currentGroup.name());
+        }
+    }
+
+    private void deleteChannel(Channel channel) {
+        if (!canManage(channel) || !Dialogs.confirm(groupPanel, "Eliminar canal",
+                "El canal «" + channel.name() + "» y su historial dejarán de estar disponibles.", "Eliminar")) {
+            return;
+        }
+        tasks.run(() -> {
+            core.deleteChannel(channel);
+            return channel;
+        }, this::removeChannel, this::showError);
+    }
+
+    private void removeChannel(Channel channel) {
+        if (voice.isCurrentChannel(channel.id())) {
+            onLeaveCall();
+        }
+        if (currentGroup == null || !currentGroup.id().equals(channel.groupId())) {
+            return;
+        }
+        if (displaying(channel)) {
+            resetContent();
+        }
+        ListView<Channel> list = channel.isText() ? textChannelsList : voiceChannelsList;
+        replacingChannel = true;
+        try {
+            list.getItems().removeIf(item -> item.id().equals(channel.id()));
+        } finally {
+            replacingChannel = false;
+        }
+    }
+
+    private boolean displaying(Channel channel) {
+        return displayedChannel != null && displayedChannel.id().equals(channel.id());
+    }
 
     @FXML
     private void onCreateTextChannel() {
@@ -278,7 +540,7 @@ public class MainController implements Navigable, ContentHost {
 
     private void createChannel(String type) {
         Group group = currentGroup;
-        if (group == null || !group.isAdmin()) {
+        if (group == null || group.archivedAt() != null || !canManageChannels) {
             return;
         }
         String kind = "text".equals(type) ? "de texto" : "de voz";
@@ -309,7 +571,9 @@ public class MainController implements Navigable, ContentHost {
         if (group == null) {
             return;
         }
-        viewManager.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel, messageId));
+        viewManager.showContent(View.TEXT_CHANNEL,
+                new TextChannelParams(group, channel, messageId, this::channelAccessLost));
+        displayedChannel = channel;
         setSectionHeader("# " + channel.name(), group.name());
     }
 
@@ -319,18 +583,22 @@ public class MainController implements Navigable, ContentHost {
             return;
         }
         callChannelName = channel.name();
-        viewManager.showContent(View.VOICE_CHANNEL, new VoiceChannelParams(group, channel));
+        callGroupId = group.id();
+        viewManager.showContent(View.VOICE_CHANNEL, new VoiceChannelParams(group, channel, this::channelAccessLost));
+        displayedChannel = channel;
         setSectionHeader("🔊 " + channel.name(), group.name());
     }
 
     @FXML
     private void onLeaveCall() {
-        voice.leave();
-        updateCallButton();
+        callGroupId = null;
+        leaveCallButton.setDisable(true);
+        voiceActions.leave();
     }
 
     private void updateCallButton() {
         boolean shown = !showingVoiceChannel && voice.inCall();
+        leaveCallButton.setDisable(false);
         leaveCallButton.setText("Salir de la llamada · " + callChannelName);
         setContentVisible(leaveCallButton, shown);
     }
@@ -350,12 +618,17 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void onShowProjects() {
-        viewManager.showContent(View.PROJECTS);
+        if (currentGroup != null) {
+            viewManager.showContent(View.PROJECTS, currentGroup);
+        }
     }
 
     @FXML
     private void onShowReports() {
-        viewManager.showContent(View.REPORTS);
+        Group group = currentGroup;
+        if (group != null && group.isAdmin()) {
+            viewManager.showContent(View.REPORTS, new ReportsController.Params(group.id()));
+        }
     }
 
     @FXML
@@ -390,6 +663,7 @@ public class MainController implements Navigable, ContentHost {
         }
         closeOverlays();
         sectionContentPane.getChildren().setAll(content);
+        displayedChannel = null;
         showingVoiceChannel = view == View.VOICE_CHANNEL;
         updateCallButton();
         if (view != View.TEXT_CHANNEL) {
@@ -450,6 +724,7 @@ public class MainController implements Navigable, ContentHost {
 
     private void resetContent() {
         closeOverlays();
+        displayedChannel = null;
         textChannelsList.getSelectionModel().clearSelection();
         voiceChannelsList.getSelectionModel().clearSelection();
         emptyStateLabel.setText(currentGroup == null
@@ -537,10 +812,16 @@ public class MainController implements Navigable, ContentHost {
         }
     }
 
-    private static final class ChannelCell extends ListCell<Channel> {
+    private final class ChannelCell extends ListCell<Channel> {
         private final StackPane icon = new StackPane();
+        private final ContextMenu actions = new ContextMenu();
 
         ChannelCell(boolean textChannel) {
+            MenuItem edit = new MenuItem("Editar canal");
+            edit.setOnAction(event -> editChannel(getItem()));
+            MenuItem delete = new MenuItem("Eliminar canal");
+            delete.setOnAction(event -> deleteChannel(getItem()));
+            actions.getItems().setAll(edit, delete);
             icon.getStyleClass().add("sidebar-channel-icon");
             if (textChannel) {
                 Label hash = new Label("#");
@@ -560,6 +841,10 @@ public class MainController implements Navigable, ContentHost {
             boolean hasChannel = !empty && channel != null;
             setText(hasChannel ? channel.name() : null);
             setGraphic(hasChannel ? icon : null);
+            boolean manageable = hasChannel && canManage(channel);
+            setContextMenu(manageable ? actions : null);
+            setTooltip(hasChannel ? new Tooltip(manageable ? channel.name() + " · clic derecho para acciones"
+                    : channel.name()) : null);
         }
     }
 }

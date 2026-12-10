@@ -7,7 +7,6 @@ import mx.uv.sonimbus.desktop.domain.google.GoogleBrowser;
 import mx.uv.sonimbus.desktop.domain.google.GoogleError;
 import mx.uv.sonimbus.desktop.domain.google.GoogleException;
 
-import java.awt.Desktop;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,14 +25,13 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
         if (cancelled.getAsBoolean()) {
             throw new GoogleException(GoogleError.CANCELLED);
         }
-        try (GoogleCallbackChannel active =
-                        new GoogleCallbackChannel(
-                                attempt.attemptId(), GoogleCallbackChannel.directory())) {
+        try (GoogleCallbackChannel active = openCallback(attempt)) {
             channel = active;
             if (cancelled.getAsBoolean()) {
                 throw new GoogleException(GoogleError.CANCELLED);
             }
-            new WindowsGoogleProtocol().register();
+            boolean linux = "Linux".equalsIgnoreCase(System.getProperty("os.name"));
+            registerProtocol(linux);
             long remaining =
                     Math.min(
                             Duration.ofMinutes(10).toMillis(),
@@ -41,7 +39,7 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
             if (remaining <= 0) {
                 throw new GoogleException(GoogleError.EXPIRED);
             }
-            openBrowser(attempt);
+            openBrowser(attempt, linux);
             AuthLog.googleStage(GoogleStage.BROWSER_OPENED);
             return active.result().get(remaining, TimeUnit.MILLISECONDS);
         } catch (TimeoutException expired) {
@@ -56,19 +54,46 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
                 throw known;
             }
             throw new GoogleException(GoogleError.INVALID_RESPONSE, null, failed.getCause());
-        } catch (IOException | UnsupportedOperationException | SecurityException failure) {
-            throw new GoogleException(GoogleError.BROWSER, null, failure);
         } finally {
             channel = null;
         }
     }
 
-    private void openBrowser(GoogleAttempt attempt) throws IOException, GoogleException {
-        if (!Desktop.isDesktopSupported()
-                || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-            throw new GoogleException(GoogleError.BROWSER);
+    private GoogleCallbackChannel openCallback(GoogleAttempt attempt) throws GoogleException {
+        try {
+            return new GoogleCallbackChannel(attempt.attemptId(), GoogleCallbackChannel.directory());
+        } catch (IOException | SecurityException failure) {
+            AuthLog.unexpectedFailure("google-callback-setup", failure);
+            throw new GoogleException(GoogleError.CALLBACK_UNAVAILABLE, null, failure);
         }
-        Desktop.getDesktop().browse(attempt.authorizationUrl());
+    }
+
+    private void registerProtocol(boolean linux)
+            throws GoogleException, InterruptedException {
+        if (!linux) {
+            new WindowsGoogleProtocol().register();
+            return;
+        }
+        try {
+            LinuxGoogleDesktop.register();
+        } catch (IOException | SecurityException failure) {
+            AuthLog.unexpectedFailure("google-protocol-registration", failure);
+            throw new GoogleException(GoogleError.PLATFORM, null, failure);
+        }
+    }
+
+    private void openBrowser(GoogleAttempt attempt, boolean linux)
+            throws GoogleException, InterruptedException {
+        try {
+            if (linux) {
+                LinuxGoogleDesktop.open(attempt.authorizationUrl());
+            } else {
+                WindowsBrowser.open(attempt.authorizationUrl());
+            }
+        } catch (IOException | SecurityException failure) {
+            AuthLog.unexpectedFailure("google-browser-open", failure);
+            throw new GoogleException(GoogleError.BROWSER, null, failure);
+        }
     }
 
     @Override

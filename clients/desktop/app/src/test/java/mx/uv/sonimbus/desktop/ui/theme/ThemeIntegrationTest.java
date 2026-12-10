@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
+import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -20,15 +21,22 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
+import javafx.scene.control.Menu;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.TableView;
 import javafx.scene.control.TextInputControl;
+import javafx.scene.image.ImageView;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.Clipboard;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.PickResult;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Text;
@@ -45,6 +53,7 @@ import mx.uv.sonimbus.desktop.data.api.auth.session.HttpAuthenticationGateway;
 import mx.uv.sonimbus.desktop.domain.google.GoogleService;
 import mx.uv.sonimbus.desktop.domain.password.PasswordService;
 import mx.uv.sonimbus.desktop.domain.registration.RegistrationService;
+import mx.uv.sonimbus.desktop.domain.reports.ReportGateway;
 import mx.uv.sonimbus.desktop.domain.session.SessionService;
 import mx.uv.sonimbus.desktop.ui.auth.common.AuthMessages;
 import mx.uv.sonimbus.desktop.ui.auth.registration.VerifyAccountParams;
@@ -52,14 +61,18 @@ import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Invitation;
+import mx.uv.sonimbus.desktop.data.core.Message;
 import mx.uv.sonimbus.desktop.data.core.MessagePage;
 import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxStore;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
+import mx.uv.sonimbus.desktop.ui.chat.TextChannelParams;
+import mx.uv.sonimbus.desktop.ui.groups.GroupSettingsController;
 import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
@@ -77,6 +90,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -104,12 +118,15 @@ class ThemeIntegrationTest {
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, themes);
         SessionService session = new SessionService(new HttpAuthenticationGateway(authApi));
+        VoiceService voice = mock(VoiceService.class);
         when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
         controllers
                 .register(CoreApi.class, core)
+                .register(ReportGateway.class, mock(ReportGateway.class))
                 .register(RealtimeClient.class, realtime)
-                .register(VoiceService.class, mock(VoiceService.class))
+                .register(VoiceService.class, voice)
+                .register(VoiceActions.class, new VoiceActions(voice, Runnable::run, Platform::runLater))
                 .register(OutboxService.class, new OutboxService(mock(OutboxStore.class), session))
                 .register(GoogleService.class, mock(GoogleService.class))
                 .register(
@@ -304,6 +321,10 @@ class ThemeIntegrationTest {
                                         Parent root = dialog.getScene().getRoot();
                                         root.applyCss();
                                         root.layout();
+                                        assertNotNull(root.lookup("#nameField"));
+                                        assertNotNull(root.lookup("#descriptionArea"));
+                                        assertNull(root.lookup("#chooseImageButton"));
+                                        assertNull(root.lookup(".group-image-preview"));
                                         assertColor(
                                                 theme == Theme.LIGHT ? "#FFFFFF" : "#231B30",
                                                 background(root));
@@ -473,6 +494,220 @@ class ThemeIntegrationTest {
     }
 
     @Test
+    void changesMemberRoleFromGroupSettingsAndDisplaysPersistedRole(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, "u1", "admin", null, null);
+        var initial = new CoreApi.GroupMember("u2", "Ana", "member");
+        var updated = new CoreApi.GroupMember("u2", "Ana", "moderator");
+        when(core.getGroup(group.id())).thenReturn(group);
+        when(core.listGroupMembers(group.id())).thenReturn(List.of(initial), List.of(updated));
+        when(core.changeMemberRole(group.id(), initial.userId(), "moderator")).thenReturn(updated);
+        var params = new GroupSettingsController.Params(group, ignored -> {});
+
+        robot.interact(() -> {
+            views.show(View.GROUP_SETTINGS, params);
+            ((TabPane) stage.getScene().lookup("#settingsTabs")).getSelectionModel().select(1);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Parent root = stage.getScene().getRoot();
+            root.applyCss();
+            root.layout();
+            MenuButton change = root.lookupAll(".menu-button").stream().filter(MenuButton.class::isInstance)
+                    .map(MenuButton.class::cast)
+                    .filter(button -> "Acciones para Ana".equals(button.getAccessibleText()))
+                    .findFirst().orElseThrow();
+            assertEquals("Acciones", change.getText());
+            assertTrue(change.getWidth() >= 118);
+            ((Menu) change.getItems().getFirst()).getItems().stream()
+                    .filter(item -> "member-role-moderator".equals(item.getId()))
+                    .findFirst().orElseThrow().fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).changeMemberRole(group.id(), initial.userId(), "moderator");
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            assertEquals(List.of(updated), ((TableView<?>) scene.lookup("#membersTable")).getItems());
+            assertTrue(((Label) scene.lookup("#memberNoticeLabel")).getText().contains("Moderador"));
+            ((Button) scene.lookup("#refreshMembersButton")).fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> assertEquals(List.of(updated),
+                ((TableView<?>) stage.getScene().lookup("#membersTable")).getItems()));
+    }
+
+    @Test
+    void blocksMemberFromActionsAndUnblocksFromModeration(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, "u1", "moderator", null, null);
+        var member = new CoreApi.GroupMember("u2", "Ana", "member");
+        var ban = new CoreApi.GroupBan("u2", "Ana", "u1", "Motivo de prueba", "2026-12-09T12:00:00Z");
+        when(core.getGroup(group.id())).thenReturn(group);
+        when(core.listGroupMembers(group.id())).thenReturn(List.of(member));
+        when(core.listGroupRoles(group.id()))
+                .thenReturn(List.of(new CoreApi.GroupRole("moderator", Map.of("moderate", true))));
+        when(core.listGroupBans(group.id())).thenReturn(List.of(ban));
+
+        robot.interact(() -> {
+            views.show(View.GROUP_SETTINGS, new GroupSettingsController.Params(group, ignored -> {}));
+            ((TabPane) stage.getScene().lookup("#settingsTabs")).getSelectionModel().select(1);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Parent root = stage.getScene().getRoot();
+            root.applyCss();
+            root.layout();
+            MenuButton actions = root.lookupAll(".menu-button").stream().filter(MenuButton.class::isInstance)
+                    .map(MenuButton.class::cast)
+                    .filter(button -> "Acciones para Ana".equals(button.getAccessibleText())).findFirst().orElseThrow();
+            assertEquals(List.of("member-expel", "member-ban"), actions.getItems().stream()
+                    .map(javafx.scene.control.MenuItem::getId).toList());
+            Platform.runLater(actions.getItems().getLast()::fire);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> submitTextForm("Bloquear a Ana", "Motivo de prueba"));
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).banMember("g1", "u2", "Motivo de prueba");
+        robot.interact(() -> {
+            assertTrue(((TableView<?>) stage.getScene().lookup("#membersTable")).getItems().isEmpty());
+            ((TabPane) stage.getScene().lookup("#settingsTabs")).getSelectionModel().select(2);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Parent root = stage.getScene().getRoot();
+            root.applyCss();
+            root.layout();
+            assertEquals(List.of(ban), ((TableView<?>) root.lookup("#blockedTable")).getItems());
+            Button unblock = root.lookupAll(".button").stream().filter(Button.class::isInstance)
+                    .map(Button.class::cast)
+                    .filter(button -> "Desbloquear a Ana".equals(button.getAccessibleText()))
+                    .findFirst().orElseThrow();
+            unblock.fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).unbanMember("g1", "u2");
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            assertTrue(((TableView<?>) scene.lookup("#blockedTable")).getItems().isEmpty());
+            assertTrue(((Label) scene.lookup("#moderationNoticeLabel")).getText().contains("invitación"));
+        });
+    }
+
+    @Test
+    void projectBoardAndChatShowDataFromTheSelectedGroup(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "admin", null, null);
+        Channel channel = new Channel("c1", group.id(), "general", null, "text", null, null);
+        var project = new CoreApi.Project("p1", "Proyecto de prueba", null, null);
+        var task = new CoreApi.ProjectTask("t1", "Tarea de prueba", null, "done", null, 2);
+        var message = new Message("m1", channel.id(), "u1", new Message.Author("u1", "Ana"),
+                "local1", "", null, "f1", "2026-12-09T12:00:00Z", null, false);
+        var attachment = new CoreApi.SharedAttachment("f1", message.id(), channel.id(), "u1", "Ana",
+                "informe.pdf", "application/pdf", 1024, message.createdAt());
+        when(core.listProjects(group.id())).thenReturn(List.of(project));
+        when(core.listProjectTasks(project.id())).thenReturn(List.of(task));
+        when(core.listMessages(eq(channel.id()), isNull(), anyInt())).thenReturn(new MessagePage(List.of(message), null));
+        when(core.describeMessageAttachments(eq(group.id()), eq(channel.id()), any()))
+                .thenReturn(Map.of(message.id(), attachment));
+        when(realtime.channel(eq(channel.id()), any())).thenReturn(mock(ChannelConnection.class));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            views.showContent(View.PROJECTS, group);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            assertEquals("Proyecto de prueba", ((Label) stage.getScene().lookup("#projectNameLabel")).getText());
+            assertEquals(List.of(task), ((ListView<?>) stage.getScene().lookup("#completedTasksList")).getItems());
+            Parent root = stage.getScene().getRoot();
+            root.applyCss();
+            root.layout();
+            Node filter = root.lookup("#assigneeFilterCombo");
+            Node newTask = root.lookup("#newTaskButton");
+            assertFalse(newTask.isDisabled());
+            assertEquals(filter.localToScene(filter.getLayoutBounds()).getMaxY(),
+                    newTask.localToScene(newTask.getLayoutBounds()).getMaxY(), 1.0);
+            views.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel));
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Parent root = stage.getScene().getRoot();
+            root.applyCss();
+            root.layout();
+            assertEquals("PDF", ((Label) root.lookup(".message-attachment-format")).getText());
+            assertEquals("informe.pdf", ((Label) root.lookup(".message-attachment-name")).getText());
+        });
+    }
+
+    @Test
+    void contextMenuOpensFromMouseAndKeyboardAndAppliesAReaction(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "member", null, null);
+        Channel channel = new Channel("c1", group.id(), "general", null, "text", null, null);
+        Message message = new Message("m1", channel.id(), "u1", null, "local1", "Hola",
+                null, null, "2026-12-09T12:00:00Z", null, false);
+        when(core.listMessages(eq(channel.id()), isNull(), anyInt())).thenReturn(new MessagePage(List.of(message), null));
+        when(realtime.channel(eq(channel.id()), any())).thenReturn(mock(ChannelConnection.class));
+        when(core.toggleReaction(message, "👍")).thenReturn(new CoreApi.ReactionState("👍", 1, true));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            views.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel));
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Parent root = stage.getScene().getRoot();
+            root.applyCss();
+            root.layout();
+            ListView<?> messages = (ListView<?>) root.lookup("#messagesList");
+            ListCell<?> cell = messages.lookupAll(".list-cell").stream()
+                    .filter(ListCell.class::isInstance)
+                    .map(node -> (ListCell<?>) node)
+                    .filter(row -> row.getIndex() == 0 && !row.isEmpty())
+                    .findFirst().orElseThrow();
+            ContextMenu actions = cell.getContextMenu();
+            assertNotNull(actions);
+            assertNull(root.lookup(".message-actions"));
+            assertEquals(List.of("Reaccionar"), actions.getItems().stream().map(item -> item.getText()).toList());
+
+            messages.requestFocus();
+            messages.getFocusModel().focus(0);
+            Event.fireEvent(messages, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F10,
+                    true, false, false, false));
+            assertTrue(actions.isShowing());
+            actions.hide();
+
+            var screen = cell.localToScreen(10, 10);
+            Event.fireEvent(cell, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                    10, 10, screen.getX(), screen.getY(), false, new PickResult(cell, 10, 10)));
+            assertTrue(actions.isShowing());
+            actions.getItems().getFirst().fire();
+            actions.hide();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Node grid = Window.getWindows().stream().filter(Window::isShowing)
+                    .map(window -> window.getScene().getRoot().lookup(".reaction-picker-grid"))
+                    .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+            var choices = grid.lookupAll(".reaction-picker-choice");
+            assertEquals(12, choices.size());
+            var artwork = choices.stream().map(Button.class::cast)
+                    .map(button -> (ImageView) button.getGraphic()).toList();
+            assertEquals(12, artwork.stream().map(ImageView::getViewport).distinct().count());
+            assertTrue(artwork.stream().allMatch(icon -> !icon.getImage().isError()
+                    && icon.getViewport().getMaxX() <= icon.getImage().getWidth()
+                    && icon.getViewport().getMaxY() <= icon.getImage().getHeight()));
+            choices.stream().map(Button.class::cast)
+                    .filter(button -> "Me gusta".equals(button.getAccessibleText()))
+                    .findFirst().orElseThrow().fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).toggleReaction(message, "👍");
+        robot.interact(() -> {
+            Button reaction = (Button) stage.getScene().lookup(".message-reaction");
+            assertEquals("1", reaction.getText());
+            assertInstanceOf(ImageView.class, reaction.getGraphic());
+            assertTrue(reaction.getStyleClass().contains("self-reaction"));
+        });
+    }
+
+    @Test
     void firstDisplayNameUsesTheSharedFormAndSavesTheName(FxRobot robot) throws ApiException {
         when(core.myAuthProfile()).thenReturn(Optional.empty());
         when(core.saveAuthProfile("Ana López", null))
@@ -555,12 +790,53 @@ class ThemeIntegrationTest {
     }
 
     @Test
-    void generalGroupSettingsUseAvailableWidthAndHeight(FxRobot robot) {
+    void groupSettingsLoadsDetailsSavesChangesAndRequiresExactDeleteConfirmation(FxRobot robot) throws ApiException {
+        Group preview = new Group("g1", "Nombre anterior", null, null, "u1", "admin", null, null);
+        Group current = new Group("g1", "Equipo", "Descripción del servidor", null, "u1", "admin", null, null);
+        Group updated = new Group("g1", "Equipo nuevo", current.description(), null, "u1", "admin", null, null);
+        when(core.getGroup(preview.id())).thenReturn(current);
+        when(core.updateGroup(preview.id(), Map.of("name", updated.name()))).thenReturn(updated);
+        AtomicReference<String> deleted = new AtomicReference<>();
+        robot.interact(() -> views.show(View.GROUP_SETTINGS,
+                new GroupSettingsController.Params(preview, ignored -> {}, deleted::set)));
+        WaitForAsyncUtils.waitForFxEvents();
+
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            TextInputControl name = (TextInputControl) scene.lookup("#groupNameField");
+            assertEquals(current.name(), name.getText());
+            assertEquals(current.description(), ((TextInputControl) scene.lookup("#groupDescriptionArea")).getText());
+            name.setText(updated.name());
+            ((Button) scene.lookup("#saveButton")).fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).updateGroup(preview.id(), Map.of("name", updated.name()));
+
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            ((Button) scene.lookup("#deleteGroupButton")).fire();
+            TextInputControl confirmation = (TextInputControl) scene.lookup("#deleteConfirmField");
+            Button delete = (Button) scene.lookup("#confirmDeleteButton");
+            confirmation.setText(current.name());
+            assertTrue(delete.isDisabled());
+            confirmation.setText(updated.name());
+            assertFalse(delete.isDisabled());
+            delete.fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).deleteGroup(preview.id(), updated.name());
+        assertEquals(preview.id(), deleted.get());
+    }
+
+    @Test
+    void generalGroupSettingsUseAvailableWidthAndHeight(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "admin", null, null);
+        when(core.getGroup(group.id())).thenReturn(group);
         robot.interact(() -> {
             themes.setTheme(Theme.DARK);
-            views.show(View.GROUP_SETTINGS);
+            views.show(View.GROUP_SETTINGS, new GroupSettingsController.Params(group, ignored -> {}));
             TabPane tabs = (TabPane) stage.getScene().lookup("#settingsTabs");
-            assertEquals(List.of("General", "Invitaciones", "Miembros y roles", "Moderación"),
+            assertEquals(List.of("General", "Miembros y roles", "Moderación"),
                     tabs.getTabs().stream().map(Tab::getText).toList());
         });
 

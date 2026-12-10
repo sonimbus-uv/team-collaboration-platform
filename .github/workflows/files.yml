@@ -5,13 +5,10 @@ on:
     paths:
       - 'services/files/**'
       - '.github/workflows/files.yml'
+      - '.github/workflows/publish-backend-image.yml'
       - '.tool-versions'
   push:
     branches: [main]
-    paths:
-      - 'services/files/**'
-      - '.github/workflows/files.yml'
-      - '.tool-versions'
 
 permissions:
   contents: read
@@ -97,3 +94,13 @@ jobs:
           name: files-coverage
           path: services/files/cover/
           if-no-files-found: ignore
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_owner == vars.AUTH_PUBLISH_OWNER
+    needs: test
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-backend-image.yml
+    with:
+      service: files

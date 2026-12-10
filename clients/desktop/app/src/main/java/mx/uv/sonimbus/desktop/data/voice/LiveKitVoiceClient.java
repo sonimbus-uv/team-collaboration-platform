@@ -13,12 +13,14 @@ import io.livekit.sdk.rtc.LocalAudioTrack;
 import io.livekit.sdk.rtc.LocalVideoTrack;
 import io.livekit.sdk.rtc.RemoteVideoTrack;
 import io.livekit.sdk.rtc.RtcClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -35,13 +37,16 @@ import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
 
 public final class LiveKitVoiceClient implements VoiceClient {
 
+    private static final System.Logger LOG = System.getLogger(LiveKitVoiceClient.class.getName());
     private static final long CONNECT_TIMEOUT_SECONDS = 15;
     private static final String CAMERA_TRACK = "camera";
     private static final int CAMERA_WIDTH = 640;
     private static final int CAMERA_HEIGHT = 480;
     private static final int CAMERA_FRAME_RATE = 30;
+    private static final Duration CAMERA_START_TIMEOUT = Duration.ofSeconds(3);
 
     private final Supplier<RtcClient> clients;
+    private final Duration cameraStartTimeout;
     private final List<VoiceListener> listeners = new CopyOnWriteArrayList<>();
     private volatile VoiceState state = VoiceState.DISCONNECTED;
     private volatile Session session;
@@ -51,7 +56,12 @@ public final class LiveKitVoiceClient implements VoiceClient {
     }
 
     LiveKitVoiceClient(Supplier<RtcClient> clients) {
+        this(clients, CAMERA_START_TIMEOUT);
+    }
+
+    LiveKitVoiceClient(Supplier<RtcClient> clients, Duration cameraStartTimeout) {
         this.clients = Objects.requireNonNull(clients);
+        this.cameraStartTimeout = Objects.requireNonNull(cameraStartTimeout);
     }
 
     @Override
@@ -90,11 +100,9 @@ public final class LiveKitVoiceClient implements VoiceClient {
     public void disconnect() {
         Session current = session;
         session = null;
+        changeState(VoiceState.DISCONNECTED);
         if (current != null) {
             current.close();
-        }
-        if (state != VoiceState.DISCONNECTED) {
-            changeState(VoiceState.DISCONNECTED);
         }
     }
 
@@ -104,8 +112,8 @@ public final class LiveKitVoiceClient implements VoiceClient {
         if (current == null || current.listenOnly || current.closed.get()) {
             return;
         }
-        current.microphoneMuted = muted;
         current.client.setMicrophoneEnabled(!muted);
+        current.microphoneMuted = muted;
         notifyListeners(l -> l.participantMuted(localIdentity(current), muted));
     }
 
@@ -116,17 +124,22 @@ public final class LiveKitVoiceClient implements VoiceClient {
             return;
         }
         try {
-            if (current.camera == null) {
+            if (enabled) {
                 current.publishCamera();
             } else {
-                current.client.setCameraEnabled(enabled);
+                current.stopCamera();
             }
         } catch (RuntimeException | LinkageError e) {
+            LOG.log(System.Logger.Level.WARNING, "No se pudo cambiar el estado de la cámara", e);
             throw new VoiceException(VoiceError.CAMERA_UNAVAILABLE, e);
+        } finally {
+            boolean cameraEnabled = current.camera != null;
+            if (current.cameraEnabled != cameraEnabled) {
+                current.cameraEnabled = cameraEnabled;
+                String identity = localIdentity(current);
+                notifyListeners(l -> l.participantCameraChanged(identity, cameraEnabled));
+            }
         }
-        current.cameraEnabled = enabled;
-        String identity = localIdentity(current);
-        notifyListeners(l -> l.participantCameraChanged(identity, enabled));
     }
 
     @Override
@@ -249,13 +262,69 @@ public final class LiveKitVoiceClient implements VoiceClient {
             if (track == null) {
                 throw new IllegalStateException("no camera track");
             }
-            VideoFrameForwarder forwarder = new VideoFrameForwarder(image -> forward(localIdentity(this), image));
-            if (track.getNativeTrack() != null) {
+            CountDownLatch firstFrame = new CountDownLatch(1);
+            VideoFrameForwarder forwarder = new VideoFrameForwarder(image -> {
+                firstFrame.countDown();
+                forward(localIdentity(this), image);
+            });
+            boolean publishing = false;
+            try {
+                if (track.getNativeTrack() == null) {
+                    throw new IllegalStateException("missing native camera track");
+                }
                 track.getNativeTrack().addSink(forwarder);
+                waitForCamera(firstFrame);
+                publishing = true;
+                client.publishVideoTrack(track);
+                camera = track;
+                preview = forwarder;
+            } catch (RuntimeException | LinkageError failure) {
+                try {
+                    releaseCamera(track, forwarder, publishing);
+                } catch (RuntimeException | LinkageError cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
             }
-            client.publishVideoTrack(track);
-            camera = track;
-            preview = forwarder;
+        }
+
+        private void waitForCamera(CountDownLatch firstFrame) {
+            try {
+                if (!firstFrame.await(cameraStartTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                    throw new IllegalStateException("camera did not produce a frame");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("camera start interrupted", interrupted);
+            }
+        }
+
+        void stopCamera() {
+            LocalVideoTrack track = camera;
+            VideoFrameForwarder forwarder = preview;
+            camera = null;
+            preview = null;
+            try {
+                client.setCameraEnabled(false);
+            } finally {
+                releaseCamera(track, forwarder, true);
+            }
+        }
+
+        private void releaseCamera(LocalVideoTrack track, VideoFrameForwarder forwarder, boolean published) {
+            try {
+                if (track.getNativeTrack() != null) {
+                    track.getNativeTrack().removeSink(forwarder);
+                }
+            } finally {
+                try {
+                    if (published) {
+                        client.unpublishTrack(track.getId());
+                    }
+                } finally {
+                    track.dispose();
+                }
+            }
         }
 
         void showPublishedVideo(RemoteParticipant participant) {

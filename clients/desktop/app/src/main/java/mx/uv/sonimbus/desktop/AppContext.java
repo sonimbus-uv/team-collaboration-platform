@@ -18,6 +18,7 @@ import mx.uv.sonimbus.desktop.data.core.CoreVoiceTokenGateway;
 import mx.uv.sonimbus.desktop.data.local.SqliteOutboxStore;
 import mx.uv.sonimbus.desktop.data.logging.AuthLog;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
+import mx.uv.sonimbus.desktop.data.reports.HttpReportGateway;
 import mx.uv.sonimbus.desktop.data.session.Session;
 import mx.uv.sonimbus.desktop.data.session.WindowsRefreshTokenStore;
 import mx.uv.sonimbus.desktop.data.voice.FakeVoiceClient;
@@ -26,10 +27,12 @@ import mx.uv.sonimbus.desktop.domain.google.GoogleService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.password.PasswordService;
 import mx.uv.sonimbus.desktop.domain.registration.RegistrationService;
+import mx.uv.sonimbus.desktop.domain.reports.ReportGateway;
 import mx.uv.sonimbus.desktop.domain.session.SessionService;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
@@ -43,7 +46,7 @@ final class AppContext implements AutoCloseable {
     private final ViewManager viewManager;
     private final SessionService sessions;
     private final GoogleService google;
-    private final VoiceService voice;
+    private final VoiceActions voiceActions;
 
     AppContext(Stage stage, ApiConfig config) {
         this(stage, config, false);
@@ -70,10 +73,13 @@ final class AppContext implements AutoCloseable {
             }
         }));
         CoreApi coreApi = new CoreApi(config, coreSession);
-        voice = new VoiceService(new CoreVoiceTokenGateway(coreApi), voiceClient());
+        VoiceService voice = new VoiceService(new CoreVoiceTokenGateway(coreApi), voiceClient());
+        voiceActions = new VoiceActions(voice);
         controllers
                 .register(CoreApi.class, coreApi)
+                .register(ReportGateway.class, new HttpReportGateway(config, coreSession))
                 .register(VoiceService.class, voice)
+                .register(VoiceActions.class, voiceActions)
                 .register(RealtimeClient.class, new RealtimeClient(config, coreSession))
                 .register(
                         OutboxService.class,
@@ -107,7 +113,7 @@ final class AppContext implements AutoCloseable {
 
     @Override
     public void close() {
-        voice.leave();
+        voiceActions.close();
         google.close();
         sessions.close();
         backgroundTasks.close();

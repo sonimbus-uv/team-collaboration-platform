@@ -6,11 +6,9 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextArea?>
 <?import javafx.scene.control.TextField?>
-<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
-<?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
 <!-- Diálogo modal (Stage aparte): por eso la raíz sí lleva prefWidth -->
@@ -61,28 +59,6 @@
             </Label>
             <Label fx:id="descriptionCountLabel" text="0 / 200" styleClass="hint-text"
                 GridPane.rowIndex="4" GridPane.halignment="RIGHT"/>
-
-            <!-- Agregado: imagen del grupo (no está en el prototipo) -->
-            <HBox spacing="12" alignment="CENTER_LEFT" GridPane.rowIndex="6">
-                <StackPane styleClass="group-image-preview">
-                    <Label fx:id="imageInitialsLabel" text="?" styleClass="avatar-initials"/>
-                    <ImageView fx:id="groupImageView" fitWidth="56" fitHeight="56"
-                        preserveRatio="true" pickOnBounds="true"/>
-                </StackPane>
-                <Button fx:id="chooseImageButton" text="Elegir imagen…"
-                    styleClass="button-secondary"
-                    accessibleHelp="Opcional. Si no eliges una imagen se usan las iniciales del grupo."
-                    onAction="#onChooseImage"/>
-                <Button fx:id="removeImageButton" text="Quitar" styleClass="button-secondary"
-                    accessibleText="Quitar imagen del grupo" onAction="#onRemoveImage"
-                    visible="false" managed="false"/>
-            </HBox>
-            <Label text="Imagen (opcional)" labelFor="$chooseImageButton" styleClass="field-label"
-                GridPane.rowIndex="5">
-                <GridPane.margin>
-                    <Insets top="4"/>
-                </GridPane.margin>
-            </Label>
         </GridPane>
 
         <Label text="Serás el administrador del grupo. Se creará el canal de texto #general."

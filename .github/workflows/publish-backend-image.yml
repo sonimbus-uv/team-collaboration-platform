@@ -1,0 +1,60 @@
+name: Publish backend image
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        required: true
+        type: string
+
+jobs:
+  publish:
+    name: Build and publish image to GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: backend-image-${{ inputs.service }}-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify the runtime release
+        env:
+          SERVICE: ${{ inputs.service }}
+        run: |
+          set -euo pipefail
+          case "$SERVICE" in
+            core) context=.; release=core ;;
+            files) context=services/files; release=sonimbus_files ;;
+            reports) context=.; release=sonimbus_reports ;;
+            *) printf 'Unknown backend service: %s\n' "$SERVICE" >&2; exit 1 ;;
+          esac
+          docker build --platform linux/amd64 \
+            --file "services/$SERVICE/Dockerfile" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag sonimbus-backend:ci "$context"
+          docker run --rm --entrypoint "/app/bin/$release" sonimbus-backend:ci version
+      - name: Publish commit reference and record digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVICE: ${{ inputs.service }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/$SERVICE"
+          ref="$image:sha-$GITHUB_SHA"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if ! docker manifest inspect "$ref" >/dev/null 2>&1; then
+            docker tag sonimbus-backend:ci "$ref"
+            docker push "$ref"
+          fi
+          digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest.Digest}}' | jq -er '.')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'Image: `%s`\n\nDigest: `%s@%s`\n' "$ref" "$image" "$digest" >>"$GITHUB_STEP_SUMMARY"
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
+            docker buildx imagetools create --prefer-index=false --tag "$image:stable" "$image@$digest"
+          fi

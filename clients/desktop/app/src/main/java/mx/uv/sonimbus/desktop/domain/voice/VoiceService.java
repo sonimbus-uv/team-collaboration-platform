@@ -34,6 +34,10 @@ public final class VoiceService {
                 || state == VoiceState.RECONNECTING;
     }
 
+    public boolean isCurrentChannel(String channelId) {
+        return channelId.equals(currentChannelId);
+    }
+
     public void leave() {
         currentChannelId = null;
         client.disconnect();

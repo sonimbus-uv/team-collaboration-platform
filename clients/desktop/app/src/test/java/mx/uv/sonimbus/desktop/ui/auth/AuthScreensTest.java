@@ -50,11 +50,13 @@ import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
+import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -99,10 +101,11 @@ class AuthScreensTest {
                 new ViewManager(stage, controllers, new ThemeManager(), sessions::isAuthenticated);
         when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
+        VoiceService voice = mock(VoiceService.class);
         controllers
                 .register(CoreApi.class, core)
-                .register(mx.uv.sonimbus.desktop.domain.voice.VoiceService.class,
-                        mock(mx.uv.sonimbus.desktop.domain.voice.VoiceService.class))
+                .register(VoiceService.class, voice)
+                .register(VoiceActions.class, new VoiceActions(voice, Runnable::run, Platform::runLater))
                 .register(RealtimeClient.class, mock(RealtimeClient.class))
                 .register(GoogleService.class, google)
                 .register(
@@ -562,6 +565,22 @@ class AuthScreensTest {
         assertEquals(verifiedEmail, label(robot, "#emailLabel").getText());
         assertFalse(node(robot, "#contactEmailButton").isVisible());
         assertFalse(node(robot, "#resendContactButton").isVisible());
+    }
+
+    @Test
+    void profileHidesVerificationActionsWhenContactStatusCannotBeLoaded(FxRobot robot) throws Exception {
+        signInForLink();
+        when(core.authContactEmail()).thenThrow(new ApiException(
+                new ApiException.ResponseDetails(503, null, "/problems/auth-unavailable"),
+                ApiErrorKind.UNAVAILABLE, "get-contact-email"));
+
+        open(robot, View.PROFILE, null);
+
+        assertFalse(node(robot, "#contactEmailButton").isVisible());
+        assertFalse(node(robot, "#contactEmailButton").isManaged());
+        assertFalse(node(robot, "#resendContactButton").isVisible());
+        assertEquals("La verificación del correo de contacto no está disponible.",
+                label(robot, "#profileErrorLabel").getText());
     }
 
     @Test
