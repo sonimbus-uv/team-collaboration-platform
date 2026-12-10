@@ -3,7 +3,9 @@ package mx.uv.sonimbus.desktop.data.browser.google;
 import mx.uv.sonimbus.desktop.data.logging.AuthLog;
 import mx.uv.sonimbus.desktop.domain.google.GoogleCallback;
 
+import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -14,6 +16,15 @@ import java.util.UUID;
 
 public final class GoogleCallbackLauncher {
     private GoogleCallbackLauncher() {}
+
+    static Path classPath() throws IOException {
+        try {
+            return Path.of(GoogleCallbackLauncher.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI()).toAbsolutePath();
+        } catch (URISyntaxException | IllegalArgumentException failure) {
+            throw new IOException("Could not locate the Google callback launcher", failure);
+        }
+    }
 
     public static void main(String[] args) {
         try {

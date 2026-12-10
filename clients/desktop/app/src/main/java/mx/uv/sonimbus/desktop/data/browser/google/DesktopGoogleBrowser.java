@@ -30,7 +30,8 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
             if (cancelled.getAsBoolean()) {
                 throw new GoogleException(GoogleError.CANCELLED);
             }
-            new WindowsGoogleProtocol().register();
+            boolean linux = "Linux".equalsIgnoreCase(System.getProperty("os.name"));
+            registerProtocol(linux);
             long remaining =
                     Math.min(
                             Duration.ofMinutes(10).toMillis(),
@@ -38,7 +39,7 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
             if (remaining <= 0) {
                 throw new GoogleException(GoogleError.EXPIRED);
             }
-            openBrowser(attempt);
+            openBrowser(attempt, linux);
             AuthLog.googleStage(GoogleStage.BROWSER_OPENED);
             return active.result().get(remaining, TimeUnit.MILLISECONDS);
         } catch (TimeoutException expired) {
@@ -67,10 +68,29 @@ public final class DesktopGoogleBrowser implements GoogleBrowser {
         }
     }
 
-    private void openBrowser(GoogleAttempt attempt) throws GoogleException {
+    private void registerProtocol(boolean linux)
+            throws GoogleException, InterruptedException {
+        if (!linux) {
+            new WindowsGoogleProtocol().register();
+            return;
+        }
         try {
-            WindowsBrowser.open(attempt.authorizationUrl());
-        } catch (IOException failure) {
+            LinuxGoogleDesktop.register();
+        } catch (IOException | SecurityException failure) {
+            AuthLog.unexpectedFailure("google-protocol-registration", failure);
+            throw new GoogleException(GoogleError.PLATFORM, null, failure);
+        }
+    }
+
+    private void openBrowser(GoogleAttempt attempt, boolean linux)
+            throws GoogleException, InterruptedException {
+        try {
+            if (linux) {
+                LinuxGoogleDesktop.open(attempt.authorizationUrl());
+            } else {
+                WindowsBrowser.open(attempt.authorizationUrl());
+            }
+        } catch (IOException | SecurityException failure) {
             AuthLog.unexpectedFailure("google-browser-open", failure);
             throw new GoogleException(GoogleError.BROWSER, null, failure);
         }

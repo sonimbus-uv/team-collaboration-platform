@@ -174,9 +174,11 @@ Si la configuración Maven del IDE conserva `JAVA_TOOL_OPTIONS` con el almacén
 de la antigua CA local, elimina las opciones `javax.net.ssl.trustStore` y
 `javax.net.ssl.trustStorePassword` antes de volver a iniciar Desktop.
 Con el túnel de Auth abierto, Mailpit queda disponible en `http://localhost:18025`.
-Para Google, Desktop abre el navegador predeterminado de Windows. Google puede
-reutilizar la sesión iniciada en ese perfil. Al volver a Sonimbus, cierra la
-pestaña del navegador manualmente.
+Para Google, Desktop abre el navegador predeterminado en Windows y Linux. En
+Linux se necesita una sesión gráfica y `xdg-utils` (`xdg-mime` y `xdg-open`). Al
+iniciar el flujo, Desktop registra `sonimbus://` para el usuario actual. Si el
+navegador solicita permiso para abrir Sonimbus, acepta para completar el retorno.
+Al volver a Sonimbus, puedes cerrar la pestaña del navegador.
 La verificación y la recuperación utilizan códigos de ocho dígitos, no enlaces
 de activación. La configuración y los secretos del proveedor Google permanecen
 en el backend.

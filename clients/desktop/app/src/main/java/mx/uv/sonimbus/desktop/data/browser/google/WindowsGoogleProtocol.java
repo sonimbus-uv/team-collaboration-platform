@@ -4,7 +4,6 @@ import mx.uv.sonimbus.desktop.domain.google.GoogleError;
 import mx.uv.sonimbus.desktop.domain.google.GoogleException;
 
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,16 +60,9 @@ public final class WindowsGoogleProtocol {
 
     static String launchCommand() throws IOException {
         Path java = Path.of(System.getProperty("java.home"), "bin", "javaw.exe").toAbsolutePath();
-        Path callbackClasses;
-        try {
-            callbackClasses = Path.of(GoogleCallbackLauncher.class.getProtectionDomain()
-                    .getCodeSource().getLocation().toURI()).toAbsolutePath();
-        } catch (URISyntaxException | IllegalArgumentException failure) {
-            throw new IOException("Could not locate the Google callback launcher", failure);
-        }
         return quote(java.toString())
                 + " -cp "
-                + quote(callbackClasses.toString())
+                + quote(GoogleCallbackLauncher.classPath().toString())
                 + " "
                 + GoogleCallbackLauncher.class.getName()
                 + " \"%1\"";
