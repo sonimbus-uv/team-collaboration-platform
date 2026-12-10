@@ -17,6 +17,51 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  for (final expired in [true, false]) {
+    test(expired ? 'expired visible copy never reaches HTTP or storage' : 'revoked permission prevents saving and preserves the visible report', () async {
+      var posts = 0;
+      var saves = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        saves++;
+        return true;
+      });
+      final client = MockClient((req) async {
+        posts++;
+        expect(req.method, 'POST');
+        return http.Response('{"type":"/problems/report-forbidden"}', 403);
+      });
+      final vm = ReportsViewModel(
+        'g',
+        (_) async => true,
+        ReportsRepository(
+          ReportsApiClient(client, Uri.https('gateway.test'), TestAuth()),
+        ),
+      );
+      addTearDown(vm.dispose);
+      final visible = MessageReport.fromJson(
+        {
+          'start_date': '2026-12-10',
+          'end_date': '2026-12-10',
+          'time_zone': 'UTC',
+          'days': [],
+          'total': null,
+          'collection_started_at': null,
+        },
+        (
+          groupId: 'g',
+          kind: 'messages',
+          token: 'previously-authorized',
+          expiresAt: DateTime.now().add(Duration(minutes: expired ? -1 : 15)),
+        ),
+      );
+      vm.result = visible;
+      expect(await vm.saveVisible(ReportExportFormat.pdf), isNull);
+      expect(vm.result, same(visible));
+      expect(vm.exportError, contains(expired ? 'Actualiza' : 'permiso'));
+      expect(posts, expired ? 0 : 1);
+      expect(saves, 0);
+    });
+  }
   test('exports only the displayed snapshot and asks for a fresh query after rejection', () async {
     var saves = 0;
     messenger.setMockMethodCallHandler(channel, (call) async {
