@@ -1,3 +1,5 @@
+import 'data/reports/reportsApiClient.dart';
+import 'data/reports/reportsRepository.dart';
 import 'dart:async';
 
 import 'data/groups/groupRepository.dart';
@@ -90,6 +92,9 @@ class _SonimbusAppState extends State<SonimbusApp> {
       onUnauthorized: _auth.checkRejectedToken,
     ),
   );
+  late final _reports = ReportsRepository(
+    ReportsApiClient(_client, Uri.parse(_coreBase), _auth),
+  );
   late final _groups = GroupRepository(
     _auth,
     GroupApiClient(
@@ -137,6 +142,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
                     files: _files,
                     repository: _groups,
                     voice: _voice,
+                    reports: _reports,
                   );
                 return LoginScreen(repository: _auth);
               },
@@ -150,6 +156,7 @@ class _SonimbusAppState extends State<SonimbusApp> {
                 files: _files,
                 repository: _groups,
                 voice: _voice,
+                reports: _reports,
               ),
               '/notifications': (context) =>
                   NotificationsScreen(repository: _groups),

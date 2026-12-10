@@ -2,48 +2,87 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/ViewModels/reports/reportsViewModel.dart';
+import 'package:mobile/data/reports/reportModels.dart';
+import 'package:mobile/data/reports/reportsApiClient.dart';
+import 'package:mobile/data/reports/reportsRepository.dart';
+
+class TestReports extends Fake implements ReportsRepository {
+  final calls = <(ReportType, String, DateTime, DateTime)>[];
+  final replies = <Completer<GroupReport>>[];
+  @override
+  Future<GroupReport> query(
+    ReportType type,
+    String group,
+    DateTime start,
+    DateTime end,
+  ) {
+    calls.add((type, group, start, end));
+    replies.add(Completer<GroupReport>());
+    return replies.last.future;
+  }
+}
 
 void main() {
-  test(
-    'queries the active group and clears the result when filters change',
-    () async {
-      final model = ReportsViewModel('group', (id) async => id == 'group');
-      addTearDown(model.dispose);
-      await model.query();
-      expect(model.hasData, isTrue);
-      model.selectType(ReportsViewModel.types.last);
-      expect(model.hasData, isFalse);
-      await model.query();
-      model.selectDate(DateTime(2026, 12, 1), isStart: true);
-      expect(model.startDate, DateTime(2026, 12, 1));
-      expect(model.hasData, isFalse);
-    },
-  );
-
-  test('invalidated and disposed queries cannot restore results', () async {
-    final reply = Completer<bool>();
-    final model = ReportsViewModel('group', (_) => reply.future);
-    final first = model.query();
-    model.selectType(ReportsViewModel.types.first);
-    final second = model.query();
-    model.dispose();
-    reply.complete(true);
-    await Future.wait([first, second]);
-    expect(model.hasData, isFalse);
+  final report = MessageReport.fromJson({
+    'start_date': '2026-12-01',
+    'end_date': '2026-12-02',
+    'time_zone': 'America/Mexico_City',
+    'days': <Map<String, dynamic>>[],
+    'total': null,
+    'collection_started_at': null,
   });
-
-  test('denial and connection failure hide the result', () async {
-    var calls = 0;
-    final model = ReportsViewModel('group', (_) async {
-      if (++calls == 1) return false;
-      throw StateError('offline');
-    });
+  test('only the latest query can publish a result or error', () async {
+    final repo = TestReports();
+    final model = ReportsViewModel('g', (_) async => true, repo);
+    addTearDown(model.dispose);
+    expect(model.result, isNull);
+    final old = model.query();
+    await model.query();
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.calls.length, 1);
+    model.selectType(ReportType.messages);
+    final start = DateTime(2026, 12, 1), end = DateTime(2026, 12, 2);
+    model.selectDate(start, isStart: true);
+    model.selectDate(end, isStart: false);
+    final current = model.query();
+    expect(model.loading, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.calls.last, (ReportType.messages, 'g', start, end));
+    repo.replies.last.complete(report);
+    await current;
+    repo.replies.first.completeError(const ReportsHttpException(503));
+    await old;
+    expect(model.result, same(report));
+    expect(model.loading, isFalse);
+    expect(model.error, isNull);
+    model.selectDate(DateTime(2026, 12, 3), isStart: false);
+    expect(model.result, isNull);
+  });
+  test('a denied group never reaches Reports', () async {
+    final repo = TestReports();
+    final model = ReportsViewModel('g', (_) async => false, repo);
     addTearDown(model.dispose);
     await model.query();
-    expect(model.hasData, isFalse);
-    expect(model.error, isNull);
-    await model.query();
     expect(model.error, isNotNull);
-    expect(model.checkingAccess, isFalse);
+    expect(repo.calls, isEmpty);
   });
+  test(
+    'retry clears the error and disposal ignores a pending result',
+    () async {
+      final repo = TestReports();
+      final model = ReportsViewModel('g', (_) async => true, repo);
+      final first = model.query();
+      await Future<void>.delayed(Duration.zero);
+      repo.replies.single.completeError(const ReportsHttpException(403));
+      await first;
+      expect(model.error, contains('rol'));
+      final retry = model.query();
+      expect(model.error, isNull);
+      await Future<void>.delayed(Duration.zero);
+      model.dispose();
+      repo.replies.last.complete(report);
+      await retry;
+      expect(model.result, isNull);
+    },
+  );
 }

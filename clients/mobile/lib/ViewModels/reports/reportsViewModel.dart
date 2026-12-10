@@ -1,27 +1,26 @@
 import 'package:flutter/foundation.dart';
 
+import '../../data/reports/reportModels.dart';
+import '../../data/reports/reportsRepository.dart';
+import '../../data/reports/reportsApiClient.dart';
+
 class ReportsViewModel extends ChangeNotifier {
-  ReportsViewModel(this.groupId, this._checkAccess) {
+  ReportsViewModel(this.groupId, this._checkAccess, this._repository) {
     startDate = endDate.subtract(const Duration(days: 14));
   }
 
   final String groupId;
   final Future<bool> Function(String) _checkAccess;
-  static const types = [
-    'Mensajes por periodo',
-    'Participación por miembro',
-    'Tareas por estado',
-  ];
-
-  String selectedType = types[1];
+  final ReportsRepository _repository;
+  ReportType selectedType = ReportType.participation;
   DateTime endDate = DateTime.now();
   late DateTime startDate;
-  bool hasData = false;
-  bool checkingAccess = false;
+  GroupReport? result;
+  bool loading = false;
   String? error;
   int _revision = 0;
 
-  void selectType(String? type) {
+  void selectType(ReportType? type) {
     if (type == null || type == selectedType) return;
     selectedType = type;
     _filtersChanged();
@@ -39,28 +38,48 @@ class ReportsViewModel extends ChangeNotifier {
 
   void _filtersChanged() {
     _revision++;
-    hasData = false;
-    checkingAccess = false;
+    result = null;
+    loading = false;
     error = null;
     notifyListeners();
   }
 
   Future<void> query() async {
-    if (checkingAccess) return;
+    if (loading) return;
     final revision = ++_revision;
-    checkingAccess = true;
-    hasData = false;
+    loading = true;
+    result = null;
     error = null;
     notifyListeners();
     try {
       final allowed = await _checkAccess(groupId);
-      if (revision == _revision) hasData = allowed;
+      if (revision != _revision) return;
+      if (!allowed) {
+        error = 'Tu rol no permite consultar estos reportes.';
+        return;
+      }
+      final report = await _repository.query(
+        selectedType,
+        groupId,
+        startDate,
+        endDate,
+      );
+      if (revision == _revision) result = report;
+    } on ReportsHttpException catch (e) {
+      if (revision == _revision) {
+        error = switch (e.statusCode) {
+          401 => 'Tu sesión terminó.',
+          403 => 'Tu rol no permite consultar estos reportes.',
+          400 => 'Revisa el grupo y el periodo de consulta.',
+          _ => 'Reports no está disponible. Intenta de nuevo.',
+        };
+      }
     } catch (_) {
       if (revision == _revision)
-        error = 'No se pudo comprobar el acceso al grupo.';
+        error = 'No se pudo consultar el reporte. Intenta de nuevo.';
     } finally {
       if (revision == _revision) {
-        checkingAccess = false;
+        loading = false;
         notifyListeners();
       }
     }
