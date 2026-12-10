@@ -27,7 +27,9 @@ class ChannelFilesApi {
   final Uri core;
   static const _files = MethodChannel('sonimbus/files');
   static const maxBytes = 25000000;
+  static const maxFilenameBytes = 255;
   static const transferTimeout = Duration(seconds: 65);
+  static final _invalidFilenameChars = RegExp(r'[\\/\x00-\x1F\x7F]');
   static final _allowed = RegExp(
     r'\.(png|jpe?g|webp|pdf|txt|csv|docx|xlsx|pptx|odt|ods|odp|zip)$',
     caseSensitive: false,
@@ -35,8 +37,29 @@ class ChannelFilesApi {
 
   Future<String> _accessToken() async {
     final session = await _auth.restoreSession();
-    if (session == null) throw const FilesFailure('Tu sesión terminó.');
+    if (session == null) {
+      throw const FilesFailure('Tu sesión terminó.', statusCode: 401);
+    }
     return session.accessToken;
+  }
+
+  Future<http.Response> _sendAuthorized(
+    Future<http.Response> Function(String token) send,
+  ) async {
+    final token = await _accessToken();
+    var response = await send(token);
+    if (response.statusCode == 401) {
+      await _auth.checkRejectedToken(token);
+      final refreshed = await _auth.restoreSession();
+      if (refreshed != null && refreshed.accessToken != token) {
+        response = await send(refreshed.accessToken);
+        if (response.statusCode == 401) {
+          await _auth.checkRejectedToken(refreshed.accessToken);
+        }
+      }
+    }
+    _requireSuccess(response);
+    return response;
   }
 
   // Check reachability before attempting refresh-token rotation after an outage.
@@ -45,9 +68,10 @@ class ChannelFilesApi {
         .head(gateway.resolve('/health'))
         .timeout(const Duration(seconds: 5));
     if (response.statusCode >= 500) {
-      throw const FilesFailure(
+      throw FilesFailure(
         'El gateway sigue sin estar disponible.',
         retryable: true,
+        statusCode: response.statusCode,
       );
     }
   }
@@ -61,8 +85,8 @@ class ChannelFilesApi {
     String? before,
   }) async {
     final page = await _get(core, '/api/v1/channels/$channelId/messages', {
-      if (around != null) 'around': around,
-      if (before != null) 'before': before,
+      'around': ?around,
+      'before': ?before,
     });
     return (items: _rows(page['data']), next: page['next_cursor'] as String?);
   }
@@ -80,81 +104,130 @@ class ChannelFilesApi {
     String path, [
     Map<String, String>? query,
   ]) async {
-    final token = await _accessToken();
-    final response = await _http
-        .get(
-          origin.replace(path: path, queryParameters: query),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 10));
-    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
-    _requireSuccess(response);
-    return jsonDecode(response.body) as Map<String, dynamic>;
+    final response = await _sendAuthorized(
+      (token) => _http
+          .get(
+            origin.replace(path: path, queryParameters: query),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 10)),
+    );
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
   }
 
   static List<Map<String, dynamic>> _rows(Object? data) =>
       (data as List<dynamic>).cast<Map<String, dynamic>>();
 
+  static void _validateFile(String name, Uint8List bytes) {
+    final nameBytes = utf8.encode(name).length;
+    if (nameBytes == 0 ||
+        nameBytes > maxFilenameBytes ||
+        _invalidFilenameChars.hasMatch(name)) {
+      throw const FilesFailure(
+        'El nombre del archivo no es válido (máximo 255 bytes y sin caracteres especiales).',
+      );
+    }
+    if (bytes.isEmpty) {
+      throw const FilesFailure('El archivo seleccionado está vacío.');
+    }
+    if (bytes.length > maxBytes) {
+      throw const FilesFailure('El tamaño máximo es de 25 MB.');
+    }
+    if (!_allowed.hasMatch(name)) {
+      throw const FilesFailure('El tipo del archivo no está permitido.');
+    }
+  }
+
+  static FilesFailure _platformFailure(PlatformException error) =>
+      FilesFailure(switch (error.code) {
+        'busy' => 'Ya hay un selector de archivos abierto.',
+        'no-file-picker' =>
+          'Este dispositivo no tiene un selector de archivos disponible.',
+        'file-too-large' => 'El tamaño máximo es de 25 MB.',
+        'invalid-file' => 'El archivo no es válido para guardarse.',
+        'file-io' => 'No se pudo leer o guardar el archivo en el dispositivo.',
+        _ => 'No se pudo acceder a los archivos del dispositivo.',
+      });
+
   Future<SelectedFile?> pick() async {
-    final file = await _files.invokeMapMethod<String, Object?>('pick');
+    final Map<String, Object?>? file;
+    try {
+      file = await _files.invokeMapMethod<String, Object?>('pick');
+    } on PlatformException catch (error) {
+      throw _platformFailure(error);
+    } on MissingPluginException {
+      throw const FilesFailure(
+        'La selección de archivos solo está disponible en Android.',
+      );
+    }
     if (file == null) return null;
     final name = file['filename'] as String;
     final bytes = file['bytes'] as Uint8List;
-    if (bytes.isEmpty || bytes.length > maxBytes || !_allowed.hasMatch(name)) {
-      throw const FilesFailure(
-        'Elige un tipo de archivo permitido de hasta 25 MB.',
-      );
-    }
+    _validateFile(name, bytes);
     return SelectedFile(name, bytes);
   }
 
   Future<String> upload(String channelId, SelectedFile file) async {
-    final token = await _accessToken();
-    final request =
-        http.MultipartRequest(
-            'POST',
-            gateway.replace(path: '/api/v1/channels/$channelId/files'),
-          )
-          ..headers['Authorization'] = 'Bearer $token'
-          ..files.add(
-            http.MultipartFile.fromBytes(
-              'file',
-              file.bytes,
-              filename: file.name,
-            ),
-          );
-    final response = await _http
-        .send(request)
-        .then(http.Response.fromStream)
-        .timeout(transferTimeout);
-    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
-    _requireSuccess(response);
-    return (jsonDecode(response.body)['data']['file_id']) as String;
+    _validateFile(file.name, file.bytes);
+    final response = await _sendAuthorized((token) {
+      final request =
+          http.MultipartRequest(
+              'POST',
+              gateway.replace(path: '/api/v1/channels/$channelId/files'),
+            )
+            ..headers['Authorization'] = 'Bearer $token'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                file.bytes,
+                filename: file.name,
+              ),
+            );
+      return _http
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(transferTimeout);
+    });
+    return (jsonDecode(utf8.decode(response.bodyBytes))['data']['file_id'])
+        as String;
   }
 
   Future<SelectedFile> download(String fileId) async {
-    final token = await _accessToken();
-    final response = await _http
-        .get(
-          gateway.replace(path: '/api/v1/files/$fileId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(transferTimeout);
-    if (response.statusCode == 401) await _auth.checkRejectedToken(token);
-    _requireSuccess(response);
+    final response = await _sendAuthorized(
+      (token) => _http
+          .get(
+            gateway.replace(path: '/api/v1/files/$fileId'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(transferTimeout),
+    );
     const prefix = "attachment; filename*=UTF-8''";
     final disposition = response.headers['content-disposition'];
-    final name = disposition != null && disposition.startsWith(prefix)
-        ? Uri.decodeComponent(disposition.substring(prefix.length))
-        : 'archivo';
+    var name = 'archivo';
+    if (disposition != null && disposition.startsWith(prefix)) {
+      try {
+        name = Uri.decodeComponent(disposition.substring(prefix.length));
+      } catch (_) {
+        name = 'archivo';
+      }
+    }
     return SelectedFile(name.split(RegExp(r'[/\\]')).last, response.bodyBytes);
   }
 
-  Future<void> save(SelectedFile file) async {
-    await _files.invokeMethod<bool>('save', {
-      'filename': file.name,
-      'bytes': file.bytes,
-    });
+  Future<bool> save(SelectedFile file) async {
+    try {
+      final saved = await _files.invokeMethod<bool>('save', {
+        'filename': file.name,
+        'bytes': file.bytes,
+      });
+      return saved == true;
+    } on PlatformException catch (error) {
+      throw _platformFailure(error);
+    } on MissingPluginException {
+      throw const FilesFailure(
+        'Guardar archivos solo está disponible en Android.',
+      );
+    }
   }
 
   Future<ChatChannel> open(
@@ -217,13 +290,21 @@ class ChannelFilesApi {
 
   static void _requireSuccess(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) return;
-    throw FilesFailure(switch (response.statusCode) {
-      401 => 'Tu sesión terminó.',
-      403 || 404 => 'El archivo o canal ya no está disponible.',
-      413 => 'El tamaño máximo es de 25 MB.',
-      415 => 'El tipo del archivo no está permitido.',
-      _ => 'No se pudo completar la operación. Intenta nuevamente.',
-    }, retryable: response.statusCode >= 500 || response.statusCode == 429);
+    throw FilesFailure(
+      switch (response.statusCode) {
+        400 => 'El archivo o la solicitud no es válida.',
+        401 => 'Tu sesión terminó.',
+        403 => 'No tienes permiso para acceder a este archivo o canal.',
+        404 => 'El archivo o canal ya no está disponible.',
+        413 => 'El tamaño máximo es de 25 MB.',
+        415 => 'El tipo del archivo no está permitido.',
+        422 => 'Los filtros de búsqueda no son válidos.',
+        503 => 'El servicio de archivos no está disponible temporalmente. Intenta nuevamente.',
+        _ => 'No se pudo completar la operación. Intenta nuevamente.',
+      },
+      retryable: response.statusCode >= 500 || response.statusCode == 429,
+      statusCode: response.statusCode,
+    );
   }
 }
 
@@ -388,9 +469,15 @@ class ChatChannel {
 }
 
 class FilesFailure implements Exception {
-  const FilesFailure(this.message, {this.retryable = false});
+  const FilesFailure(this.message, {this.retryable = false, this.statusCode});
+
   final bool retryable;
   final String message;
+  final int? statusCode;
+
+  bool get isNotFound => statusCode == 404;
+  bool get isForbidden => statusCode == 403;
+  bool get isUnavailable => statusCode == 403 || statusCode == 404;
 }
 
 String messageId() {

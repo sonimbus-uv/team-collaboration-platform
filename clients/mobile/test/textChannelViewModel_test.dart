@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/ViewModels/text/textChannelViewModel.dart';
@@ -13,10 +14,43 @@ class ChatServer extends Fake implements ChannelFilesApi {
   Session? lastSession;
   final sentIds = <String>[];
   Completer<List<Row>>? snapshot;
+  SelectedFile? pickedFile;
+  Object? pickError;
+  int uploadCalls = 0;
+  String nextUploadId = 'file-1';
+  SelectedFile? downloadedFile;
+  Object? downloadError;
+  bool saveResult = true;
+  final savedFiles = <SelectedFile>[];
   @override
   Future<void> checkGateway() async {}
   @override
   Future<String?> currentAccountId() async => "A";
+  @override
+  Future<SelectedFile?> pick() async {
+    if (pickError != null) throw pickError!;
+    return pickedFile;
+  }
+
+  @override
+  Future<String> upload(String channelId, SelectedFile file) async {
+    uploadCalls++;
+    return nextUploadId;
+  }
+
+  @override
+  Future<SelectedFile> download(String fileId) async {
+    if (downloadError != null) throw downloadError!;
+    return downloadedFile ??
+        SelectedFile('$fileId.pdf', Uint8List.fromList(const [1, 2, 3]));
+  }
+
+  @override
+  Future<bool> save(SelectedFile file) async {
+    savedFiles.add(file);
+    return saveResult;
+  }
+
   @override
   Future<({List<Row> items, String? next})> history(
     String channelId, {
@@ -213,4 +247,103 @@ void main() {
     expect(model.messages.map((m) => m.text), ['anterior', 'nuevo']);
     model.dispose();
   });
+
+  test(
+    'adjunta, sube una sola vez y envía file_id aunque el texto esté vacío',
+    () async {
+      final server = ChatServer()
+        ..pickedFile = SelectedFile(
+          'minuta.pdf',
+          Uint8List.fromList(const [1, 2, 3]),
+        )
+        ..nextUploadId = 'uploaded-1';
+      final model = TextChannelViewModel(server, 'general');
+      await model.load();
+
+      await model.pick();
+      expect(model.attachment?.name, 'minuta.pdf');
+
+      expect(await model.send('   '), isTrue);
+      expect(server.uploadCalls, 1);
+      expect(model.attachment, isNull);
+      expect(model.messages.single.fileId, 'uploaded-1');
+      expect(model.messages.single.text, isEmpty);
+      model.dispose();
+    },
+  );
+
+  test('reintentar envío con adjunto tras timeout conserva file_id sin volver a subir', () async {
+    final server = ChatServer()
+      ..pickedFile = SelectedFile(
+        'diagrama.png',
+        Uint8List.fromList(const [4, 5, 6]),
+      )
+      ..nextUploadId = 'uploaded-2'
+      ..loseAck = true;
+    final model = TextChannelViewModel(server, 'general');
+    await model.load();
+    await model.pick();
+
+    expect(await model.send('Mira esto'), isFalse);
+    expect(server.uploadCalls, 1);
+    expect(model.attachment?.name, 'diagrama.png');
+
+    expect(await model.send('Mira esto'), isTrue);
+    expect(server.uploadCalls, 1);
+    expect(server.sentIds.toSet(), hasLength(1));
+    expect(model.messages.single.fileId, 'uploaded-2');
+    expect(model.attachment, isNull);
+    model.dispose();
+  });
+
+  test('pick expone FilesFailure en notice y clearAttachment limpia', () async {
+    final server = ChatServer()
+      ..pickError = const FilesFailure('El tamaño máximo es de 25 MB.');
+    final model = TextChannelViewModel(server, 'general');
+
+    await model.pick();
+    expect(model.notice, 'El tamaño máximo es de 25 MB.');
+    expect(model.attachment, isNull);
+
+    server
+      ..pickError = null
+      ..pickedFile = SelectedFile(
+        'notas.txt',
+        Uint8List.fromList(const [10, 20]),
+      );
+    await model.pick();
+    expect(model.attachment?.name, 'notas.txt');
+    model.clearAttachment();
+    expect(model.attachment, isNull);
+    model.dispose();
+  });
+
+  test(
+    'download devuelve nombre al guardar, null al cancelar y reporta errores',
+    () async {
+      final server = ChatServer()
+        ..downloadedFile = SelectedFile(
+          'acta.pdf',
+          Uint8List.fromList(const [1, 2]),
+        );
+      final model = TextChannelViewModel(server, 'general');
+
+      expect(await model.download('f-1'), 'acta.pdf');
+      expect(model.downloadingFiles, isEmpty);
+      expect(model.notice, isNull);
+
+      server.saveResult = false;
+      expect(await model.download('f-1'), isNull);
+      expect(model.notice, isNull);
+
+      server.downloadError = const FilesFailure(
+        'El archivo o canal ya no está disponible.',
+        statusCode: 404,
+      );
+      expect(await model.download('f-1'), isNull);
+      expect(model.notice, 'El archivo o canal ya no está disponible.');
+      expect(TextChannelViewModel.formatFileSize(1536), '1.5 KB');
+      model.dispose();
+    },
+  );
 }
