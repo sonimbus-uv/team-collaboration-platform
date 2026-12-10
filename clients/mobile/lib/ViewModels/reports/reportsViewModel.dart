@@ -27,9 +27,10 @@ class ReportsViewModel extends ChangeNotifier {
   bool exporting = false;
   bool _copyRejected = false;
 
-  Future<Uint8List?> exportVisible(ReportExportFormat format) async {
+  Future<bool?> saveVisible(ReportExportFormat format) async {
     if (exporting || result == null) return null;
-    final copy = result!.snapshot;
+    final report = result!;
+    final copy = report.snapshot;
     if (_copyRejected ||
         copy == null ||
         !DateTime.now().isBefore(copy.expiresAt)) {
@@ -43,13 +44,16 @@ class ReportsViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       final bytes = await _repository.export(copy, format);
-      return revision == _revision ? bytes : null;
+      if (revision != _revision) return null;
+      final filename =
+          'reporte-${copy.kind}-${report.startDate}-${report.endDate}.${format.name}';
+      final saved = await _repository.saveDocument(bytes, filename, format);
+      return revision == _revision ? saved : null;
     } on ReportsHttpException catch (e) {
       if (revision == _revision) {
         _copyRejected = e.problem == '/problems/invalid-report-snapshot';
         if (e.statusCode == 401 || e.statusCode == 403) {
-          result = null;
-          error = 'Ya no tienes acceso a este reporte.';
+          exportError = 'Ya no tienes permiso para exportar este reporte.';
         } else {
           exportError = _copyRejected
               ? 'Actualiza la consulta para exportar este reporte.'
@@ -58,7 +62,7 @@ class ReportsViewModel extends ChangeNotifier {
       }
     } catch (_) {
       if (revision == _revision)
-        exportError = 'No se pudo exportar el reporte.';
+        exportError = 'No se pudo guardar el reporte. Intenta de nuevo.';
     } finally {
       if (revision == _revision) {
         exporting = false;

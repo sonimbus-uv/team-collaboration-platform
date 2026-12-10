@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,7 +12,24 @@ import 'package:mobile/ViewModels/reports/reportsViewModel.dart';
 import 'reportsApiClient_test.dart' show TestAuth;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('sonimbus/files');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
   test('exports only the displayed snapshot and asks for a fresh query after rejection', () async {
+    var saves = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      saves++;
+      final csv = saves == 1;
+      expect(call.method, 'save');
+      expect(call.arguments['bytes'], [1, 2]);
+      expect(call.arguments['mimeType'], csv ? 'text/csv' : 'application/pdf');
+      expect(call.arguments['filename'], endsWith(csv ? '.csv' : '.pdf'));
+      if (saves == 2) return null; // Android picker cancelled.
+      if (saves == 3) throw PlatformException(code: 'file-io');
+      return true;
+    });
     var posts = 0, gets = 0;
     final client = MockClient((req) async {
       if (req.method == 'GET') {
@@ -50,16 +68,23 @@ void main() {
     addTearDown(vm.dispose);
     vm.selectType(ReportType.messages);
     await vm.query();
-    expect(await vm.exportVisible(ReportExportFormat.csv), [1, 2]);
-    expect(await vm.exportVisible(ReportExportFormat.pdf), isNull);
+    expect(await vm.saveVisible(ReportExportFormat.csv), isTrue);
+    expect(await vm.saveVisible(ReportExportFormat.pdf), isNull);
     expect(vm.exportError, contains('Actualiza'));
     expect(vm.result, isNotNull);
-    expect(await vm.exportVisible(ReportExportFormat.pdf), isNull);
+    expect(await vm.saveVisible(ReportExportFormat.pdf), isNull);
     expect(posts, 2);
     await vm.query();
-    expect(await vm.exportVisible(ReportExportFormat.pdf), [1, 2]);
+    final visible = vm.result;
+    expect(await vm.saveVisible(ReportExportFormat.pdf), isFalse);
+    expect(vm.result, same(visible));
+    expect(vm.exportError, isNull);
+    expect(await vm.saveVisible(ReportExportFormat.pdf), isNull);
+    expect(vm.result, same(visible));
+    expect(vm.exportError, contains('guardar'));
+    expect(await vm.saveVisible(ReportExportFormat.pdf), isTrue);
     vm.selectType(ReportType.tasks);
-    expect(await vm.exportVisible(ReportExportFormat.pdf), isNull);
-    expect(posts, 3);
+    expect(await vm.saveVisible(ReportExportFormat.pdf), isNull);
+    expect(posts, 5);
   });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../ViewModels/reports/reportsViewModel.dart';
 import '../../data/reports/reportModels.dart';
@@ -220,6 +221,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
               Text(
                 '${report.startDate} al ${report.endDate} · ${report.timeZone}',
               ),
+              if (!kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android &&
+                  report.snapshot != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: PopupMenuButton<ReportExportFormat>(
+                    tooltip: 'Exportar reporte',
+                    enabled: !model.exporting,
+                    icon: const Icon(Icons.download),
+                    onSelected: (format) async {
+                      final saved = await model.saveVisible(format);
+                      if (mounted && saved == true) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Reporte guardado.')),
+                        );
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      for (final format in ReportExportFormat.values)
+                        PopupMenuItem(
+                          value: format,
+                          child: Text(format.name.toUpperCase()),
+                        ),
+                    ],
+                  ),
+                ),
+              if (model.exporting) const LinearProgressIndicator(),
               _resultView(report),
               if (model.exportError case final message?) Text(message),
             ] else

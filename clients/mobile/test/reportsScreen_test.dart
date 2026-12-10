@@ -55,6 +55,7 @@ void main() {
       ...fields,
     }),
     200,
+    headers: {'x-report-snapshot': 'visible'},
   );
   void noExport() {
     expect(find.byTooltip('Exportar reporte'), findsNothing);
@@ -68,7 +69,7 @@ void main() {
   }
 
   testWidgets(
-    'each filter renders its own API result without export controls',
+    'each filter renders its result and offers PDF and CSV on Android',
     (t) async {
       await open(t, 'group-a');
       expect(requests, isEmpty);
@@ -114,7 +115,9 @@ void main() {
         ),
       ]) {
         if (label != current) {
-          await t.tap(find.byType(DropdownButtonFormField<ReportType>));
+          final dropdown = find.byType(DropdownButtonFormField<ReportType>);
+          await t.ensureVisible(dropdown);
+          await t.tap(dropdown);
           await t.pumpAndSettle();
           await tap(t, label);
           await t.pumpAndSettle();
@@ -126,7 +129,14 @@ void main() {
         replies.last.complete(success(fields));
         await t.pumpAndSettle();
         expect(find.text(expected), findsOneWidget);
-        noExport();
+        final export = find.byTooltip('Exportar reporte');
+        await t.ensureVisible(export);
+        await t.tap(export);
+        await t.pumpAndSettle();
+        expect(find.text('CSV'), findsOneWidget);
+        expect(find.text('PDF'), findsOneWidget);
+        Navigator.of(t.element(find.text('CSV'))).pop();
+        await t.pumpAndSettle();
       }
     },
   );
