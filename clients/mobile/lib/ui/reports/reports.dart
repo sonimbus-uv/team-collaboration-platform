@@ -5,6 +5,7 @@ import '../../data/reports/reportModels.dart';
 import '../../data/reports/reportsRepository.dart';
 import '../theme/app-theme-extension.dart';
 import 'messageReportView.dart';
+import 'taskStateReportView.dart';
 import 'participationReportView.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -62,9 +63,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Widget _resultView(GroupReport report) => switch (report) {
     MessageReport() => MessageReportView(report: report),
-    TaskStateReport(:final total) => Text(
-      total == null ? 'Sin cobertura' : 'Tareas: $total',
-    ),
+    TaskStateReport() => TaskStateReportView(report: report),
     ParticipationReport() => ParticipationReportView(report: report),
   };
 
