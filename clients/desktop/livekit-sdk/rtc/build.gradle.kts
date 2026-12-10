@@ -14,5 +14,10 @@ dependencies {
     // Testing
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testRuntimeOnly("dev.onvoid.webrtc:webrtc-java:0.18.0:linux-x86_64")
+    val webrtcPlatform = if (System.getProperty("os.name").startsWith("Windows")) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    }
+    testRuntimeOnly("dev.onvoid.webrtc:webrtc-java:0.18.0:$webrtcPlatform")
 }
