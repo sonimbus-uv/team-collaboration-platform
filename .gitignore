@@ -5,6 +5,8 @@
 .env
 .env.*
 !.env.example
+!/infrastructure/.env.expo-auth-example
+!/infrastructure/.env.expo-backend-example
 
 # ==================================================
 # Secrets / certificates
