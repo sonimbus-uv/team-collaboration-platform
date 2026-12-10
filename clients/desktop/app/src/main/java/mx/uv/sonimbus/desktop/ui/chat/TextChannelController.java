@@ -36,6 +36,8 @@ import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.stage.FileChooser;
+import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
+import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.CoreApi.SharedAttachment;
 import mx.uv.sonimbus.desktop.data.core.Message;
@@ -225,10 +227,27 @@ public class TextChannelController implements Navigable, Parameterized<TextChann
             }
             showEmptyState();
         }, error -> {
-            if (!closed) {
+            if (!closed && !accessDenied) {
+                if (target == null && error instanceof ApiException failure
+                        && (failure.kind() == ApiErrorKind.NOT_FOUND || failure.kind() == ApiErrorKind.FORBIDDEN
+                        || failure.kind() == ApiErrorKind.BANNED)) {
+                    loseAccess();
+                    return;
+                }
                 Dialogs.showError(messagesList, CoreMessages.forError(error));
             }
         });
+    }
+
+    private void loseAccess() {
+        if (closed || accessDenied) {
+            return;
+        }
+        accessDenied = true;
+        setSendingAttachment(sendingAttachment);
+        messagesList.refresh();
+        setStatus("sin acceso");
+        params.accessLost().accept(params.channel());
     }
 
     private void loadUnsent() {
@@ -680,15 +699,7 @@ public class TextChannelController implements Navigable, Parameterized<TextChann
 
         @Override
         public void onAccessDenied() {
-            Platform.runLater(() -> {
-                if (!closed) {
-                    accessDenied = true;
-                    setSendingAttachment(sendingAttachment);
-                    messagesList.refresh();
-                    setStatus("sin acceso");
-                    Dialogs.showError(messagesList, CoreMessages.NOT_FOUND);
-                }
-            });
+            Platform.runLater(TextChannelController.this::loseAccess);
         }
     }
 

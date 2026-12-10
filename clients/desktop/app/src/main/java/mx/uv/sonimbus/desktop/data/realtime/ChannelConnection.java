@@ -43,6 +43,9 @@ public final class ChannelConnection implements AutoCloseable {
         default void onReactionUpdated(ReactionUpdate reaction) {
         }
 
+        default void onMembershipRevoked(String groupId) {
+        }
+
         void onDisconnected();
 
         void onAccessDenied();
@@ -95,10 +98,15 @@ public final class ChannelConnection implements AutoCloseable {
 
     ChannelConnection(HttpClient http, URI socketUrl, Session session, String channelId, Listener listener,
             ObjectMapper json) {
+        this(http, socketUrl, session, "channel:", channelId, listener, json);
+    }
+
+    ChannelConnection(HttpClient http, URI socketUrl, Session session, String topicPrefix, String topicId,
+            Listener listener, ObjectMapper json) {
         this.http = Objects.requireNonNull(http);
         this.socketUrl = Objects.requireNonNull(socketUrl);
         this.session = Objects.requireNonNull(session);
-        this.topic = "channel:" + Objects.requireNonNull(channelId);
+        this.topic = topicPrefix + Objects.requireNonNull(topicId);
         this.listener = Objects.requireNonNull(listener);
         this.json = Objects.requireNonNull(json);
     }
@@ -222,9 +230,21 @@ public final class ChannelConnection implements AutoCloseable {
                 }
             }
             case "reaction.updated" -> handleReaction(payload.path("payload"));
+            case "moderation.applied" -> handleModeration(payload.path("payload"));
             case "token.expired", "phx_error", "phx_close" -> dropConnection();
             default -> {
             }
+        }
+    }
+
+    private void handleModeration(JsonNode payload) {
+        if (!topic.startsWith("user:")) {
+            return;
+        }
+        String action = payload.path("action").asText();
+        String groupId = payload.path("group_id").asText();
+        if ((action.equals("expel") || action.equals("ban")) && !groupId.isBlank()) {
+            listener.onMembershipRevoked(groupId);
         }
     }
 

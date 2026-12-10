@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
@@ -29,6 +31,8 @@ import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
+import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceListener;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceState;
@@ -48,18 +52,22 @@ import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import mx.uv.sonimbus.desktop.ui.voice.VoiceChannelParams;
 
 public class MainController implements Navigable, ContentHost {
 
     private static final String SELECTED = "selected";
     private static final int MAX_VISIBLE_CHANNELS = 4;
+    private static final System.Logger LOG = System.getLogger(MainController.class.getName());
     static final Pattern CHANNEL_NAME = Pattern.compile("^[a-z0-9-]{1,80}$");
     static final int DISPLAY_NAME_MAX = 100;
 
     private final CoreApi core;
     private final BackgroundTasks tasks;
     private final VoiceService voice;
+    private final VoiceActions voiceActions;
+    private final RealtimeClient realtime;
     private final VoiceListener callListener = new VoiceListener() {
         @Override
         public void stateChanged(VoiceState state) {
@@ -67,6 +75,11 @@ public class MainController implements Navigable, ContentHost {
         }
     };
     private String callChannelName = "";
+    private String callGroupId;
+    private boolean checkingMembership;
+    private boolean detached;
+    private long membershipRevision;
+    private ChannelConnection membershipConnection;
     private boolean showingVoiceChannel;
     private ViewManager viewManager;
     private Group currentGroup;
@@ -108,10 +121,13 @@ public class MainController implements Navigable, ContentHost {
     @FXML private StackPane sectionContentPane;
     @FXML private Label emptyStateLabel;
 
-    public MainController(CoreApi core, BackgroundTasks tasks, VoiceService voice) {
+    public MainController(CoreApi core, BackgroundTasks tasks, VoiceService voice, VoiceActions voiceActions,
+            RealtimeClient realtime) {
         this.core = Objects.requireNonNull(core);
         this.tasks = Objects.requireNonNull(tasks);
         this.voice = Objects.requireNonNull(voice);
+        this.voiceActions = Objects.requireNonNull(voiceActions);
+        this.realtime = Objects.requireNonNull(realtime);
     }
 
     @FXML
@@ -136,9 +152,13 @@ public class MainController implements Navigable, ContentHost {
         });
         voice.addListener(callListener);
         contentPane.sceneProperty().addListener((obs, old, scene) -> {
-            if (old != null && scene == null) {
+            if (scene == null && old != null) {
+                detached = true;
+                if (membershipConnection != null) {
+                    membershipConnection.close();
+                }
                 voice.removeListener(callListener);
-                voice.leave();
+                voiceActions.leave();
             }
         });
         showGroupActions(null);
@@ -177,11 +197,30 @@ public class MainController implements Navigable, ContentHost {
         profileInitialsLabel.setText(Initials.of(profile.displayName()));
         profileButton.setAccessibleText("Mi perfil, " + profile.displayName());
         Tooltip.install(profileButton, new Tooltip(profile.displayName()));
+        if (!detached && membershipConnection == null && profile.userId() != null) {
+            membershipConnection = realtime.membership(profile.userId(),
+                    () -> tasks.onUi(this::refreshMembership), groupId -> tasks.onUi(() -> {
+                        if (!detached) {
+                            groupDeleted(groupId);
+                        }
+                    }));
+            if (membershipConnection != null) {
+                membershipConnection.connect();
+            }
+        }
     }
 
 
     private void loadGroups(String selectId) {
+        long revision = membershipRevision;
         tasks.run(core::listGroups, groups -> {
+            if (detached) {
+                return;
+            }
+            if (revision != membershipRevision) {
+                loadGroups(selectId);
+                return;
+            }
             groupsList.getItems().setAll(groups);
             if (selectId == null) {
                 return;
@@ -191,6 +230,31 @@ public class MainController implements Navigable, ContentHost {
                     .findFirst()
                     .ifPresent(groupsList.getSelectionModel()::select);
         }, this::showError);
+    }
+
+    void refreshMembership() {
+        if (detached || checkingMembership || groupsList.getItems().isEmpty()) {
+            return;
+        }
+        List<Group> knownGroups = List.copyOf(groupsList.getItems());
+        long revision = membershipRevision;
+        checkingMembership = true;
+        tasks.run(core::listGroups, visibleGroups -> {
+            checkingMembership = false;
+            if (detached) {
+                return;
+            }
+            if (revision != membershipRevision) {
+                refreshMembership();
+                return;
+            }
+            Set<String> visibleIds = visibleGroups.stream().map(Group::id).collect(Collectors.toSet());
+            knownGroups.stream().map(Group::id).filter(id -> !visibleIds.contains(id))
+                    .forEach(this::groupDeleted);
+        }, error -> {
+            checkingMembership = false;
+            LOG.log(System.Logger.Level.DEBUG, "No se pudo actualizar la membresía de los grupos", error);
+        });
     }
 
     private void selectGroup(Group group, String selectChannelId) {
@@ -235,7 +299,13 @@ public class MainController implements Navigable, ContentHost {
                     .findFirst()
                     .or(() -> selectChannelId == null ? text.stream().findFirst() : Optional.empty())
                     .ifPresent(c -> textChannelsList.getSelectionModel().select(c));
-        }, this::showError);
+        }, error -> {
+            if (isAccessLoss(error)) {
+                refreshMembership();
+            } else if (currentGroup != null && currentGroup.id().equals(group.id())) {
+                showError(error);
+            }
+        });
     }
 
     private void showGroupActions(Group group) {
@@ -268,6 +338,7 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void groupAdded(Group group) {
+        membershipRevision++;
         loadGroups(group.id());
     }
 
@@ -317,9 +388,12 @@ public class MainController implements Navigable, ContentHost {
     }
 
     private void groupDeleted(String groupId) {
+        membershipRevision++;
+        if (Objects.equals(callGroupId, groupId)) {
+            onLeaveCall();
+        }
         boolean wasSelected = currentGroup != null && currentGroup.id().equals(groupId);
         if (wasSelected) {
-            leaveGroupCall();
             groupsList.getSelectionModel().clearSelection();
             currentGroup = null;
         }
@@ -334,10 +408,30 @@ public class MainController implements Navigable, ContentHost {
         groupsList.getSelectionModel().selectFirst();
     }
 
-    private void leaveGroupCall() {
-        if (voiceChannelsList.getItems().stream().anyMatch(channel -> voice.isCurrentChannel(channel.id()))) {
-            onLeaveCall();
+    private void channelAccessLost(Channel channel) {
+        refreshMembership();
+        if (currentGroup == null || !currentGroup.id().equals(channel.groupId())) {
+            return;
         }
+        if (displaying(channel)) {
+            resetContent();
+        }
+        tasks.run(() -> core.listChannels(channel.groupId()), accessible -> {
+            if (!detached && accessible.stream().noneMatch(item -> item.id().equals(channel.id()))) {
+                removeChannel(channel);
+            }
+        }, error -> {
+            if (isAccessLoss(error)) {
+                refreshMembership();
+            }
+        });
+    }
+
+    private static boolean isAccessLoss(Throwable error) {
+        return error instanceof ApiException failure && switch (failure.kind()) {
+            case NOT_FOUND, FORBIDDEN, BANNED -> true;
+            default -> false;
+        };
     }
 
     private boolean canManage(Channel channel) {
@@ -477,7 +571,8 @@ public class MainController implements Navigable, ContentHost {
         if (group == null) {
             return;
         }
-        viewManager.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel, messageId));
+        viewManager.showContent(View.TEXT_CHANNEL,
+                new TextChannelParams(group, channel, messageId, this::channelAccessLost));
         displayedChannel = channel;
         setSectionHeader("# " + channel.name(), group.name());
     }
@@ -488,19 +583,22 @@ public class MainController implements Navigable, ContentHost {
             return;
         }
         callChannelName = channel.name();
-        viewManager.showContent(View.VOICE_CHANNEL, new VoiceChannelParams(group, channel));
+        callGroupId = group.id();
+        viewManager.showContent(View.VOICE_CHANNEL, new VoiceChannelParams(group, channel, this::channelAccessLost));
         displayedChannel = channel;
         setSectionHeader("🔊 " + channel.name(), group.name());
     }
 
     @FXML
     private void onLeaveCall() {
-        voice.leave();
-        updateCallButton();
+        callGroupId = null;
+        leaveCallButton.setDisable(true);
+        voiceActions.leave();
     }
 
     private void updateCallButton() {
         boolean shown = !showingVoiceChannel && voice.inCall();
+        leaveCallButton.setDisable(false);
         leaveCallButton.setText("Salir de la llamada · " + callChannelName);
         setContentVisible(leaveCallButton, shown);
     }

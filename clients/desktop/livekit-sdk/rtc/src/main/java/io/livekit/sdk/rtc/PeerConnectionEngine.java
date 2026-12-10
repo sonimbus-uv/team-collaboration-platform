@@ -6,6 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 /**
  * WebRTC engine implementation using webrtc-java library. Manages publisher and subscriber peer
@@ -17,9 +21,10 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
   private volatile RTCPeerConnection publisherPc;
   private RTCPeerConnection subscriberPc;
   private RTCConfiguration rtcConfig;
-  private RtcEngineListener listener;
+  private volatile RtcEngineListener listener;
   private DataChannelManager dataChannelManager;
   private MediaDevicesHelper mediaDevicesHelper;
+  private volatile ExecutorService signalingCallbacks;
 
   private final Map<String, RTCRtpSender> trackSenders = new ConcurrentHashMap<>();
   private final List<String> streamIds = new ArrayList<>();
@@ -60,8 +65,14 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
       rtcConfig.iceServers.add(iceServer);
     }
 
-    publisherPc = factory.createPeerConnection(rtcConfig, new PublisherObserver());
-    subscriberPc = factory.createPeerConnection(rtcConfig, new SubscriberObserver());
+    ExecutorService callbacks = Executors.newSingleThreadExecutor(action -> {
+      Thread thread = new Thread(action, "livekit-rtc-signaling");
+      thread.setDaemon(true);
+      return thread;
+    });
+    signalingCallbacks = callbacks;
+    publisherPc = factory.createPeerConnection(rtcConfig, new PublisherObserver(callbacks));
+    subscriberPc = factory.createPeerConnection(rtcConfig, new SubscriberObserver(callbacks));
 
     // Create data channels on publisher connection
     dataChannelManager.createDataChannels(publisherPc);
@@ -81,21 +92,24 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
     }
 
     RTCOfferOptions options = new RTCOfferOptions();
+    ExecutorService callbacks = signalingCallbacks;
     connection.createOffer(
         options,
         new CreateSessionDescriptionObserver() {
           @Override
           public void onSuccess(RTCSessionDescription description) {
-            synchronized (PeerConnectionEngine.this) {
-              if (publisherPc == connection) {
-                setLocalDescription(connection, description, callback);
+            dispatch(callbacks, () -> {
+              synchronized (PeerConnectionEngine.this) {
+                if (publisherPc == connection) {
+                  setLocalDescription(connection, description, callback, callbacks);
+                }
               }
-            }
+            });
           }
 
           @Override
           public void onFailure(String error) {
-            callback.onFailure("Failed to create offer: " + error);
+            dispatch(callbacks, () -> callback.onFailure("Failed to create offer: " + error));
           }
         });
   }
@@ -107,17 +121,18 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
       return;
     }
 
+    ExecutorService callbacks = signalingCallbacks;
     publisherPc.setRemoteDescription(
         answer,
         new SetSessionDescriptionObserver() {
           @Override
           public void onSuccess() {
-            callback.onSuccess(answer);
+            dispatch(callbacks, () -> callback.onSuccess(answer));
           }
 
           @Override
           public void onFailure(String error) {
-            callback.onFailure("Failed to set remote description: " + error);
+            dispatch(callbacks, () -> callback.onFailure("Failed to set remote description: " + error));
           }
         });
   }
@@ -130,60 +145,93 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
       return;
     }
 
+    ExecutorService callbacks = signalingCallbacks;
     connection.setRemoteDescription(
         offer,
         new SetSessionDescriptionObserver() {
           @Override
           public void onSuccess() {
-            synchronized (PeerConnectionEngine.this) {
-              if (subscriberPc == connection) {
-                createSubscriberAnswer(connection, callback);
+            dispatch(callbacks, () -> {
+              synchronized (PeerConnectionEngine.this) {
+                if (subscriberPc == connection) {
+                  createSubscriberAnswer(connection, callback, callbacks);
+                }
               }
-            }
+            });
           }
 
           @Override
           public void onFailure(String error) {
-            callback.onFailure("Failed to set remote offer: " + error);
+            dispatch(callbacks, () -> callback.onFailure("Failed to set remote offer: " + error));
           }
         });
   }
 
-  private void createSubscriberAnswer(RTCPeerConnection connection, SdpCallback callback) {
+  private void createSubscriberAnswer(
+      RTCPeerConnection connection, SdpCallback callback, ExecutorService callbacks) {
     connection.createAnswer(
         new RTCAnswerOptions(),
         new CreateSessionDescriptionObserver() {
           @Override
           public void onSuccess(RTCSessionDescription answer) {
-            synchronized (PeerConnectionEngine.this) {
-              if (subscriberPc == connection) {
-                setLocalDescription(connection, answer, callback);
+            dispatch(callbacks, () -> {
+              synchronized (PeerConnectionEngine.this) {
+                if (subscriberPc == connection) {
+                  setLocalDescription(connection, answer, callback, callbacks);
+                }
               }
-            }
+            });
           }
 
           @Override
           public void onFailure(String error) {
-            callback.onFailure("Failed to create answer: " + error);
+            dispatch(callbacks, () -> callback.onFailure("Failed to create answer: " + error));
           }
         });
   }
 
   private void setLocalDescription(
-      RTCPeerConnection connection, RTCSessionDescription description, SdpCallback callback) {
+      RTCPeerConnection connection, RTCSessionDescription description, SdpCallback callback,
+      ExecutorService callbacks) {
     connection.setLocalDescription(
         description,
         new SetSessionDescriptionObserver() {
           @Override
           public void onSuccess() {
-            callback.onSuccess(description);
+            dispatch(callbacks, () -> callback.onSuccess(description));
           }
 
           @Override
           public void onFailure(String error) {
-            callback.onFailure("Failed to set local description: " + error);
+            dispatch(callbacks, () -> callback.onFailure("Failed to set local description: " + error));
           }
         });
+  }
+
+  private void dispatch(ExecutorService callbacks, Runnable event) {
+    if (callbacks != signalingCallbacks) {
+      return;
+    }
+    try {
+      callbacks.execute(() -> {
+        if (callbacks == signalingCallbacks) {
+          event.run();
+        }
+      });
+    } catch (RejectedExecutionException closedCallbacks) {
+      if (callbacks == signalingCallbacks) {
+        throw closedCallbacks;
+      }
+    }
+  }
+
+  private void dispatchToListener(ExecutorService callbacks, Consumer<RtcEngineListener> event) {
+    dispatch(callbacks, () -> {
+      RtcEngineListener target = listener;
+      if (target != null) {
+        event.accept(target);
+      }
+    });
   }
 
   @Override
@@ -243,6 +291,7 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
     RTCPeerConnection oldPublisher;
     RTCPeerConnection oldSubscriber;
     MediaDevicesHelper oldMediaDevices;
+    ExecutorService oldCallbacks;
     synchronized (this) {
       if (closed) {
         return;
@@ -254,6 +303,8 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
       oldPublisher = publisherPc;
       oldSubscriber = subscriberPc;
       oldMediaDevices = mediaDevicesHelper;
+      oldCallbacks = signalingCallbacks;
+      signalingCallbacks = null;
       factory = null;
       publisherPc = null;
       subscriberPc = null;
@@ -261,6 +312,9 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
       trackSenders.clear();
     }
     try {
+      if (oldCallbacks != null) {
+        oldCallbacks.shutdown();
+      }
       dataChannelManager.close();
       if (oldMediaDevices != null) {
         oldMediaDevices.dispose();
@@ -369,18 +423,20 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
 
   // Publisher PeerConnection observer
   private class PublisherObserver implements PeerConnectionObserver {
+    private final ExecutorService callbacks;
+
+    PublisherObserver(ExecutorService callbacks) {
+      this.callbacks = callbacks;
+    }
+
     @Override
     public void onIceCandidate(RTCIceCandidate candidate) {
-      if (listener != null) {
-        listener.onIceCandidate(candidate, TARGET_PUBLISHER);
-      }
+      dispatchToListener(callbacks, target -> target.onIceCandidate(candidate, TARGET_PUBLISHER));
     }
 
     @Override
     public void onIceConnectionChange(RTCIceConnectionState state) {
-      if (listener != null) {
-        listener.onPublisherIceConnectionChange(state);
-      }
+      dispatchToListener(callbacks, target -> target.onPublisherIceConnectionChange(state));
     }
 
     @Override
@@ -391,9 +447,7 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
 
     @Override
     public void onRenegotiationNeeded() {
-      if (listener != null) {
-        listener.onPublisherNegotiationNeeded();
-      }
+      dispatchToListener(callbacks, RtcEngineListener::onPublisherNegotiationNeeded);
     }
 
     @Override
@@ -414,18 +468,20 @@ public class PeerConnectionEngine implements RtcEngine, DataChannelManager.DataC
 
   // Subscriber PeerConnection observer
   private class SubscriberObserver implements PeerConnectionObserver {
+    private final ExecutorService callbacks;
+
+    SubscriberObserver(ExecutorService callbacks) {
+      this.callbacks = callbacks;
+    }
+
     @Override
     public void onIceCandidate(RTCIceCandidate candidate) {
-      if (listener != null) {
-        listener.onIceCandidate(candidate, TARGET_SUBSCRIBER);
-      }
+      dispatchToListener(callbacks, target -> target.onIceCandidate(candidate, TARGET_SUBSCRIBER));
     }
 
     @Override
     public void onIceConnectionChange(RTCIceConnectionState state) {
-      if (listener != null) {
-        listener.onSubscriberIceConnectionChange(state);
-      }
+      dispatchToListener(callbacks, target -> target.onSubscriberIceConnectionChange(state));
     }
 
     @Override

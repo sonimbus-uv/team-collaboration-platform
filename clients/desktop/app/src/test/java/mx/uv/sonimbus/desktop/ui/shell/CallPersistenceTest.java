@@ -9,11 +9,18 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
+import javafx.scene.control.ListView;
 import javafx.stage.Stage;
+import mx.uv.sonimbus.desktop.data.core.Channel;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
+import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.data.core.Profile;
+import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
+import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.data.voice.FakeVoiceClient;
 import mx.uv.sonimbus.desktop.domain.reports.ReportGateway;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceCredentials;
@@ -24,6 +31,7 @@ import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testfx.api.FxRobot;
@@ -34,24 +42,39 @@ import org.testfx.util.WaitForAsyncUtils;
 @ExtendWith(ApplicationExtension.class)
 class CallPersistenceTest {
 
+    private static final Group GROUP =
+            new Group("g1", "Equipo", null, null, "owner", "member", null, "2026-11-21T12:00:00Z");
+    private static final Channel CHANNEL =
+            new Channel("c1", "g1", "voz", null, "voice", "member", "2026-11-21T12:00:00Z");
+
     private final VoiceService voice = new VoiceService(
             channelId -> new VoiceCredentials("jwt", "ws://h", Instant.parse("2030-01-01T00:00:00Z")),
             new FakeVoiceClient("Yo", List.of()));
     private Stage stage;
     private ViewManager views;
+    private final AtomicReference<Consumer<String>> membershipRevoked = new AtomicReference<>();
 
     @Start
     void start(Stage stage) throws Exception {
         this.stage = stage;
         CoreApi core = mock(CoreApi.class);
-        when(core.myProfile()).thenReturn(Optional.of(new Profile("me", "Yo", null, null)));
-        when(core.listGroups()).thenReturn(List.of());
+        when(core.myAuthProfile()).thenReturn(Optional.of(new Profile("me", "Yo", null, null)));
+        when(core.listGroups()).thenReturn(List.of(GROUP));
+        when(core.listChannels(GROUP.id())).thenReturn(List.of(CHANNEL));
+        RealtimeClient realtime = mock(RealtimeClient.class);
+        when(realtime.membership(org.mockito.ArgumentMatchers.eq("me"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+                    membershipRevoked.set(call.getArgument(2));
+                    return mock(ChannelConnection.class);
+                });
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, new ThemeManager());
         controllers
                 .register(CoreApi.class, core)
+                .register(RealtimeClient.class, realtime)
                 .register(ReportGateway.class, mock(ReportGateway.class))
                 .register(VoiceService.class, voice)
+                .register(VoiceActions.class, new VoiceActions(voice, Runnable::run, Platform::runLater))
                 .register(BackgroundTasks.class, new BackgroundTasks(Runnable::run, Platform::runLater));
         views.show(View.MAIN);
         stage.show();
@@ -83,6 +106,25 @@ class CallPersistenceTest {
 
         robot.interact(() -> stage.getScene().setRoot(new javafx.scene.layout.Pane()));
 
+        assertEquals(VoiceState.DISCONNECTED, voice.state());
+    }
+
+    @Test
+    void expulsionRemovesTheGroupAndItsChannelsAndEndsItsCall(FxRobot robot) {
+        WaitForAsyncUtils.waitForFxEvents();
+        var groups = (ListView<?>) stage.getScene().lookup("#groupsList");
+        var channels = (ListView<?>) stage.getScene().lookup("#voiceChannelsList");
+        robot.interact(() -> groups.getSelectionModel().selectFirst());
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> channels.getSelectionModel().selectFirst());
+        WaitForAsyncUtils.waitForFxEvents();
+        assertEquals(VoiceState.CONNECTED, voice.state());
+
+        membershipRevoked.get().accept(GROUP.id());
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertTrue(groups.getItems().isEmpty());
+        assertTrue(channels.getItems().isEmpty());
         assertEquals(VoiceState.DISCONNECTED, voice.state());
     }
 }

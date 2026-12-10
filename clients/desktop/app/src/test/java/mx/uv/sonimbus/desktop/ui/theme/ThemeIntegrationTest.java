@@ -67,6 +67,7 @@ import mx.uv.sonimbus.desktop.data.core.Profile;
 import mx.uv.sonimbus.desktop.data.realtime.ChannelConnection;
 import mx.uv.sonimbus.desktop.data.realtime.RealtimeClient;
 import mx.uv.sonimbus.desktop.domain.voice.VoiceService;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxService;
 import mx.uv.sonimbus.desktop.domain.outbox.OutboxStore;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
@@ -117,13 +118,15 @@ class ThemeIntegrationTest {
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, themes);
         SessionService session = new SessionService(new HttpAuthenticationGateway(authApi));
+        VoiceService voice = mock(VoiceService.class);
         when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
         controllers
                 .register(CoreApi.class, core)
                 .register(ReportGateway.class, mock(ReportGateway.class))
                 .register(RealtimeClient.class, realtime)
-                .register(VoiceService.class, mock(VoiceService.class))
+                .register(VoiceService.class, voice)
+                .register(VoiceActions.class, new VoiceActions(voice, Runnable::run, Platform::runLater))
                 .register(OutboxService.class, new OutboxService(mock(OutboxStore.class), session))
                 .register(GoogleService.class, mock(GoogleService.class))
                 .register(

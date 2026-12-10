@@ -464,7 +464,7 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
                     members = members.stream().filter(row -> !row.userId().equals(member.userId())).toList();
                     onSearchMember();
                     AlertBox.show(memberNoticeBox, memberNoticeIcon, memberNoticeLabel, AlertBox.Kind.SUCCESS,
-                            name + (ban ? " quedó fuera del grupo con un bloqueo activo." : " salió del grupo."));
+                            name + (ban ? " quedó fuera del grupo con un bloqueo activo." : " fue expulsado del grupo."));
                 }
             }, error -> Optional.of(CoreMessages.forError(error)));
         });

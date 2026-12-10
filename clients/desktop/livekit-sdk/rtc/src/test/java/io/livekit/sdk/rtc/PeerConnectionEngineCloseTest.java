@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.onvoid.webrtc.RTCSessionDescription;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -81,5 +82,43 @@ class PeerConnectionEngineCloseTest {
         engine.close();
       }
     }
+  }
+
+  @Test
+  void negotiatesFromTheCallbackWhileAnotherOfferIsRunning() throws Exception {
+    PeerConnectionEngine offerer = new PeerConnectionEngine();
+    PeerConnectionEngine answerer = new PeerConnectionEngine();
+    offerer.initialize(List.of());
+    answerer.initialize(List.of());
+    ExecutorService caller = Executors.newSingleThreadExecutor();
+    try {
+      CompletableFuture<RTCSessionDescription> offer = new CompletableFuture<>();
+      offerer.createPublisherOffer(complete(offer));
+
+      CompletableFuture<RTCSessionDescription> answer = new CompletableFuture<>();
+      answerer.handleSubscriberOffer(offer.get(10, TimeUnit.SECONDS), complete(answer));
+
+      CompletableFuture<RTCSessionDescription> otherOffer = new CompletableFuture<>();
+      caller.execute(() -> answerer.createPublisherOffer(complete(otherOffer)));
+      CompletableFuture.allOf(answer, otherOffer).get(10, TimeUnit.SECONDS);
+    } finally {
+      caller.shutdownNow();
+      answerer.close();
+      offerer.close();
+    }
+  }
+
+  private static RtcEngine.SdpCallback complete(CompletableFuture<RTCSessionDescription> result) {
+    return new RtcEngine.SdpCallback() {
+      @Override
+      public void onSuccess(RTCSessionDescription description) {
+        result.complete(description);
+      }
+
+      @Override
+      public void onFailure(String error) {
+        result.completeExceptionally(new IllegalStateException(error));
+      }
+    };
   }
 }

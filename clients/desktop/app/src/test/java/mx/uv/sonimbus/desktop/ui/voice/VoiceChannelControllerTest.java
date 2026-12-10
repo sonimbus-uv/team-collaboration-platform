@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.URL;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -52,6 +54,8 @@ class VoiceChannelControllerTest {
     private VoiceChannelController controller;
     private Parent root;
     private final AtomicInteger tokens = new AtomicInteger();
+    private final Queue<Runnable> deferredVoiceWork = new ArrayDeque<>();
+    private boolean deferVoiceWork;
     private Stage ownStage;
 
     @Start
@@ -63,6 +67,7 @@ class VoiceChannelControllerTest {
         }, client);
         ControllerFactory factory = new ControllerFactory()
                 .register(VoiceService.class, service)
+                .register(VoiceActions.class, new VoiceActions(service, this::runVoiceWork, Runnable::run))
                 .register(BackgroundTasks.class, new BackgroundTasks(Runnable::run, Runnable::run));
         URL fxml = getClass().getResource("/mx/uv/sonimbus/desktop/ui/voice/voice-channel.fxml");
         FXMLLoader loader = new FXMLLoader(fxml);
@@ -81,6 +86,14 @@ class VoiceChannelControllerTest {
 
     private void join(FxRobot robot) {
         robot.interact(() -> controller.setParameters(new VoiceChannelParams(GROUP, CHANNEL)));
+    }
+
+    private void runVoiceWork(Runnable operation) {
+        if (deferVoiceWork) {
+            deferredVoiceWork.add(operation);
+        } else {
+            operation.run();
+        }
     }
 
     private Label label(String id) {
@@ -136,6 +149,8 @@ class VoiceChannelControllerTest {
         robot.interact(() -> client.simulateLeave("demo-1"));
         assertEquals(List.of("Tú", "Luis Ortega", "Marta"), cardNames());
         assertEquals("PARTICIPANTES (3)", label("participantsCountLabel").getText());
+        assertEquals(VoiceState.CONNECTED, service.state());
+        assertFalse(muteToggle().isDisabled());
     }
 
     @Test
@@ -270,6 +285,25 @@ class VoiceChannelControllerTest {
 
         assertEquals(VoiceState.DISCONNECTED, service.state());
         assertTrue(service.participants().isEmpty());
+    }
+
+    @Test
+    void leaveQueuesDisconnectBehindMicChangeWithoutWaitingOnTheUi(FxRobot robot) {
+        join(robot);
+
+        robot.interact(() -> {
+            deferVoiceWork = true;
+            muteToggle().fire();
+            assertTrue(muteToggle().isDisabled());
+            robot.lookup("#leaveButton").queryButton().fire();
+        });
+
+        assertEquals(VoiceState.CONNECTED, service.state());
+        assertEquals(2, deferredVoiceWork.size());
+        deferredVoiceWork.remove().run();
+        assertTrue(service.participants().getFirst().microphoneMuted());
+        deferredVoiceWork.remove().run();
+        assertEquals(VoiceState.DISCONNECTED, service.state());
     }
 
     @Test
