@@ -30,7 +30,10 @@ jobs:
             compose.auth.yaml compose.files-runtime.yaml |
             sed -e 's/^${//' -e 's/:?$//' |
             sort -u |
-            awk '{ print $0 "=expo-ci" }' > "$env_file"
+            awk -v root="$RUNNER_TEMP" '
+              /(_DIR|_FILE)$/ { print $0 "=" root "/expo-" tolower($0); next }
+              { print $0 "=expo-ci" }
+            ' > "$env_file"
           image_tag="sha-$GITHUB_SHA"
           printf 'AUTH_IMAGE=example.invalid/auth:ci\nAUTH_RUNTIME_ENV=%s\nEXPO_IMAGE_TAG=%s\n' \
             "$auth_runtime" "$image_tag" >> "$env_file"
