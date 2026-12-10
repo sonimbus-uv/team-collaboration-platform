@@ -30,4 +30,20 @@ class NegotiationGateTest {
     assertTrue(gate.begin());
     assertFalse(gate.finish());
   }
+
+  @Test
+  void closingDiscardsPendingOffersAndRejectsLateCallbacksUntilReopened() {
+    NegotiationGate gate = new NegotiationGate();
+    assertTrue(gate.begin());
+    assertFalse(gate.begin());
+
+    gate.stop();
+    assertFalse(gate.finish());
+    gate.reset();
+    assertFalse(gate.begin());
+
+    gate.start();
+    assertTrue(gate.begin());
+    assertFalse(gate.finish());
+  }
 }

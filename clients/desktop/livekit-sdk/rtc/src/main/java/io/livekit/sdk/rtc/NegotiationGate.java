@@ -4,8 +4,12 @@ final class NegotiationGate {
 
   private boolean inFlight;
   private boolean pending;
+  private boolean stopped;
 
   synchronized boolean begin() {
+    if (stopped) {
+      return false;
+    }
     if (inFlight) {
       pending = true;
       return false;
@@ -24,5 +28,15 @@ final class NegotiationGate {
   synchronized void reset() {
     inFlight = false;
     pending = false;
+  }
+
+  synchronized void stop() {
+    stopped = true;
+    reset();
+  }
+
+  synchronized void start() {
+    stopped = false;
+    reset();
   }
 }

@@ -3,6 +3,7 @@ package io.livekit.sdk.rtc;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.onvoid.webrtc.RTCSessionDescription;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -60,5 +61,25 @@ class PeerConnectionEngineCloseTest {
     engine.close();
     engine.initialize(List.of());
     assertDoesNotThrow(engine::close);
+  }
+
+  @Test
+  void closingTheConnectionWithAPublisherOfferInFlightKeepsTheEngineUsable() {
+    PeerConnectionEngine engine = new PeerConnectionEngine();
+    for (int round = 0; round < 8; round++) {
+      engine.initialize(List.of());
+      try {
+        engine.createPublisherOffer(
+            new RtcEngine.SdpCallback() {
+              @Override
+              public void onSuccess(RTCSessionDescription description) {}
+
+              @Override
+              public void onFailure(String error) {}
+            });
+      } finally {
+        engine.close();
+      }
+    }
   }
 }
