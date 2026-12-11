@@ -24,6 +24,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
+  bool _prefilled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_prefilled) return;
+    _prefilled = true;
+    final email = ModalRoute.of(context)?.settings.arguments;
+    if (email is String) _emailController.text = email;
+  }
+
   @override
   void dispose() {
     _model.dispose();

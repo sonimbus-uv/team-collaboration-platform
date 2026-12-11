@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/auth/authRepository.dart';
 import '../../ViewModels/auth/loginViewModel.dart';
+import 'verify-account.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
 
@@ -109,6 +110,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
                               if (_model.errorMessage != null)
                                 _buildErrorBanner(colorScheme, appColors),
+                              if (_model.canVerifyAccount)
+                                _buildVerifyLink(colorScheme),
 
                               Text(
                                 'Correo electrónico',
@@ -405,6 +408,48 @@ class _LoginScreenState extends State<LoginScreen> {
       label: const Text(
         'Continuar con Google',
         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  Future<void> _openVerification() async {
+    final email = _email.text.trim();
+    final attempt = await _model.pendingVerification(email);
+    if (!mounted) return;
+    if (attempt != null) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => VerifyAccountScreen(
+            repository: widget.repository,
+            attempt: attempt,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.pushNamed(context, '/register', arguments: email);
+    }
+  }
+
+  Widget _buildVerifyLink(ColorScheme colorScheme) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24.0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: GestureDetector(
+          key: const Key('verify-account-link'),
+          onTap: _model.isLoading ? null : _openVerification,
+          child: Text(
+            '¿Te registraste y no verificaste tu correo?',
+            style: TextStyle(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.w600,
+              decoration: TextDecoration.underline,
+              decorationColor: colorScheme.primary,
+              fontSize: 13,
+            ),
+          ),
+        ),
       ),
     );
   }
