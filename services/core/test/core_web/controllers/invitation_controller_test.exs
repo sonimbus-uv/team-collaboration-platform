@@ -26,6 +26,31 @@ defmodule CoreWeb.InvitationControllerTest do
     }
   end
 
+  test "a permanent invitation can be listed and accepted repeatedly until revoked", ctx do
+    path = ~p"/api/v1/groups/#{ctx.group.id}/invitations"
+
+    assert %{"data" => %{"id" => id, "code" => code, "expires_at" => nil, "max_uses" => nil}} =
+             json_response(post(ctx.admin_conn, path, %{"never_expires" => true}), 201)
+
+    assert %{"data" => [%{"id" => ^id, "expires_at" => nil, "remaining_uses" => nil}]} =
+             json_response(get(ctx.admin_conn, path), 200)
+
+    join = fn ->
+      post(authenticate(build_conn(), user_id()), ~p"/api/v1/invitations/join", %{"code" => code})
+    end
+
+    assert %{"data" => %{"role" => "member"}} = json_response(join.(), 201)
+    assert %{"data" => %{"role" => "member"}} = json_response(join.(), 201)
+    assert Repo.get!(Invitation, id).uses == 2
+
+    assert response(
+             delete(ctx.admin_conn, ~p"/api/v1/groups/#{ctx.group.id}/invitations/#{id}"),
+             204
+           )
+
+    assert %{"type" => "/problems/invitation-invalid"} = json_response(join.(), 422)
+  end
+
   describe "GET /groups/:id/invitations" do
     test "lists only usable invitations with remaining uses", ctx do
       open = invitation_fixture(ctx.group, ctx.owner)

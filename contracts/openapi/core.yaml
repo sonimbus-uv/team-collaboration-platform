@@ -1583,6 +1583,10 @@ components:
     CreateInvitation:
       type: object
       properties:
+        never_expires:
+          type: boolean
+          default: false
+          description: Verdadero genera un código sin caducidad y no admite expires_in.
         expires_in:
           type: integer
           minimum: 3600
@@ -1601,7 +1605,10 @@ components:
         id: { type: string, format: uuid }
         group_id: { type: string, format: uuid }
         code: { type: string }
-        expires_at: { type: string, format: date-time }
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Nulo si el código no caduca.
         max_uses: { type: [integer, "null"] }
         uses: { type: integer }
         remaining_uses:
