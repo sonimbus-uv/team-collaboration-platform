@@ -31,7 +31,7 @@ defmodule CoreWeb.ProjectControllerTest do
 
   defp projects_path(ctx), do: ~p"/api/v1/groups/#{ctx.group.id}/projects"
   defp project_path(project), do: ~p"/api/v1/projects/#{project.id}"
-  defp archive_path(project), do: ~p"/api/v1/projects/#{project.id}/archive"
+  defp archive_path(project), do: ~p"/api/v1/projects/#{project.id}/finalize"
 
   describe "project lifecycle" do
     test "manual finalization with unfinished tasks requires confirmation", ctx do
@@ -348,7 +348,7 @@ defmodule CoreWeb.ProjectControllerTest do
     end
   end
 
-  describe "POST /projects/:id/archive" do
+  describe "POST /projects/:id/finalize" do
     test "archives the project and keeps it readable", ctx do
       project = project_fixture(ctx.group, ctx.owner)
 

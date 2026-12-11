@@ -58,6 +58,8 @@ import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
 import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 
+import java.util.prefs.Preferences;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testfx.api.FxRobot;
@@ -81,6 +83,8 @@ class AuthScreensTest {
     private final AuthApi authApi = mock(AuthApi.class);
     private final CoreApi core = mock(CoreApi.class);
     private Stage stage;
+    private final Preferences preferences =
+            Preferences.userRoot().node("/sonimbus-auth-screens-test/" + UUID.randomUUID());
     private ViewManager viewManager;
     private final SessionService sessions =
             new SessionService(new HttpAuthenticationGateway(authApi));
@@ -89,6 +93,12 @@ class AuthScreensTest {
     private final GoogleService google =
             new GoogleService(new HttpGoogleGateway(authApi), googleBrowser, sessions);
 
+    @AfterEach
+    void cleanPreferences() throws Exception {
+        preferences.removeNode();
+        preferences.flush();
+    }
+
     @Start
     void start(Stage stage) throws Exception {
         when(authApi.googleConnections(any()))
@@ -96,9 +106,11 @@ class AuthScreensTest {
                         new mx.uv.sonimbus.desktop.data.api.auth.google.GoogleConnectionsResponse(
                                 java.util.List.of()));
         this.stage = stage;
+        stage.setWidth(1280);
+        stage.setHeight(800);
         ControllerFactory controllers = new ControllerFactory();
         viewManager =
-                new ViewManager(stage, controllers, new ThemeManager(), sessions::isAuthenticated);
+                new ViewManager(stage, controllers, new ThemeManager(preferences), sessions::isAuthenticated);
         when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
         VoiceService voice = mock(VoiceService.class);

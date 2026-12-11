@@ -32,6 +32,9 @@ import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
 import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
+import java.util.UUID;
+import java.util.prefs.Preferences;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testfx.api.FxRobot;
@@ -51,8 +54,16 @@ class CallPersistenceTest {
             channelId -> new VoiceCredentials("jwt", "ws://h", Instant.parse("2030-01-01T00:00:00Z")),
             new FakeVoiceClient("Yo", List.of()));
     private Stage stage;
+    private final Preferences preferences =
+            Preferences.userRoot().node("/sonimbus-call-persistence-test/" + UUID.randomUUID());
     private ViewManager views;
     private final AtomicReference<Consumer<String>> membershipRevoked = new AtomicReference<>();
+
+    @AfterEach
+    void cleanPreferences() throws Exception {
+        preferences.removeNode();
+        preferences.flush();
+    }
 
     @Start
     void start(Stage stage) throws Exception {
@@ -68,7 +79,7 @@ class CallPersistenceTest {
                     return mock(ChannelConnection.class);
                 });
         ControllerFactory controllers = new ControllerFactory();
-        views = new ViewManager(stage, controllers, new ThemeManager());
+        views = new ViewManager(stage, controllers, new ThemeManager(preferences));
         controllers
                 .register(CoreApi.class, core)
                 .register(RealtimeClient.class, realtime)

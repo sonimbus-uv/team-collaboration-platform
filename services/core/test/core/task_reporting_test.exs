@@ -65,7 +65,7 @@ defmodule Core.TaskReportingTest do
              })
 
     assert :ok = Tasks.delete_task(removed_task.id, owner)
-    assert {:ok, archived_project} = Projects.archive_project(project.id, owner, %{})
+    assert {:ok, archived_project} = Projects.finalize_project(project.id, owner, %{})
 
     assert [_baseline, _removed_creation, _task_creation, transition, deletion, archival] =
              reporting_events(group.id)
