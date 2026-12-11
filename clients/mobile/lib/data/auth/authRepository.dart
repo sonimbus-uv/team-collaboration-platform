@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -24,6 +25,7 @@ class AuthRepository {
   static const _legacyKey = 'sonimbus.auth.refresh.v1';
   final AuthApiClient _api;
   late final _key = _api.sessionStorageKey;
+  late final _pendingKey = '$_key.pending';
   final GoogleSignInFlow _google;
   final FlutterSecureStorage _storage;
   final DateTime Function() _now;
@@ -124,12 +126,67 @@ class AuthRepository {
     await _google.link(token);
   });
 
-  Future<RegistrationAttempt> register(String email, String password) =>
-      _api.register(email, password);
-  Future<RegistrationAttempt> resendVerification(RegistrationAttempt attempt) =>
-      _api.resendVerification(attempt);
-  Future<void> verifyEmail(String id, String code) =>
-      _api.verifyEmail(id, code);
+  Future<RegistrationAttempt> register(String email, String password) async {
+    final attempt = await _api.register(email, password);
+    await _rememberAttempt(attempt);
+    return attempt;
+  }
+
+  Future<RegistrationAttempt> resendVerification(
+    RegistrationAttempt attempt,
+  ) async {
+    final renewed = await _api.resendVerification(attempt);
+    await _rememberAttempt(renewed);
+    return renewed;
+  }
+
+  Future<void> verifyEmail(String id, String code) async {
+    await _api.verifyEmail(id, code);
+    if ((await _storedAttempt())?.id == id) await _forgetAttempt();
+  }
+
+  /// Auth answers a login for an unverified account with the same generic 401
+  /// as a wrong password, so the only way back into verification is the
+  /// attempt this device started and has not seen expire.
+  Future<RegistrationAttempt?> pendingVerification(String email) async {
+    final stored = await _storedAttempt();
+    if (stored == null) return null;
+    if (!_now().isBefore(stored.expiresAt)) {
+      await _forgetAttempt();
+      return null;
+    }
+    return stored.email.toLowerCase() == email.trim().toLowerCase()
+        ? stored
+        : null;
+  }
+
+  Future<RegistrationAttempt?> _storedAttempt() async {
+    try {
+      final raw = await _storage.read(key: _pendingKey);
+      return raw == null ? null : RegistrationAttempt.fromJson(jsonDecode(raw));
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<void> _rememberAttempt(RegistrationAttempt attempt) async {
+    try {
+      await _storage.write(
+        key: _pendingKey,
+        value: jsonEncode(attempt.toJson()),
+      );
+    } on Exception {
+      return;
+    }
+  }
+
+  Future<void> _forgetAttempt() async {
+    try {
+      await _storage.delete(key: _pendingKey);
+    } on Exception {
+      return;
+    }
+  }
 
   Future<String> requestRecovery(String email) => _api.requestRecovery(email);
   Future<void> resetPassword(String attemptId, String code, String password) =>

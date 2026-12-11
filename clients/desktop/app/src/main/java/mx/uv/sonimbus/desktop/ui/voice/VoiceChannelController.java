@@ -180,6 +180,10 @@ public class VoiceChannelController
                 cameraToggle.setDisable(true);
             }
             case UNAVAILABLE -> showUnavailable(VoiceMessages.UNAVAILABLE);
+            case REPLACED -> {
+                renderParticipants(List.of());
+                showUnavailable(VoiceMessages.REPLACED);
+            }
             case CONNECTING, RECONNECTING -> {
                 muteToggle.setDisable(true);
                 cameraToggle.setDisable(true);
