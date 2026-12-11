@@ -415,7 +415,14 @@ public final class LiveKitVoiceClient implements VoiceClient {
 
         @Override
         public void onDisconnected(Room room, DisconnectReason reason) {
-            if (active()) {
+            if (!active()) {
+                return;
+            }
+            if (reason == DisconnectReason.DUPLICATE_IDENTITY) {
+                session = null;
+                owner.close();
+                changeState(VoiceState.REPLACED);
+            } else {
                 changeState(VoiceState.UNAVAILABLE);
             }
         }
