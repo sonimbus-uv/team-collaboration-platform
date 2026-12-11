@@ -35,7 +35,6 @@ import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.ui.common.AlertBox;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
-import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
@@ -97,7 +96,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     @FXML private Button saveButton;
     @FXML private Button discardButton;
     @FXML private VBox dangerZoneBox;
-    @FXML private Button archiveGroupButton;
     @FXML private Button deleteGroupButton;
 
     @FXML private Tab membersTab;
@@ -246,19 +244,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     }
 
     @FXML
-    private void onArchiveGroup() {
-        if (archiveGroupButton.isDisabled() || !Dialogs.confirm(settingsPane, "Archivar grupo",
-                "El grupo «" + currentGroup.name() + "» quedará en solo lectura.", "Archivar")) {
-            return;
-        }
-        String groupId = currentGroup.id();
-        startGeneral();
-        tasks.run(() -> core.archiveGroup(groupId),
-                group -> finishGeneral(group, "Grupo archivado. Puedes consultar su historial."),
-                this::showGeneralError);
-    }
-
-    @FXML
     private void onDeleteGroup() {
         if (deleteGroupButton.isDisabled()) {
             return;
@@ -366,8 +351,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
         saveButton.setDisable(!writable || !hasGeneralChanges());
         discardButton.setDisable(!writable || !hasGeneralChanges());
         AlertBox.setShown(dangerZoneBox, admin);
-        archiveGroupButton.setText(archived ? "Archivado" : "Archivar");
-        archiveGroupButton.setDisable(!writable);
         deleteGroupButton.setDisable(!available || !admin);
         deleteConfirmField.setDisable(!available);
         cancelDeleteButton.setDisable(generalBusy);

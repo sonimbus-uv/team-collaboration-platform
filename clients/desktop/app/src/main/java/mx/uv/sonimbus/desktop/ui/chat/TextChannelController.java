@@ -3,7 +3,6 @@ package mx.uv.sonimbus.desktop.ui.chat;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.io.File;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -15,7 +14,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
@@ -33,11 +31,11 @@ import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
+import mx.uv.sonimbus.desktop.data.api.ApiException;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.stage.FileChooser;
-import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
-import mx.uv.sonimbus.desktop.data.api.ApiException;
 import mx.uv.sonimbus.desktop.data.core.CoreApi;
 import mx.uv.sonimbus.desktop.data.core.CoreApi.SharedAttachment;
 import mx.uv.sonimbus.desktop.data.core.Message;
@@ -61,7 +59,6 @@ public class TextChannelController implements Navigable, Parameterized<TextChann
     static final int PAGE_SIZE = 50;
     static final int CONTENT_MAX = 4000;
     private static final long MAX_ATTACHMENT_BYTES = 25_000_000;
-    private static final Pattern GRAPHEME = Pattern.compile("\\X");
     private static final System.Logger LOG = System.getLogger(TextChannelController.class.getName());
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM, HH:mm")
             .withZone(ZoneId.systemDefault());
@@ -404,28 +401,6 @@ public class TextChannelController implements Navigable, Parameterized<TextChann
                     core.deleteMessage(message, reason.strip());
                     return message.id();
                 }, id -> applyDeletion(id, "moderation"), this::messageFormError));
-    }
-
-    private void chooseReaction(Message message) {
-        var copy = new TextFormDialogController.Copy("Reaccionar a un mensaje", "Agrega o retira una reacción.",
-                "Emoji", "Escribe o pega un emoji, por ejemplo 👍.", "Reaccionar");
-        viewManager.showTextForm(copy, (form, input) -> {
-            String emoji = input.strip();
-            if (!GRAPHEME.matcher(emoji).matches() || emoji.getBytes(StandardCharsets.UTF_8).length > 32) {
-                form.showError("Escribe un solo emoji.");
-                return;
-            }
-            ReactionKey key = new ReactionKey(message.id(), emoji);
-            if (pendingReactions.putIfAbsent(key, false) != null) {
-                form.showError("Espera a que se actualice la reacción.");
-                return;
-            }
-            form.runSubmission("Actualizando…", () -> core.toggleReaction(message, emoji),
-                    state -> finishReaction(key, state), error -> {
-                        pendingReactions.remove(key);
-                        return messageFormError(error);
-                    });
-        });
     }
 
     private void toggleReaction(Message message, String emoji) {
@@ -801,8 +776,7 @@ public class TextChannelController implements Navigable, Parameterized<TextChann
             ChatEntry entry = getItem();
             if (!closed && writable() && getScene() != null && entry != null && !entry.isPending()
                     && !entry.message().deleted() && message.id().equals(entry.message().id())) {
-                ReactionPicker.show(this, screenX, screenY,
-                        emoji -> toggleReaction(message, emoji), () -> chooseReaction(message));
+                ReactionPicker.show(this, screenX, screenY, emoji -> toggleReaction(message, emoji));
             }
         }
 

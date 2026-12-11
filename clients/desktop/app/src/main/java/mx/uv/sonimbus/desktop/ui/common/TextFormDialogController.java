@@ -1,10 +1,15 @@
 package mx.uv.sonimbus.desktop.ui.common;
 
+import java.time.LocalDate;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.DateCell;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
@@ -19,6 +24,12 @@ public final class TextFormDialogController {
     public record Copy(String title, String description, String fieldLabel, String hint, String submitLabel) {}
 
     public record Input(String text, String description) {}
+
+    public record DatedInput(Input fields, LocalDate date) {}
+
+    public record FieldLimits(int text, int description) {}
+
+    public record DatedForm(Copy copy, FieldLimits limits, String dateLabel, DatedInput initial) {}
 
     private static final String FIELD_INVALID = "field-invalid";
 
@@ -37,6 +48,10 @@ public final class TextFormDialogController {
     @FXML private VBox optionalDescriptionBox;
     @FXML private Label optionalDescriptionLabel;
     @FXML private TextArea optionalDescriptionField;
+    @FXML private VBox dateBox;
+    @FXML private Label dateLabel;
+    @FXML private DatePicker datePicker;
+    @FXML private Button clearDateButton;
     @FXML private Button submitButton;
 
     public TextFormDialogController(BackgroundTasks tasks) {
@@ -47,6 +62,8 @@ public final class TextFormDialogController {
     private void initialize() {
         fieldLabel.setLabelFor(inputField);
         optionalDescriptionLabel.setLabelFor(optionalDescriptionField);
+        dateLabel.setLabelFor(datePicker);
+        clearDateButton.disableProperty().bind(datePicker.valueProperty().isNull().or(datePicker.disabledProperty()));
         inputField.textProperty().addListener((obs, previous, current) -> {
             inputField.getStyleClass().remove(FIELD_INVALID);
             AlertBox.hide(errorBox);
@@ -78,6 +95,38 @@ public final class TextFormDialogController {
         this.submit = submit;
     }
 
+    public void configureConfirmation(Copy copy, Runnable confirm) {
+        configure(copy, ignored -> confirm.run());
+        AlertBox.setShown(inputBox, false);
+        submitButton.setDefaultButton(false);
+        submitButton.getStyleClass().remove("button-primary");
+        submitButton.getStyleClass().add("button-danger");
+    }
+
+    public void configureDated(DatedForm spec, Supplier<LocalDate> earliestDate, Consumer<DatedInput> submit) {
+        configureWithDescription(spec.copy(), spec.limits().text(), spec.limits().description(), input -> {
+            LocalDate date = datePicker.getValue();
+            if (date != null && !Objects.equals(date, spec.initial().date()) && date.isBefore(earliestDate.get())) {
+                showError("Selecciona la fecha de hoy o una posterior.");
+                datePicker.requestFocus();
+                return;
+            }
+            submit.accept(new DatedInput(input, date));
+        });
+        setInitialInput(spec.initial().fields());
+        dateLabel.setText(spec.dateLabel());
+        datePicker.setAccessibleText(spec.dateLabel());
+        datePicker.setValue(spec.initial().date());
+        datePicker.setDayCellFactory(picker -> new DateCell() {
+            @Override
+            public void updateItem(LocalDate date, boolean empty) {
+                super.updateItem(date, empty);
+                setDisable(!empty && date != null && date.isBefore(earliestDate.get()));
+            }
+        });
+        AlertBox.setShown(dateBox, true);
+    }
+
     public void setInitialInput(Input initial) {
         inputField.setText(initial.text());
         optionalDescriptionField.setText(initial.description() == null ? "" : initial.description());
@@ -100,14 +149,17 @@ public final class TextFormDialogController {
     }
 
     public void showError(String message) {
-        TextInputControl field = multiline ? optionalDescriptionField : inputField;
-        if (!field.getStyleClass().contains(FIELD_INVALID)) {
-            field.getStyleClass().add(FIELD_INVALID);
-        }
         errorLabel.setText(message);
         AlertBox.setShown(errorBox, true);
         inputField.getScene().getWindow().sizeToScene();
-        field.requestFocus();
+
+        if (multiline || inputBox.isVisible()) {
+            TextInputControl field = multiline ? optionalDescriptionField : inputField;
+            if (!field.getStyleClass().contains(FIELD_INVALID)) {
+                field.getStyleClass().add(FIELD_INVALID);
+            }
+            field.requestFocus();
+        }
     }
 
     public <T> void runSubmission(String busyText, BackgroundTasks.Work<T> action,
@@ -116,6 +168,7 @@ public final class TextFormDialogController {
         AlertBox.hide(errorBox);
         inputField.setDisable(true);
         optionalDescriptionField.setDisable(true);
+        datePicker.setDisable(true);
         BusyButton.setBusy(submitButton, true, busyText);
         tasks.run(action, result -> {
             dialog.hide();
@@ -125,6 +178,7 @@ public final class TextFormDialogController {
             if (dialog.isShowing()) {
                 inputField.setDisable(false);
                 optionalDescriptionField.setDisable(false);
+                datePicker.setDisable(false);
                 BusyButton.setBusy(submitButton, false, null);
                 message.ifPresentOrElse(this::showError, dialog::hide);
             }
@@ -136,6 +190,11 @@ public final class TextFormDialogController {
         submit.accept(multiline
                 ? new Input(optionalDescriptionField.getText(), "")
                 : new Input(inputField.getText(), optionalDescriptionField.getText().strip()));
+    }
+
+    @FXML
+    private void onClearDate() {
+        datePicker.setValue(null);
     }
 
     @FXML

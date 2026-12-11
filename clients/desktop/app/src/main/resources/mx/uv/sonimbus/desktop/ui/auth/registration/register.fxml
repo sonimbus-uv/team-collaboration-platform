@@ -37,8 +37,7 @@
             </HBox>
 
             <VBox alignment="CENTER" spacing="8">
-                <Label text="[Logo]" styleClass="logo-placeholder"
-                    accessibleText="Logotipo de Sonimbus"/>
+                <fx:include source="../auth-brand.fxml"/>
                 <Label text="Crear cuenta" styleClass="title"/>
                 <Label text="Todos los campos son obligatorios" styleClass="subtitle"/>
             </VBox>

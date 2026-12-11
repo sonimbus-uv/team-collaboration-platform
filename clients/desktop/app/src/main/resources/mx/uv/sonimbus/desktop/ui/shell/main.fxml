@@ -10,16 +10,63 @@
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Tooltip?>
 <?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.shape.SVGPath?>
+<?import mx.uv.sonimbus.desktop.ui.shell.ChannelList?>
 
 <BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="mx.uv.sonimbus.desktop.ui.shell.MainController"
             styleClass="shell"
             stylesheets="@../../css/theme.css">
+
+    <fx:define>
+        <ScrollPane fx:id="welcomePane" styleClass="welcome-scroll"
+                    fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER">
+            <content>
+                <StackPane styleClass="welcome-background">
+                    <VBox alignment="CENTER" styleClass="welcome-content">
+                        <Label text="¡Bienvenido a Sonimbus!" styleClass="welcome-title"
+                               wrapText="true" textAlignment="CENTER" minHeight="-Infinity"/>
+                        <Label text="Tu cuenta está lista. Elige cómo empezar a trabajar en equipo."
+                               styleClass="welcome-intro" wrapText="true" textAlignment="CENTER"
+                               minHeight="-Infinity" maxWidth="620"/>
+                        <GridPane fx:id="welcomeCards" styleClass="welcome-cards" alignment="CENTER">
+                            <VBox styleClass="welcome-card, welcome-card-primary" minWidth="0">
+                                <StackPane styleClass="welcome-icon" alignment="CENTER">
+                                    <SVGPath styleClass="icon-stroke"
+                                             content="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/>
+                                </StackPane>
+                                <Label text="Crea un grupo para tu equipo" wrapText="true" minHeight="-Infinity"
+                                       styleClass="welcome-card-title"/>
+                                <Label text="Abre un espacio para tu proyecto e invita a tus compañeros."
+                                       wrapText="true" minHeight="-Infinity" styleClass="welcome-card-description"/>
+                                <Region VBox.vgrow="ALWAYS"/>
+                                <Button fx:id="welcomeCreateGroupButton" text="Crear un grupo"
+                                        onAction="#onCreateGroup" styleClass="welcome-action"/>
+                            </VBox>
+                            <VBox fx:id="welcomeJoinCard" styleClass="welcome-card" minWidth="0">
+                                <StackPane styleClass="welcome-icon" alignment="CENTER">
+                                    <SVGPath styleClass="icon-stroke"
+                                             content="M3 5h18v14H3z M3 6l9 7 9-7"/>
+                                </StackPane>
+                                <Label text="Únete a un grupo" wrapText="true" minHeight="-Infinity"
+                                       styleClass="welcome-card-title"/>
+                                <Label text="Usa tu código de invitación para unirte a un grupo existente."
+                                       wrapText="true" minHeight="-Infinity" styleClass="welcome-card-description"/>
+                                <Region VBox.vgrow="ALWAYS"/>
+                                <Button fx:id="welcomeJoinGroupButton" text="Unirte"
+                                        onAction="#onJoinGroup" styleClass="welcome-action"/>
+                            </VBox>
+                        </GridPane>
+                    </VBox>
+                </StackPane>
+            </content>
+        </ScrollPane>
+    </fx:define>
 
     <left>
         <HBox>
@@ -34,8 +81,11 @@
                           accessibleText="Lista de grupos"
                           VBox.vgrow="ALWAYS"/>
 
-                <MenuButton fx:id="addGroupMenuButton" text="+" styleClass="rail-add-button"
+                <MenuButton fx:id="addGroupMenuButton" styleClass="rail-add-button" contentDisplay="GRAPHIC_ONLY"
                             accessibleText="Crear o unirse a un grupo">
+                    <graphic>
+                        <SVGPath styleClass="icon-stroke" content="M3 10h14 M10 3v14"/>
+                    </graphic>
                     <tooltip>
                         <Tooltip text="Crear o unirse a un grupo"/>
                     </tooltip>
@@ -73,9 +123,10 @@
                     </HBox>
                 </top>
                 <center>
-                    <ScrollPane styleClass="sidebar-scroll" fitToWidth="true" hbarPolicy="NEVER">
+                    <ScrollPane fx:id="groupSidebarScroll" styleClass="sidebar-scroll" fitToWidth="true"
+                                hbarPolicy="NEVER" vbarPolicy="AS_NEEDED">
                         <content>
-                            <VBox spacing="14">
+                            <VBox spacing="14" minWidth="0">
                                 <padding>
                                     <Insets top="12" right="12" bottom="16" left="12"/>
                                 </padding>
@@ -90,8 +141,8 @@
                                             </tooltip>
                                         </Button>
                                     </HBox>
-                                    <ListView fx:id="textChannelsList" styleClass="channel-list" fixedCellSize="42"
-                                              accessibleText="Canales de texto"/>
+                                    <ChannelList fx:id="textChannelsList" spacing="3" minWidth="0"
+                                                 accessibleText="Canales de texto"/>
                                 </VBox>
                                 <VBox spacing="4">
                                     <HBox alignment="CENTER_LEFT" styleClass="sidebar-section">
@@ -104,8 +155,8 @@
                                             </tooltip>
                                         </Button>
                                     </HBox>
-                                    <ListView fx:id="voiceChannelsList" styleClass="channel-list" fixedCellSize="42"
-                                              accessibleText="Canales de voz y participantes conectados"/>
+                                    <ChannelList fx:id="voiceChannelsList" spacing="3" minWidth="0"
+                                                 accessibleText="Canales de voz"/>
                                 </VBox>
                                 <VBox spacing="2">
                                     <HBox styleClass="sidebar-resources-heading">
@@ -179,23 +230,6 @@
                             styleClass="button-primary, button-compact" onAction="#onLeaveCall"
                             minWidth="-Infinity" visible="false" managed="false"/>
 
-                    <Button fx:id="notificationsButton" styleClass="icon-button"
-                            accessibleText="Notificaciones" onAction="#onShowNotifications">
-                        <graphic>
-                            <StackPane>
-                                <SVGPath styleClass="icon-stroke"
-                                         content="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.9 1.9 0 0 0 3.4 0"/>
-                                <Label fx:id="notificationsBadgeLabel" styleClass="badge"
-                                       StackPane.alignment="TOP_RIGHT"
-                                       translateX="12" translateY="-12"
-                                       visible="false" managed="false"/>
-                            </StackPane>
-                        </graphic>
-                        <tooltip>
-                            <Tooltip text="Notificaciones"/>
-                        </tooltip>
-                    </Button>
-
                     <Button fx:id="profileButton" text="Mi perfil" styleClass="profile-button"
                             accessibleText="Mi perfil" onAction="#onShowProfile">
                         <graphic>
@@ -211,7 +245,7 @@
             <center>
                 <StackPane fx:id="contentPane" styleClass="content-pane">
                     <StackPane fx:id="sectionContentPane">
-                        <Label fx:id="emptyStateLabel" text="Selecciona un grupo para empezar"
+                        <Label fx:id="emptyStateLabel" text="Cargando tus grupos…" wrapText="true"
                                styleClass="empty-state"/>
                     </StackPane>
                 </StackPane>

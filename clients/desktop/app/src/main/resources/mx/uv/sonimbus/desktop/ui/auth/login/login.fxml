@@ -38,8 +38,7 @@
             </HBox>
 
             <VBox alignment="CENTER" spacing="10">
-                <Label text="[Logo]" styleClass="logo-placeholder"
-                    accessibleText="Logotipo de Sonimbus"/>
+                <fx:include source="../auth-brand.fxml"/>
                 <Label text="Iniciar sesión" styleClass="title"/>
                 <Label text="Entra a tus grupos de Sonimbus" styleClass="subtitle"/>
             </VBox>
