@@ -57,7 +57,9 @@ public final class ReportsController implements Parameterized<ReportsController.
     private static final Logger LOGGER = Logger.getLogger(ReportsController.class.getName());
     private static final DateTimeFormatter INPUT_DATE = DateTimeFormatter.ofPattern("dd/MM/uuuu")
             .withResolverStyle(ResolverStyle.STRICT);
-    private static final String INVALID_PERIOD = "Ingresa un periodo de 1 a 31 días en formato dd/mm/aaaa.";
+    private static final String INVALID_DATE = "Ingresa ambas fechas en formato dd/mm/aaaa.";
+    private static final String INVALID_RANGE = "La fecha «Hasta» debe ser igual o posterior a «Desde».";
+    private static final String INVALID_PERIOD = "Ingresa un periodo de 1 a 31 días, contando ambas fechas.";
 
     private final ReportGateway reports;
     private final BackgroundTasks tasks;
@@ -190,7 +192,15 @@ public final class ReportsController implements Parameterized<ReportsController.
             start = readDate(startDatePicker.getEditor().getText());
             end = readDate(endDatePicker.getEditor().getText());
         } catch (DateTimeParseException error) {
-            showError(INVALID_PERIOD);
+            showError(INVALID_DATE);
+            return;
+        }
+        if (start == null || end == null) {
+            showError(INVALID_DATE);
+            return;
+        }
+        if (end.isBefore(start)) {
+            showError(INVALID_RANGE);
             return;
         }
         if (!ReportPeriod.isValid(start, end)) {

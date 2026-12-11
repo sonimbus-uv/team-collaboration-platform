@@ -111,6 +111,7 @@
             <testfx.headless>true</testfx.headless>
             <glass.platform>Monocle</glass.platform>
             <monocle.platform>Headless</monocle.platform>
+            <headless.geometry>1920x1080</headless.geometry>
             <prism.order>sw</prism.order>
             <prism.text>t2k</prism.text>
             <java.awt.headless>true</java.awt.headless>

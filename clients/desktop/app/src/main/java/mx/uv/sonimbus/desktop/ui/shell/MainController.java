@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javafx.beans.binding.Bindings;
+import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -20,9 +21,12 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.shape.SVGPath;
 import mx.uv.sonimbus.desktop.data.api.ApiErrorKind;
@@ -59,6 +63,7 @@ public class MainController implements Navigable, ContentHost {
 
     private static final String SELECTED = "selected";
     private static final int MAX_VISIBLE_CHANNELS = 4;
+    private static final PseudoClass WIDE_WELCOME = PseudoClass.getPseudoClass("wide");
     private static final System.Logger LOG = System.getLogger(MainController.class.getName());
     static final Pattern CHANNEL_NAME = Pattern.compile("^[a-z0-9-]{1,80}$");
     static final int DISPLAY_NAME_MAX = 100;
@@ -83,6 +88,7 @@ public class MainController implements Navigable, ContentHost {
     private boolean showingVoiceChannel;
     private ViewManager viewManager;
     private Group currentGroup;
+    private boolean groupsLoaded;
     private Channel displayedChannel;
     private boolean canManageChannels;
     private boolean replacingChannel;
@@ -111,8 +117,6 @@ public class MainController implements Navigable, ContentHost {
     @FXML private Label sectionTitleLabel;
     @FXML private Separator sectionTitleSeparator;
     @FXML private Label sectionSubtitleLabel;
-    @FXML private Button notificationsButton;
-    @FXML private Label notificationsBadgeLabel;
     @FXML private Button profileButton;
     @FXML private Button leaveCallButton;
     @FXML private Label profileInitialsLabel;
@@ -120,6 +124,9 @@ public class MainController implements Navigable, ContentHost {
     @FXML private StackPane contentPane;
     @FXML private StackPane sectionContentPane;
     @FXML private Label emptyStateLabel;
+    @FXML private ScrollPane welcomePane;
+    @FXML private GridPane welcomeCards;
+    @FXML private Node welcomeJoinCard;
 
     public MainController(CoreApi core, BackgroundTasks tasks, VoiceService voice, VoiceActions voiceActions,
             RealtimeClient realtime) {
@@ -132,6 +139,14 @@ public class MainController implements Navigable, ContentHost {
 
     @FXML
     private void initialize() {
+        welcomePane.viewportBoundsProperty().addListener((observable, previous, current) -> {
+            double width = current.getWidth();
+            welcomePane.pseudoClassStateChanged(WIDE_WELCOME, width >= 1180);
+            if ((width >= 730) != (welcomeCards.getColumnConstraints().size() == 2)) {
+                layoutWelcomeCards(width);
+            }
+        });
+        layoutWelcomeCards(0);
         groupsList.setCellFactory(list -> new GroupCell());
         configureChannelList(textChannelsList, true);
         configureChannelList(voiceChannelsList, false);
@@ -165,7 +180,21 @@ public class MainController implements Navigable, ContentHost {
         tasks.run(core::myAuthProfile, profile -> {
             profile.ifPresentOrElse(this::showProfile, this::askDisplayName);
             loadGroups(null);
-        }, this::showError);
+        }, this::showInitialLoadError);
+    }
+
+    private void layoutWelcomeCards(double width) {
+        boolean sideBySide = width >= 730;
+        ColumnConstraints firstColumn = new ColumnConstraints();
+        firstColumn.setPercentWidth(sideBySide ? 50 : 100);
+        welcomeCards.getColumnConstraints().setAll(firstColumn);
+        if (sideBySide) {
+            ColumnConstraints secondColumn = new ColumnConstraints();
+            secondColumn.setPercentWidth(50);
+            welcomeCards.getColumnConstraints().add(secondColumn);
+        }
+        GridPane.setColumnIndex(welcomeJoinCard, sideBySide ? 1 : 0);
+        GridPane.setRowIndex(welcomeJoinCard, sideBySide ? 0 : 1);
     }
 
     private void configureChannelList(ListView<Channel> list, boolean textChannel) {
@@ -221,15 +250,36 @@ public class MainController implements Navigable, ContentHost {
                 loadGroups(selectId);
                 return;
             }
+            groupsLoaded = true;
+            String preferredId = selectId != null ? selectId : currentGroup == null ? null : currentGroup.id();
             groupsList.getItems().setAll(groups);
-            if (selectId == null) {
+            if (groups.isEmpty()) {
+                if (sectionContentPane.getChildren().contains(emptyStateLabel)) {
+                    sectionContentPane.getChildren().setAll(welcomePane);
+                }
                 return;
             }
             groups.stream()
-                    .filter(g -> g.id().equals(selectId))
+                    .filter(group -> group.id().equals(preferredId))
                     .findFirst()
+                    .or(() -> groups.stream().filter(group -> group.archivedAt() == null).findFirst())
+                    .or(() -> groups.stream().findFirst())
                     .ifPresent(groupsList.getSelectionModel()::select);
-        }, this::showError);
+        }, error -> {
+            if (!detached && revision == membershipRevision) {
+                if (groupsLoaded) {
+                    showError(error);
+                } else {
+                    showInitialLoadError(error);
+                }
+            }
+        });
+    }
+
+    private void showInitialLoadError(Throwable error) {
+        if (!detached) {
+            formError(error).ifPresent(emptyStateLabel::setText);
+        }
     }
 
     void refreshMembership() {
@@ -632,13 +682,6 @@ public class MainController implements Navigable, ContentHost {
     }
 
     @FXML
-    private void onShowNotifications() {
-        if (!returnToOpenOverlay(View.NOTIFICATIONS)) {
-            viewManager.showContent(View.NOTIFICATIONS);
-        }
-    }
-
-    @FXML
     private void onShowProfile() {
         if (!returnToOpenOverlay(View.PROFILE)) {
             viewManager.showContent(View.PROFILE, new ProfileParams(this::showProfile));
@@ -689,9 +732,8 @@ public class MainController implements Navigable, ContentHost {
         if (overlays.isEmpty()) {
             resetContent();
         } else {
-            View closing = overlays.lastEntry().getKey();
             closeOverlay();
-            (closing == View.PROFILE ? profileButton : notificationsButton).requestFocus();
+            profileButton.requestFocus();
         }
     }
 
@@ -727,10 +769,12 @@ public class MainController implements Navigable, ContentHost {
         displayedChannel = null;
         textChannelsList.getSelectionModel().clearSelection();
         voiceChannelsList.getSelectionModel().clearSelection();
-        emptyStateLabel.setText(currentGroup == null
-                ? "Selecciona un grupo para empezar"
-                : "Selecciona un canal para empezar");
-        sectionContentPane.getChildren().setAll(emptyStateLabel);
+        if (currentGroup == null && groupsLoaded && groupsList.getItems().isEmpty()) {
+            sectionContentPane.getChildren().setAll(welcomePane);
+        } else {
+            emptyStateLabel.setText(currentGroup == null ? "Cargando tus grupos…" : "Selecciona un canal para empezar");
+            sectionContentPane.getChildren().setAll(emptyStateLabel);
+        }
         showingVoiceChannel = false;
         updateCallButton();
         showSectionHeader("", "", null);

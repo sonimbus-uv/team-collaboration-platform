@@ -18,6 +18,8 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.DateCell;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.Labeled;
@@ -391,11 +393,17 @@ class ThemeIntegrationTest {
                 Scene scene = stage.getScene();
                 ListView<?> groups = (ListView<?>) scene.lookup("#groupsList");
                 Button settings = (Button) scene.lookup("#groupSettingsButton");
-                assertFalse(scene.lookup("#groupPanel").isVisible());
-                groups.getSelectionModel().select(0);
+                assertEquals(group, groups.getSelectionModel().getSelectedItem());
+                assertTrue(scene.lookup("#groupPanel").isVisible());
                 scene.getRoot().applyCss();
                 scene.getRoot().layout();
                 MenuButton add = (MenuButton) scene.lookup("#addGroupMenuButton");
+                var icon = (javafx.scene.shape.SVGPath) add.getGraphic();
+                var buttonBounds = add.localToScene(add.getLayoutBounds());
+                var iconBounds = icon.localToScene(icon.getBoundsInLocal());
+                assertColor(theme == Theme.LIGHT ? "#211B2E" : "#F5F0FF", (Color) icon.getStroke());
+                assertEquals(buttonBounds.getCenterX(), iconBounds.getCenterX(), 1.0);
+                assertEquals(buttonBounds.getCenterY(), iconBounds.getCenterY(), 1.0);
                 assertTrue(settings.isVisible());
                 assertSame(scene.lookup(".groups-rail"), add.getParent());
                 assertSame(scene.lookup(".channels-column"), settings.getParent());
@@ -633,6 +641,9 @@ class ThemeIntegrationTest {
             root.layout();
             assertEquals("PDF", ((Label) root.lookup(".message-attachment-format")).getText());
             assertEquals("informe.pdf", ((Label) root.lookup(".message-attachment-name")).getText());
+            assertTrue(((TextInputControl) root.lookup("#messageField")).getFont().getSize() >= 17);
+            Button download = (Button) root.lookup(".message-attachment .button");
+            assertEquals("Descargar", ((Text) download.lookup(".text")).getText());
         });
     }
 
@@ -682,9 +693,12 @@ class ThemeIntegrationTest {
         });
         WaitForAsyncUtils.waitForFxEvents();
         robot.interact(() -> {
-            Node grid = Window.getWindows().stream().filter(Window::isShowing)
-                    .map(window -> window.getScene().getRoot().lookup(".reaction-picker-grid"))
-                    .filter(java.util.Objects::nonNull).findFirst().orElseThrow();
+            ContextMenu picker = Window.getWindows().stream().filter(Window::isShowing)
+                    .filter(ContextMenu.class::isInstance).map(ContextMenu.class::cast)
+                    .filter(window -> window.getScene().getRoot().lookup(".reaction-picker-grid") != null)
+                    .findFirst().orElseThrow();
+            assertEquals(1, picker.getItems().size());
+            Node grid = picker.getScene().getRoot().lookup(".reaction-picker-grid");
             var choices = grid.lookupAll(".reaction-picker-choice");
             assertEquals(12, choices.size());
             var artwork = choices.stream().map(Button.class::cast)
@@ -759,16 +773,11 @@ class ThemeIntegrationTest {
             assertFalse(scene.lookup("#sectionContentPane").isVisible());
             assertSame(scene, draft.getScene());
 
-            Button notifications = (Button) scene.lookup("#notificationsButton");
-            notifications.fire();
-            assertFalse(profileView.getParent().isVisible());
-            assertEquals("Notificaciones", ((Label) scene.lookup("#sectionTitleLabel")).getText());
-            ((Button) scene.lookup("#notificationsBackButton")).fire();
-            assertNull(scene.lookup("#notificationsBackButton"));
-            assertTrue(profileView.getParent().isVisible());
+            assertNull(scene.lookup("#notificationsButton"));
 
             scene.getRoot().applyCss();
             scene.getRoot().layout();
+            assertTrue(((Label) scene.lookup("#displayNameLabel")).getFont().getSize() >= 18);
             ((ThemeSelector) scene.lookup(".theme-selector")).setValue(Theme.DARK);
             assertEquals(Theme.DARK, themes.getTheme());
             ((Button) scene.lookup("#profileBackButton")).fire();
@@ -780,11 +789,6 @@ class ThemeIntegrationTest {
             assertEquals("# general", ((Label) scene.lookup("#sectionTitleLabel")).getText());
             ListView<?> channels = (ListView<?>) scene.lookup("#textChannelsList");
             assertSame(channel, channels.getSelectionModel().getSelectedItem());
-
-            notifications.fire();
-            ((Button) scene.lookup("#notificationsBackButton")).fire();
-            assertSame(draft, scene.lookup("#messageField"));
-            assertEquals("Mensaje sin enviar", draft.getText());
         });
         verify(connection, never()).close();
     }
@@ -803,6 +807,7 @@ class ThemeIntegrationTest {
 
         robot.interact(() -> {
             Scene scene = stage.getScene();
+            assertNull(scene.lookup("#archiveGroupButton"));
             TextInputControl name = (TextInputControl) scene.lookup("#groupNameField");
             assertEquals(current.name(), name.getText());
             assertEquals(current.description(), ((TextInputControl) scene.lookup("#groupDescriptionArea")).getText());
@@ -860,6 +865,46 @@ class ThemeIntegrationTest {
                 assertEquals(wide, name.getWidth() > 1000);
                 assertEquals(wide, description.getHeight() > 180);
                 snapshot(scene, wide ? "group-general-wide" : "group-general-compact");
+            });
+        }
+    }
+
+    @Test
+    void reportCalendarsUseReadableNavigationAndDayStatesInBothThemes(FxRobot robot) {
+        var selected = java.time.LocalDate.of(2026, 11, 21);
+        for (Theme theme : Theme.values()) {
+            robot.interact(() -> {
+                themes.setTheme(theme);
+                views.show(View.REPORTS);
+                Parent root = stage.getScene().getRoot();
+                root.applyCss();
+                root.layout();
+                DatePicker picker = (DatePicker) root.lookup("#endDatePicker");
+                picker.setValue(selected);
+                picker.show();
+            });
+            robot.interact(() -> {
+                var popup = Window.getWindows().stream().filter(Window::isShowing)
+                        .map(window -> window.getScene().getRoot().lookup(".date-picker-popup"))
+                        .filter(Region.class::isInstance).map(Region.class::cast)
+                        .findFirst().orElseThrow();
+                try {
+                    popup.applyCss();
+                    popup.layout();
+                    assertTrue(popup.lookupAll(".week-number-cell").stream().noneMatch(Node::isVisible));
+                    var day = (DateCell) popup.lookup(".day-cell.selected");
+                    var arrow = (Region) popup.lookup(".spinner .left-arrow");
+                    var next = (Button) popup.lookup(".spinner > .right-button");
+                    assertEquals("21", day.getText());
+                    assertTrue(day.getWidth() >= 38 && day.getHeight() >= 36);
+                    assertTrue(next.getWidth() >= 32 && next.getHeight() >= 32);
+                    assertColor(theme == Theme.LIGHT ? "#5B21B6" : "#C4B5FD", background(day));
+                    assertColor(theme == Theme.LIGHT ? "#211B2E" : "#F5F0FF", background(arrow));
+                    next.fire();
+                    assertNull(popup.lookup(".day-cell.selected"));
+                } finally {
+                    ((DatePicker) stage.getScene().lookup("#endDatePicker")).hide();
+                }
             });
         }
     }

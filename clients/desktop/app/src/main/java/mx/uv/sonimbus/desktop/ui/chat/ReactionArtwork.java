@@ -12,22 +12,19 @@ record ReactionArtwork(String emoji, String label, Rectangle2D viewport) {
     private static final String ATLAS_PATH =
             "/mx/uv/sonimbus/desktop/images/Gemini_Generated_Image_2yeu3k2yeu3k2yeu.png";
 
-    private static final double REFERENCE_WIDTH = 2336;
-    private static final double REFERENCE_HEIGHT = 1752;
-
     private static final List<ReactionArtwork> EXPRESSIONS = List.of(
-            new ReactionArtwork("👋", "Hola", 170, 181, 416, 362),
-            new ReactionArtwork("😍", "Me encanta", 733, 181, 332, 317),
-            new ReactionArtwork("😡", "Enojo", 1264, 181, 347, 317),
-            new ReactionArtwork("👍", "Me gusta", 1825, 199, 302, 284),
-            new ReactionArtwork("👎", "No me gusta", 208, 738, 301, 284),
-            new ReactionArtwork("😴", "Sueño", 722, 709, 353, 336),
-            new ReactionArtwork("🎉", "Buen trabajo", 1246, 709, 383, 340),
-            new ReactionArtwork("😮", "Sorpresa", 1814, 715, 327, 318),
-            new ReactionArtwork("😢", "Tristeza", 198, 1251, 324, 319),
-            new ReactionArtwork("🤔", "Pensando", 727, 1236, 343, 363),
-            new ReactionArtwork("😎", "Genial", 1257, 1244, 378, 355),
-            new ReactionArtwork("😆", "Risa", 1801, 1251, 337, 319));
+            new ReactionArtwork("👋", "Hola", 148, 157, 367, 320),
+            new ReactionArtwork("😍", "Me encanta", 641, 157, 293, 281),
+            new ReactionArtwork("😡", "Enojo", 1107, 157, 306, 281),
+            new ReactionArtwork("👍", "Me gusta", 1599, 174, 267, 251),
+            new ReactionArtwork("👎", "No me gusta", 182, 646, 265, 251),
+            new ReactionArtwork("😴", "Sueño", 632, 621, 311, 296),
+            new ReactionArtwork("🎉", "Buen trabajo", 1092, 621, 337, 300),
+            new ReactionArtwork("😮", "Sorpresa", 1589, 626, 289, 281),
+            new ReactionArtwork("😢", "Tristeza", 173, 1096, 285, 281),
+            new ReactionArtwork("🤔", "Pensando", 636, 1083, 303, 320),
+            new ReactionArtwork("😎", "Genial", 1101, 1089, 333, 314),
+            new ReactionArtwork("😆", "Risa", 1578, 1096, 297, 281));
 
     private ReactionArtwork(String emoji, String label, int x, int y, int width, int height) {
         this(emoji, label, new Rectangle2D(x, y, width, height));
@@ -43,11 +40,7 @@ record ReactionArtwork(String emoji, String label, Rectangle2D viewport) {
 
     ImageView graphic(double size) {
         ImageView image = new ImageView(Atlas.IMAGE);
-        double scaleX = Atlas.IMAGE.getWidth() / REFERENCE_WIDTH;
-        double scaleY = Atlas.IMAGE.getHeight() / REFERENCE_HEIGHT;
-        image.setViewport(new Rectangle2D(
-                viewport.getMinX() * scaleX, viewport.getMinY() * scaleY,
-                viewport.getWidth() * scaleX, viewport.getHeight() * scaleY));
+        image.setViewport(viewport);
         image.setFitWidth(size);
         image.setFitHeight(size);
         image.setPreserveRatio(true);

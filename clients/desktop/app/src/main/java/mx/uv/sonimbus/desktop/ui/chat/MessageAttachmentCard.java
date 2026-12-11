@@ -20,13 +20,14 @@ final class MessageAttachmentCard extends HBox {
     MessageAttachmentCard(Runnable onDownload) {
         super(12);
         setAlignment(Pos.CENTER_LEFT);
-        setMaxWidth(420);
+        setMaxWidth(500);
         getStyleClass().add("message-attachment");
         format.getStyleClass().add("message-attachment-format");
         filename.getStyleClass().add("message-attachment-name");
         filename.setMinWidth(0);
         size.getStyleClass().add("message-attachment-size");
         download.getStyleClass().addAll("button-secondary", "button-compact");
+        download.setMinWidth(USE_PREF_SIZE);
         download.setOnAction(event -> onDownload.run());
 
         VBox details = new VBox(3, filename, size);
