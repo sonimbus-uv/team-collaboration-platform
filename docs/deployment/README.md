@@ -16,18 +16,18 @@ Los dos proyectos de Compose comparten redes de Docker en el mismo anfitrión. S
 
 ### Gateway de Expo en Windows con Vagrant
 
-Desktop y Android usan `https://auth-pruebas.sonimbus.app` para acceder al gateway. Al cambiar de Wi-Fi, actualiza el registro DNS A del dominio, los túneles de Windows, las reglas del firewall y el candidato ICE de LiveKit con la nueva IPv4 LAN de Windows. El dominio conserva la URL registrada para HTTPS y el inicio de sesión con Google.
+Desktop y Android usan `https://auth-pruebas.sonimbus.app` para acceder al gateway. Al cambiar de Wi-Fi, actualiza el registro DNS A del dominio, los túneles de Windows, las reglas del firewall y el candidato ICE de LiveKit con la nueva IPv4 LAN de Windows. El dominio conserva la URL registrada para HTTPS y el inicio de sesión con Google, y permite seguir usando los mismos paquetes.
 
 | Tráfico | En la red de Expo | Destino dentro de Vagrant |
 |---|---|---|
 | Auth, Core, Files, Reports y señalización de LiveKit | TCP 443 en el gateway | `127.0.0.1:28443` |
 | Audio y video por ICE/TCP | TCP 7881 en la IPv4 LAN de Windows | `127.0.0.1:7881` |
 
-Limita las reglas de entrada de Windows a la subred Wi-Fi. En la configuración de LiveKit montada por el Compose de Expo, establece `rtc.node_ip` en la IPv4 LAN de Windows y reinicia LiveKit. El túnel SSH transporta TCP. Los puertos UDP de LiveKit requieren una ruta directa si el despliegue usa ese transporte.
+Limita las reglas de entrada de Windows a la subred Wi-Fi. En la configuración de LiveKit montada por el Compose de Expo, establece `rtc.node_ip` en la IPv4 LAN de Windows y reinicia LiveKit. La red privada de Vagrant conserva su propia dirección. El túnel SSH transporta TCP. Los puertos UDP de LiveKit requieren una ruta directa si el despliegue usa ese transporte.
 
 Si Desktop se ejecuta desde Maven, configura `SONIMBUS_AUTH_URL`, `SONIMBUS_CORE_URL` y `SONIMBUS_REPORTS_URL` con la URL del gateway. Al compilar Android para Expo, usa la misma URL en `AUTH_BASE_URL` y `CORE_BASE_URL`. Prueba `https://auth-pruebas.sonimbus.app/health` desde otro equipo de la Wi-Fi y después valida una llamada entre dos clientes.
 
-Los registros JSON del gateway incluyen el estado, la duración, el ID de correlación y la ruta sin parámetros de consulta.
+Para diagnosticar una petición, los registros JSON del gateway incluyen el estado, la duración y el ID devuelto por el servicio en `upstream_request_id` cuando está disponible. Registran la ruta sin parámetros de consulta.
 
 ### Elegir las imágenes para la demo
 
