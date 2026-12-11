@@ -2,6 +2,8 @@ defmodule Core.Projects.Task do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias Core.Projects.Calendar
+
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
   @timestamps_opts [type: :utc_datetime_usec]
@@ -44,6 +46,7 @@ defmodule Core.Projects.Task do
     changeset
     |> validate_length(:title, min: 1, max: 200)
     |> validate_length(:description, max: 2000)
+    |> Calendar.validate_date(:due_date)
     |> check_constraint(:title, name: :tasks_title_length)
     |> check_constraint(:description, name: :tasks_description_length)
   end

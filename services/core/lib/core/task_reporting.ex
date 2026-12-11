@@ -109,7 +109,9 @@ defmodule Core.TaskReporting do
         from task in Task,
           join: project in Project,
           on: project.id == task.project_id,
-          where: project.group_id == ^group_id and is_nil(project.archived_at),
+          where:
+            project.group_id == ^group_id and is_nil(project.archived_at) and
+              is_nil(project.deleted_at),
           select: %{task_id: task.id, task_version: task.version, status: task.status}
       )
 

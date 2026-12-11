@@ -22,7 +22,7 @@ defmodule CoreWeb.TaskWorkflowControllerTest do
     member_fixture(group, worker, :member)
     member_fixture(group, other, :member)
     project = project_fixture(group, owner)
-    task = task_fixture(project, worker)
+    task = task_fixture(project, owner)
 
     %{
       owner: owner,
@@ -104,6 +104,11 @@ defmodule CoreWeb.TaskWorkflowControllerTest do
     end
 
     test "only the admin assigns", ctx do
+      assert {:ok, _role} =
+               Core.Community.update_role_permissions(ctx.group.id, ctx.owner, "member", %{
+                 "manage_projects" => true
+               })
+
       for conn <- [ctx.worker_conn, ctx.other_conn] do
         conn = put(conn, assignee_path(ctx.task), %{"version" => 1, "assignee_id" => ctx.other})
         assert %{"type" => "/problems/forbidden"} = json_response(conn, 403)
@@ -182,6 +187,7 @@ defmodule CoreWeb.TaskWorkflowControllerTest do
     end
 
     test "other members are rejected, even the creator, and the task stays", ctx do
+      ctx = %{ctx | task: task_fixture(ctx.project, ctx.worker)}
       assign!(ctx, ctx.other)
 
       conn = put(ctx.worker_conn, status_path(ctx.task), %{"version" => 2, "status" => "done"})

@@ -8,7 +8,8 @@ un periodo inclusivo de 1 a 31 días calendario en la zona de Reports.
 
 Cuenta mensajes, creaciones de tareas y cambios de estado por la persona
 que realizó cada acción. Las contribuciones permanecen aunque la persona
-deje el grupo. El resultado identifica a cada persona por su UUID. Los
+deje el grupo. El resultado incluye su UUID y su nombre visible cuando
+Core dispone de él. Los
 mensajes históricos sin autor se incluyen en `totals.messages` y se muestran
 por separado en `unattributed_messages`.
 
@@ -19,7 +20,8 @@ límite inclusivo y `observed_until` es exclusivo. Sin cobertura común,
 
 ## Tareas por estado
 
-Cuenta las tareas vigentes por estado al cierre del día final. Incluye
+Cuenta las tareas vigentes de todos los proyectos del grupo por estado
+al cierre del día final. Incluye
 tareas anteriores al inicio del periodo y tareas completadas vigentes.
 Excluye las eliminadas y las tareas de proyectos archivados al corte. El corte es la medianoche
 local posterior al día final y se trata como límite exclusivo. Si el día
@@ -35,6 +37,10 @@ copia, envía la cabecera en un `POST` a
 La copia dura 15 minutos y la descarga comprueba la sesión y el permiso
 vigente para el grupo. Ante `invalid-report-snapshot`, vuelve a consultar el
 reporte antes de exportar.
+
+PDF y CSV muestran las fechas en `dd/mm/aaaa` en la zona horaria del
+reporte. La exportación de participación muestra el nombre visible y usa
+«Miembro sin nombre» cuando el perfil no está disponible.
 
 ## Contrato de ingesta
 
