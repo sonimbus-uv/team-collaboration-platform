@@ -8,6 +8,7 @@ class AccessApi extends Fake implements GroupRepository {
   final String role;
   final bool archived;
   final actions = <String>[];
+  final changedRoles = <String>[];
   @override
   Future<Map<String, dynamic>> group(String id) async => {
     'role': role,
@@ -31,6 +32,12 @@ class AccessApi extends Fake implements GroupRepository {
   ];
   @override
   Future<List<Map<String, dynamic>>> bans(String id) async => [];
+
+  @override
+  Future<void> changeMemberRole(String id, String userId, String role) async {
+    changedRoles.add('$userId:$role');
+  }
+
   @override
   Future<void> moderateMember(
     String id,
@@ -67,7 +74,31 @@ void main() {
     await open(t, AccessApi('member'), moderation: false);
     expect(find.text('User admin'), findsOneWidget);
     expect(find.byTooltip('Cambiar rol'), findsNothing);
+    await t.longPress(find.text('User member'));
+    await t.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsNothing);
   });
+  testWidgets(
+    'an administrator changes a lower role by holding the member name',
+    (t) async {
+      final api = AccessApi('admin');
+      await open(t, api, moderation: false);
+      expect(find.text('Permisos por rol'), findsNothing);
+      await t.longPress(find.text('User admin'));
+      await t.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsNothing);
+
+      await t.longPress(find.text('User member'));
+      await t.pumpAndSettle();
+      expect(find.text('Cambiar rol de User member'), findsOneWidget);
+      await t.tap(find.widgetWithText(SimpleDialogOption, 'Moderador'));
+      await t.pumpAndSettle();
+      expect(api.changedRoles, isEmpty);
+      await t.tap(find.text('Confirmar'));
+      await t.pumpAndSettle();
+      expect(api.changedRoles, ['member:moderator']);
+    },
+  );
   testWidgets('moderator can only target lower roles and must confirm a ban', (
     t,
   ) async {

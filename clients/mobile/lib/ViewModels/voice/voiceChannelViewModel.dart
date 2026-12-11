@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -27,7 +29,8 @@ class VoiceChannelViewModel extends ChangeNotifier {
   bool get microphone =>
       _room?.localParticipant?.isMicrophoneEnabled() ?? false;
   VoicePresence? _presence;
-  List<({String name, bool local, bool mic, bool camera})> get participants {
+  List<({String id, String name, bool local, bool mic, bool camera})>
+  get participants {
     final room = _room;
     if (room == null) return [];
     final core = _presence?.members ?? const <String, VoiceMember>{};
@@ -38,6 +41,7 @@ class VoiceChannelViewModel extends ChangeNotifier {
     return [
       for (final id in {...media.keys, ...core.keys})
         (
+          id: id,
           name:
               core[id]?.name ??
               (media[id]!.name.isEmpty ? id : media[id]!.name),
@@ -87,8 +91,13 @@ class VoiceChannelViewModel extends ChangeNotifier {
       }
     } on GroupFailure catch (failure) {
       error = failure.message;
-    } catch (_) {
-      error = 'No se pudo conectar a la sala de voz. Comprueba la conexión e intenta de nuevo.';
+    } catch (failure, stack) {
+      error = AppErrors.message(
+        'voice.join',
+        failure,
+        stack,
+        'No se pudo conectar a la sala de voz.',
+      );
       await _releaseRoom();
     } finally {
       joining = false;
@@ -103,7 +112,8 @@ class VoiceChannelViewModel extends ChangeNotifier {
     _refresh();
     try {
       await _room?.localParticipant?.setMicrophoneEnabled(enabled);
-    } catch (_) {
+    } catch (failure, stack) {
+      AppErrors.record('voice.microphone', failure, stack);
       error = 'No se pudo cambiar el micrófono. Revisa el permiso de audio.';
     } finally {
       _presence?.setMic(microphone);
@@ -120,9 +130,13 @@ class VoiceChannelViewModel extends ChangeNotifier {
     if (room == null) return;
     room.removeListener(_roomChanged);
     try {
-      await room.disconnect();
-    } finally {
-      await room.dispose();
+      try {
+        await room.disconnect();
+      } finally {
+        await room.dispose();
+      }
+    } catch (failure, stack) {
+      AppErrors.record('voice.close', failure, stack);
     }
   }
 

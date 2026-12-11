@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -106,15 +108,20 @@ class UserChannelRepository {
           ));
         }
       }
-    } on UnsupportedError {
-      // The HTTP transport does not support WebSocket upgrades.
-    } on Exception {
-      // Reconnect independently of navigation and other Core requests.
+    } on UnsupportedError catch (failure, stack) {
+      AppErrors.record('events.transport', failure, stack);
+    } catch (failure, stack) {
+      if (generation == _generation)
+        AppErrors.record('events.connect', failure, stack);
     } finally {
       joinDeadline?.cancel();
       heartbeat?.cancel();
       client.close(force: true);
-      await socket?.close();
+      try {
+        await socket?.close();
+      } on WebSocketException catch (failure, stack) {
+        AppErrors.record('events.close', failure, stack);
+      }
       if (generation == _generation) {
         _socket = null;
         _scheduleRetry(generation);
@@ -130,8 +137,11 @@ class UserChannelRepository {
         setSession(current);
         if (current != null && generation == _generation)
           unawaited(_listen(generation, current));
-      } on Exception {
-        if (generation == _generation) _scheduleRetry(generation);
+      } catch (failure, stack) {
+        if (generation == _generation) {
+          AppErrors.record('events.reconnect', failure, stack);
+          _scheduleRetry(generation);
+        }
       }
     });
     _delay = math.min(_delay * 2, 30);

@@ -7,6 +7,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -31,7 +32,7 @@ class MainActivity : FlutterActivity() {
                     call.method == "save" -> {
                         val filename = call.argument<String>("filename")
                         val bytes = call.argument<ByteArray>("bytes")
-                        if (filename == null || bytes == null || bytes.size > MAX_BYTES) {
+                        if (filename.isNullOrBlank() || bytes == null || bytes.isEmpty() || bytes.size > MAX_BYTES) {
                             result.error("invalid-file", "Invalid file data", null)
                         } else {
                             pendingDownload = bytes
@@ -58,8 +59,21 @@ class MainActivity : FlutterActivity() {
         } catch (error: android.content.ActivityNotFoundException) {
             pendingResult = null
             pendingDownload = null
-            result.error("no-file-picker", "No file picker is available", null)
+            sendFailure(result, "no-file-picker", error)
+        } catch (error: SecurityException) {
+            pendingResult = null
+            pendingDownload = null
+            sendFailure(result, "file-permission", error)
         }
+    }
+
+    private fun sendFailure(result: MethodChannel.Result, code: String, error: Throwable) {
+        // Send the origin frames only. Exception messages may contain a URI or filename.
+        val diagnostics = mapOf(
+            "type" to error.javaClass.simpleName,
+            "frames" to error.stackTrace.take(30).map { "# Android $it" },
+        )
+        runOnUiThread { result.error(code, null, diagnostics) }
     }
 
     @Deprecated("FlutterActivity delivers document picker results through this callback")
@@ -82,7 +96,7 @@ class MainActivity : FlutterActivity() {
                 val value = if (requestCode == PICK_FILE) {
                     val filename = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                        ?: error("Missing filename")
+                        ?: throw IOException("Missing filename")
 
                     val bytes = contentResolver.openInputStream(uri)?.use { input ->
                         val output = ByteArrayOutputStream()
@@ -97,18 +111,23 @@ class MainActivity : FlutterActivity() {
                             output.write(buffer, 0, count)
                         }
                         output.toByteArray()
-                    } ?: error("Cannot open the selected file")
+                    } ?: throw IOException("Cannot open the selected file")
 
                     mapOf("filename" to filename, "bytes" to bytes)
                 } else {
-                    val bytes = requireNotNull(download)
+                    val bytes = download ?: throw IllegalStateException("Missing download")
                     contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: error("Cannot open the selected destination")
+                        ?: throw IOException("Cannot open the selected destination")
                     true
                 }
                 runOnUiThread { result.success(value) }
-            } catch (error: Exception) {
-                runOnUiThread { result.error("file-io", "The file could not be read or saved", null) }
+            } catch (error: IOException) {
+                sendFailure(result, "file-io", error)
+            } catch (error: SecurityException) {
+                sendFailure(result, "file-permission", error)
+            } catch (error: RuntimeException) {
+                // Android document providers may throw provider-specific runtime errors.
+                sendFailure(result, "file-io", error)
             }
         }
     }

@@ -4,10 +4,18 @@ import '../../data/auth/authRepository.dart';
 import '../../ViewModels/auth/loginViewModel.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
+import 'sonimbus_logo.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.repository});
+  const LoginScreen({
+    super.key,
+    required this.repository,
+    this.authUnavailable = false,
+  });
   final AuthRepository repository;
+  final bool authUnavailable;
+  static const authUnavailableMessage =
+      'Se cerró tu sesión porque no pudimos conectar con el servicio de acceso. Vuelve a iniciar sesión cuando esté disponible.';
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -23,6 +31,8 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     _model = LoginViewModel(widget.repository);
+    if (widget.authUnavailable)
+      _model.errorMessage = LoginScreen.authUnavailableMessage;
   }
 
   @override
@@ -85,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _buildLogo(colorScheme),
+                              const SonimbusLogo(),
                               const SizedBox(height: 24),
                               Text(
                                 'Iniciar sesión',
@@ -269,29 +279,6 @@ class _LoginScreenState extends State<LoginScreen> {
       label: Text(
         isDark ? 'Modo claro' : 'Modo oscuro',
         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      ),
-    );
-  }
-
-  Widget _buildLogo(ColorScheme colorScheme) {
-    return Align(
-      alignment: Alignment.center,
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: colorScheme.primary,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          '[Logo]',
-          style: TextStyle(
-            color: colorScheme.onPrimary,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
-        ),
       ),
     );
   }

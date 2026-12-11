@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/auth/authApiClient.dart';
@@ -23,6 +25,14 @@ abstract class RegistrationActionViewModel extends ChangeNotifier {
           'No se pudo conectar con Sonimbus.',
         _ => 'No se pudo completar la solicitud. Inténtalo de nuevo.',
       };
+      return null;
+    } catch (failure, stack) {
+      error = AppErrors.message(
+        'auth.registration',
+        failure,
+        stack,
+        'No se pudo completar la solicitud.',
+      );
       return null;
     } finally {
       busy = false;

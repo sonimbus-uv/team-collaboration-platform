@@ -1,4 +1,5 @@
 import 'package:mobile/data/core/userChannelRepository.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -27,6 +28,14 @@ void main() {
         var changes = 0;
         var refreshes = 0;
         final client = MockClient((req) async {
+          if (req.method == 'GET') {
+            return req.url.path.endsWith('/contact-email')
+                ? http.Response(
+                    '{"contact_email":null,"contact_email_verified":false,"pending_contact_email":null}',
+                    200,
+                  )
+                : http.Response('{"display_name":"Ana","avatar_id":null}', 200);
+          }
           final body = jsonDecode(req.body);
           if (req.url.path.endsWith('/change-password')) {
             expect(req.method, 'POST');
@@ -68,14 +77,21 @@ void main() {
         final repo = AuthRepository(api, clock: () => now);
         await repo.login(email: 'a@example.test', password: 'Current123!');
         now = now.add(const Duration(minutes: 2));
-        await tester.pumpWidget(SonimbusApp(authRepository: repo, userChannel: _Channel()));
+        await tester.pumpWidget(
+          SonimbusApp(authRepository: repo, userChannel: _Channel()),
+        );
         final nav = tester.state<NavigatorState>(find.byType(Navigator));
         nav.pushNamed('/profile');
+        await tester.pumpAndSettle();
+        final changePassword = find.text('Cambiar contraseña');
+        await tester.ensureVisible(changePassword);
+        await tester.tap(changePassword);
         await tester.pumpAndSettle();
         final fields = find.byWidgetPredicate(
           (w) => w is TextField && w.obscureText,
         );
         final button = find.text('Actualizar contraseña');
+        expect(fields, findsNWidgets(3));
         Future<void> submit() async {
           await tester.ensureVisible(button);
           await tester.tap(button);
@@ -86,7 +102,12 @@ void main() {
         await tester.enterText(fields.at(1), 'Replacement123!');
         await tester.enterText(fields.at(2), 'different');
         await submit();
-        expect(find.text('Las contraseñas no coinciden.'), findsOneWidget);
+        final error = find.text('Las contraseñas no coinciden.').hitTestable();
+        expect(error, findsOneWidget);
+        expect(
+          tester.getTopLeft(error).dy,
+          lessThan(tester.getTopLeft(fields.first).dy),
+        );
         expect(changes, 0);
         await tester.enterText(fields.at(2), 'Replacement123!');
         await submit();

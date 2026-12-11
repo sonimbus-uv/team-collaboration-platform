@@ -9,9 +9,22 @@ class JoinGroupViewModel extends GroupOperationViewModel {
     String? id;
     await run(
       () async {
-        if (code.trim().isEmpty)
-          throw const GroupFailure('Ingresa un código de invitación válido.');
-        id = (await _repository.joinGroup(code.trim()))['id'] as String;
+        final value = code.trim();
+        if (value.isEmpty)
+          throw const GroupFailure('Pega el código de invitación.');
+        if (value.length > 128 ||
+            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+          throw const GroupFailure(
+            'Pega un código de invitación sin espacios ni símbolos adicionales.',
+          );
+        }
+        if (await _repository.joinGroup(value) case {
+          'id': final String groupId,
+        }) {
+          id = groupId;
+        } else {
+          throw const FormatException('Missing joined group ID');
+        }
       },
       'No se pudo confirmar la unión. Consulta tus grupos o vuelve a intentar.',
     );

@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -152,8 +154,8 @@ class VoicePresence {
           changed();
         }
       }
-    } on Exception {
-      // A presence outage does not interrupt the LiveKit audio session.
+    } catch (failure, stack) {
+      if (!_closed) AppErrors.record('voice.presence', failure, stack);
     } finally {
       deadline?.cancel();
       heartbeat?.cancel();
@@ -161,7 +163,11 @@ class VoicePresence {
       _socket = null;
       _client = null;
       client.close(force: true);
-      await socket?.close();
+      try {
+        await socket?.close();
+      } on WebSocketException catch (failure, stack) {
+        AppErrors.record('voice.presence-close', failure, stack);
+      }
       _metas.clear();
       if (!_closed) {
         changed();

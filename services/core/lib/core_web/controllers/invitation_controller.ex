@@ -20,7 +20,7 @@ defmodule CoreWeb.InvitationController do
   end
 
   def create(conn, %{"group_id" => group_id} = params) do
-    attrs = Map.take(params, ["expires_in", "max_uses"])
+    attrs = Map.take(params, ["expires_in", "max_uses", "never_expires"])
 
     with {:ok, invitation} <-
            Community.create_invitation(group_id, conn.assigns.current_user_id, attrs) do

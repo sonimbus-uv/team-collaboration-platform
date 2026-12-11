@@ -4,8 +4,13 @@ import '../../ViewModels/profile/visibleProfileViewModel.dart';
 import '../../data/groups/groupRepository.dart';
 
 class VisibleProfile extends StatefulWidget {
-  const VisibleProfile({super.key, required this.repository});
+  const VisibleProfile({
+    super.key,
+    required this.repository,
+    this.embedded = false,
+  });
   final GroupRepository repository;
+  final bool embedded;
   @override
   State<VisibleProfile> createState() => _VisibleProfileState();
 }
@@ -50,47 +55,45 @@ class _VisibleProfileState extends State<VisibleProfile> {
     listenable: model,
     builder: (context, _) {
       final profile = model.profile;
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      final content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Perfil visible en Core',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Actualizar perfil visible',
-                    onPressed: model.busy ? null : model.load,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
+              Expanded(
+                child: Text(
+                  widget.embedded ? 'Nombre visible' : 'Perfil visible en Core',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              if (model.busy) const LinearProgressIndicator(),
-              if (model.loaded && profile == null)
-                const Text('Todavía no hay un perfil visible en Core.'),
-              if (profile != null) ...[
-                Text(
-                  profile['display_name'] as String? ?? 'Sin nombre visible',
-                ),
-                if (profile['avatar_id'] case final String avatar)
-                  Text('Avatar: $avatar'),
-              ],
-              if (model.error case final message?) Text(message),
-              if (model.loaded)
-                TextButton(
-                  onPressed: model.busy ? null : edit,
-                  child: const Text('Cambiar nombre visible'),
-                ),
+              IconButton(
+                tooltip: 'Actualizar perfil visible',
+                onPressed: model.busy ? null : model.load,
+                icon: const Icon(Icons.refresh),
+              ),
             ],
           ),
-        ),
+          if (model.busy) const LinearProgressIndicator(),
+          if (model.loaded && profile == null)
+            const Text('Todavía no hay un perfil visible en Core.'),
+          if (profile != null) ...[
+            Text(profile['display_name'] as String? ?? 'Sin nombre visible'),
+            if (profile['avatar_id'] case final String avatar)
+              Text('Avatar: $avatar'),
+          ],
+          if (model.error case final message?) Text(message),
+          if (model.loaded)
+            TextButton(
+              onPressed: model.busy ? null : edit,
+              child: const Text('Cambiar nombre visible'),
+            ),
+        ],
       );
+      return widget.embedded
+          ? content
+          : Card(
+              child: Padding(padding: const EdgeInsets.all(16), child: content),
+            );
     },
   );
 }

@@ -1,6 +1,6 @@
-import '../../data/core/userChannelRepository.dart';
+import '../../utilities/input_validation.dart';
 
-import 'package:flutter/material.dart' show StringCharacters;
+import '../../data/core/userChannelRepository.dart';
 
 import '../groups/groupOperationViewModel.dart';
 import '../../data/groups/groupRepository.dart';
@@ -35,18 +35,28 @@ class TasksViewModel extends GroupOperationViewModel {
   TaskRow? selected;
   bool writable = false, canAssign = false, admin = false;
   String? accountId;
-  bool get canDelete =>
-      writable &&
-      selected != null &&
-      (admin || selected!['created_by'] == accountId);
+  bool get canDelete => writable && admin && selected != null;
   bool get canChangeStatus =>
-      writable &&
       selected != null &&
-      (admin || (accountId != null && selected!['assignee_id'] == accountId));
+      mayChangeStatus(
+        selected!,
+        writable: writable,
+        admin: admin,
+        accountId: accountId,
+      );
+
+  static bool mayChangeStatus(
+    TaskRow task, {
+    required bool writable,
+    required bool admin,
+    required String? accountId,
+  }) =>
+      writable &&
+      (admin || (accountId != null && task['assignee_id'] == accountId));
   static const statuses = {
     'pending': 'Pendiente',
-    'in_progress': 'En curso',
-    'done': 'Terminada',
+    'in_progress': 'En proceso',
+    'done': 'Completada',
   };
 
   Future<bool> load() => run(() async {
@@ -55,7 +65,6 @@ class TasksViewModel extends GroupOperationViewModel {
     rows = await repository.tasks(projectId);
     final group = await repository.group(groupId);
     final project = await repository.project(projectId);
-    final roles = await repository.roles(groupId);
     accountId = await repository.currentAccountId();
     members = await repository.members(groupId);
     if (selected != null) {
@@ -63,13 +72,7 @@ class TasksViewModel extends GroupOperationViewModel {
     }
     admin = group['role'] == 'admin';
     writable = group['archived_at'] == null && project['archived_at'] == null;
-    canAssign =
-        writable &&
-        roles.any(
-          (r) =>
-              r['role'] == group['role'] &&
-              r['permissions']['manage_projects'] == true,
-        );
+    canAssign = writable && admin;
   }, 'No se pudieron cargar las tareas.');
   String memberName(String? id) {
     if (id == null) return 'Sin asignar';
@@ -103,16 +106,23 @@ class TasksViewModel extends GroupOperationViewModel {
     String description,
     String date,
   ) => run(() async {
+    if (!writable ||
+        (original != null &&
+            !mayChangeStatus(
+              original,
+              writable: writable,
+              admin: admin,
+              accountId: accountId,
+            ))) {
+      throw const GroupFailure('No tienes permiso para guardar esta tarea.');
+    }
     title = title.trim();
-    if (title.isEmpty ||
-        title.characters.length > 200 ||
-        description.characters.length > 2000)
-      throw const GroupFailure(
-        'El título debe tener de 1 a 200 caracteres y la descripción hasta 2000.',
-      );
-    if (date.isNotEmpty &&
-        DateTime.tryParse(date)?.toIso8601String().split('T').first != date)
-      throw const GroupFailure('Usa una fecha válida con formato AAAA-MM-DD.');
+    date = date.trim();
+    final validation =
+        textError(title, field: 'Título de la tarea', min: 1, max: 200) ??
+        textError(description, field: 'Descripción', max: 2000) ??
+        calendarDateError(date, 'fecha de vencimiento');
+    if (validation != null) throw GroupFailure(validation);
     final fields = <String, Object?>{
       'title': title,
       'description': description.trim(),
@@ -127,18 +137,33 @@ class TasksViewModel extends GroupOperationViewModel {
             }),
     );
   }, 'No se pudo guardar la tarea.');
-  Future<bool> assign(TaskRow task, String? id) => run(
-    () async =>
-        _select(await repository.assignTask(task['id'], task['version'], id)),
-    'No se pudo asignar la tarea.',
-  );
-  Future<bool> status(TaskRow task, String value) => run(
-    () async => _select(
-      await repository.setTaskStatus(task['id'], task['version'], value),
-    ),
-    'No se pudo cambiar el estado.',
-  );
+  Future<bool> assign(TaskRow task, String? id) => run(() async {
+    if (!canAssign)
+      throw const GroupFailure('Solo un administrador puede asignar tareas.');
+    _select(await repository.assignTask(task['id'], task['version'], id));
+  }, 'No se pudo asignar la tarea.');
+  Future<bool> status(TaskRow task, String value, {bool openDetail = true}) =>
+      run(() async {
+        if (!mayChangeStatus(
+          task,
+          writable: writable,
+          admin: admin,
+          accountId: accountId,
+        )) {
+          throw const GroupFailure(
+            'Solo un administrador o el responsable puede cambiar el estado.',
+          );
+        }
+        if (!statuses.containsKey(value))
+          throw const GroupFailure('Elige un estado válido.');
+        _select(
+          await repository.setTaskStatus(task['id'], task['version'], value),
+        );
+        if (!openDetail) selected = null;
+      }, 'No se pudo cambiar el estado.');
   Future<bool> remove(TaskRow task) => run(() async {
+    if (!writable || !admin)
+      throw const GroupFailure('Solo un administrador puede eliminar tareas.');
     await repository.deleteTask(task['id']);
     rows = rows.where((r) => r['id'] != task['id']).toList();
     selected = null;
