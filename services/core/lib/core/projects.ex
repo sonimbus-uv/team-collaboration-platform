@@ -67,10 +67,6 @@ defmodule Core.Projects do
     end)
   end
 
-  def archive_project(project_id, user_id, attrs) do
-    finalize_project(project_id, user_id, attrs)
-  end
-
   def finalize_project(project_id, user_id, attrs) do
     change_project(project_id, user_id, :visible, fn project, stream ->
       with :ok <- require_active(project),

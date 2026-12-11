@@ -352,7 +352,7 @@ defmodule CoreWeb.TaskControllerTest do
     test "asks for confirmation and then archives", ctx do
       open = task_fixture(ctx.project, ctx.member)
       task_fixture(ctx.project, ctx.member, %{"title" => "Otra"})
-      path = ~p"/api/v1/projects/#{ctx.project.id}/archive"
+      path = ~p"/api/v1/projects/#{ctx.project.id}/finalize"
 
       conn = post(ctx.admin_conn, path, %{})
 
@@ -374,7 +374,7 @@ defmodule CoreWeb.TaskControllerTest do
 
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [status: :done])
 
-      conn = post(ctx.admin_conn, ~p"/api/v1/projects/#{ctx.project.id}/archive", %{})
+      conn = post(ctx.admin_conn, ~p"/api/v1/projects/#{ctx.project.id}/finalize", %{})
       assert json_response(conn, 200)
     end
   end

@@ -24,7 +24,7 @@ Las tablas y sus invariantes están en [`docs/database/core-decisions-draft.md`]
 **Borrado y valores**
 
 - **D-19.** Borrado lógico de grupos y canales con `deleted_at`. Los mensajes de ScyllaDB quedan sin servirse porque el acceso falla. El nombre de un canal es único entre los no borrados (índice parcial). Sin purga en el MVP.
-- **D-22.** Mensaje de 1 a 4000 caracteres; historial de 50 por página, máximo 100; invitación de 7 días y usos ilimitados por defecto, ajustable de 1 h a 30 días y de 1 a 100 usos; nombre de grupo de 2 a 100; nombre de canal de 1 a 80 (letras latinas con o sin acentos, dígitos, espacios, guiones y paréntesis); descripciones de hasta 500.
+- **D-22.** Mensaje de 1 a 4000 caracteres; historial de 50 por página, máximo 100; invitación de 7 días y usos ilimitados por defecto, ajustable de 1 h a 30 días y de 1 a 100 usos, o sin caducidad cuando el creador lo pide con `never_expires`; nombre de grupo de 2 a 100; nombre de canal de 1 a 80 (letras latinas con o sin acentos, dígitos, espacios, guiones y paréntesis); descripciones de hasta 500.
 - **D-24.** La moderación marca el mensaje en ScyllaDB (`deleted`, `deleted_reason`, `deleted_by`) y deja auditoría en PostgreSQL (`moderation_actions`, `group_bans`).
 - **D-23.** Las notificaciones se conservan en PostgreSQL; las leídas de más de 90 días pueden limpiarse con un trabajo opcional.
 
