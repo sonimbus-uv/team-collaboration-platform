@@ -5,6 +5,7 @@ import mx.uv.sonimbus.desktop.domain.voice.VoiceError;
 public final class VoiceMessages {
 
     public static final String UNAVAILABLE = "La voz no está disponible por el momento";
+    public static final String REPLACED = "Te uniste a la llamada desde otro dispositivo.";
     public static final String NO_ACCESS = "El canal de voz ya no existe o no tienes acceso.";
     public static final String ARCHIVED = "El grupo está archivado: no se puede entrar a la voz.";
     public static final String NOT_A_VOICE_CHANNEL = "Este canal no es de voz.";

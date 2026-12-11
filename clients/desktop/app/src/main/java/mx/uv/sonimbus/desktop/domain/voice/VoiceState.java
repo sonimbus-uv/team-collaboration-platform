@@ -6,5 +6,6 @@ public enum VoiceState {
     CONNECTED,
     RECONNECTING,
     UNAVAILABLE,
-    LISTEN_ONLY
+    LISTEN_ONLY,
+    REPLACED
 }

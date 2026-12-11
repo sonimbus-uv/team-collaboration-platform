@@ -167,6 +167,10 @@ public class CoreApi {
         send("delete-group", "DELETE", "/groups/" + segment(groupId), Map.of("name", confirmedName));
     }
 
+    public void leaveGroup(String groupId) throws ApiException {
+        send("leave-group", "DELETE", "/groups/" + segment(groupId) + "/members/me", null);
+    }
+
     public Group createGroup(String name, String description) throws ApiException {
         return data("create-group", send("create-group", "POST", "/groups",
                 new CreateGroupRequest(name, description)), Group.class);

@@ -36,6 +36,12 @@ public final class Dialogs {
         alert.showAndWait();
     }
 
+    public static void showInfo(Node owner, String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK);
+        prepare(alert, owner, title, null);
+        alert.show();
+    }
+
     public static boolean confirm(Node owner, String title, String message, String action) {
         ButtonType accept = new ButtonType(action, ButtonBar.ButtonData.OK_DONE);
         ButtonType cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);

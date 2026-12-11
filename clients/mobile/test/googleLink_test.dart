@@ -10,7 +10,7 @@ import 'package:mobile/ViewModels/profile/profileViewModel.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final scenario in ['fresh', 'stale', 'conflict', 'already linked']) {
+  for (final scenario in ['fresh', 'stale', 'conflict', 'already linked', 'not allowed']) {
     test('profile Google connection: $scenario', () async {
       FlutterSecureStorage.setMockInitialValues({});
       var linked = scenario == 'already linked';
@@ -89,6 +89,11 @@ void main() {
                 '{"type":"/problems/identity-already-linked"}',
                 409,
               );
+            if (scenario == 'not allowed')
+              return http.Response(
+                '{"type":"/problems/account-not-allowed"}',
+                403,
+              );
             linked = true;
             return http.Response('', 204);
           default:
@@ -127,6 +132,9 @@ void main() {
       if (scenario == 'conflict') {
         expect(vm.connection, isNull);
         expect(vm.connectionMessage, contains('otra cuenta'));
+      } else if (scenario == 'not allowed') {
+        expect(vm.connection, isNull);
+        expect(vm.connectionMessage, contains('no está habilitada'));
       } else {
         expect(vm.connection?.email, 'test@example.com');
       }
