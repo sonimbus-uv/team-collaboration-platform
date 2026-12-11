@@ -197,6 +197,7 @@ void main() {
       room.peers['b'] = Remote();
       room.changed();
       expect(vm.participants.single, (
+        id: 'b',
         name: 'Cuenta B',
         local: false,
         mic: false,

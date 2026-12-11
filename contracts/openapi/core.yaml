@@ -631,12 +631,17 @@ paths:
       operationId: listProjects
       summary: Proyectos del grupo (CU-25)
       description: >-
-        Solo para miembros. Devuelve los proyectos activos por nombre; con
-        `archived=true`, los archivados por fecha de archivado.
+        Los miembros pueden listar los activos y finalizados. La papelera
+        requiere `manage_projects`. Los eliminados solo aparecen en la papelera.
       parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, finalized, trash], default: active }
         - name: archived
           in: query
           required: false
+          deprecated: true
+          description: Equivalente a `status=finalized` cuando es true.
           schema: { type: boolean, default: false }
       responses:
         "200":
@@ -651,13 +656,14 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Project" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       operationId: createProject
       summary: Crear proyecto (CU-25); permiso manage_projects
       description: >-
         Requiere el permiso `manage_projects`, que por defecto solo tiene
-        `admin`. El nombre es único entre los proyectos no archivados del grupo
+        `admin`. El nombre es único entre los proyectos activos del grupo
         (CU-25 EX-01). No se admite en grupos archivados.
       requestBody:
         required: true
@@ -687,7 +693,7 @@ paths:
     get:
       operationId: getProject
       summary: Proyecto del grupo del usuario (CU-25)
-      description: Solo para miembros del grupo; incluye proyectos archivados.
+      description: Solo para miembros del grupo. Incluye los finalizados y excluye la papelera.
       responses:
         "200":
           description: Proyecto
@@ -700,7 +706,7 @@ paths:
       operationId: updateProject
       summary: Modificar proyecto (CU-25 FA-01); permiso manage_projects
       description: >-
-        Solo se envían los campos que cambian. Un proyecto archivado es de solo
+        Solo se envían los campos que cambian. Un proyecto finalizado es de solo
         lectura.
       requestBody:
         required: true
@@ -725,19 +731,30 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "422": { $ref: "#/components/responses/ValidationError" }
-  /api/v1/projects/{project_id}/archive:
+    delete:
+      operationId: deleteProject
+      summary: Mover proyecto a la papelera; permiso manage_projects
+      description: El proyecto y sus tareas quedan ocultos. Se conserva el historial de los reportes.
+      responses:
+        "204": { description: Proyecto enviado a la papelera }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/GroupArchived" }
+  /api/v1/projects/{project_id}/finalize:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
     post:
-      operationId: archiveProject
-      summary: Archivar proyecto (CU-25 FA-02); permiso manage_projects
+      operationId: finalizeProject
+      summary: Finalizar proyecto; permiso manage_projects
       description: >-
-        El proyecto y sus tareas pasan a solo lectura. Si el proyecto tiene
+        El proyecto y sus tareas pasan a solo lectura. Con fecha objetivo,
+        Core finaliza el proyecto automáticamente después de ese día en la
+        zona horaria configurada para Reports. En el cierre manual, si tiene
         tareas abiertas (estado distinto de `done`) y la petición no lleva
         `confirm: true`, responde 409 `/problems/open-tasks` con la cantidad en
-        `errors.open_tasks` y no archiva; el cliente repite con `confirm: true`
-        tras la confirmación de la persona. Archivar un proyecto ya archivado
-        responde 409 `/problems/project-archived`.
+        `errors.open_tasks`. El cliente repite con `confirm: true` tras la
+        confirmación de la persona. La ruta anterior `/archive` responde igual.
       requestBody:
         required: false
         content:
@@ -749,7 +766,7 @@ paths:
                 confirm: { type: boolean, default: false }
       responses:
         "200":
-          description: Proyecto archivado
+          description: Proyecto finalizado
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProjectEnvelope" }
@@ -764,6 +781,37 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /api/v1/projects/{project_id}/restore:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: restoreProject
+      summary: Restaurar proyecto; permiso manage_projects
+      description: >-
+        Devuelve el proyecto y sus tareas a Activos y limpia la fecha objetivo.
+        Se puede enviar otro nombre si el anterior ya está en uso.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        "200":
+          description: Proyecto restaurado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Nombre activo en uso o grupo archivado
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /api/v1/projects/{project_id}/tasks:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -791,8 +839,10 @@ paths:
       operationId: createTask
       summary: Crear tarea (CU-26); cualquier miembro
       description: >-
-        La tarea nace en estado `pending` con `version` 1 y sin responsable
-        (CU-27 la asigna). No se admite en proyectos ni grupos archivados.
+        La tarea nace en estado `pending` con `version` 1. Si la crea un
+        miembro que no es administrador, ese miembro queda como responsable.
+        Las tareas creadas por administradores comienzan sin responsable.
+        La creación está disponible en proyectos y grupos activos.
         Core avisa a los miembros con [`task.created`](../events/task.created.md).
       requestBody:
         required: true
@@ -831,7 +881,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       operationId: updateTask
-      summary: Modificar tarea con control de versión (CU-26 FA-01); cualquier miembro
+      summary: Modificar tarea con control de versión (CU-26 FA-01); responsable o administrador
       description: >-
         Lleva la `version` que el cliente consultó. Si coincide con la guardada,
         aplica los cambios e incrementa la versión en una sola sentencia. Si no
@@ -851,6 +901,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TaskEnvelope" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >-
@@ -863,10 +914,10 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
     delete:
       operationId: deleteTask
-      summary: Eliminar tarea (CU-26 FA-02); creador o administrador
+      summary: Eliminar tarea (CU-26 FA-02); solo administradores
       description: >-
-        Solo quien la creó o un administrador del grupo (CU-26 EX-03). No
-        requiere versión. No se admite en proyectos ni grupos archivados. Core
+        Solo un administrador del grupo puede eliminarla. La operación
+        está disponible en proyectos y grupos activos y no requiere versión. Core
         avisa con [`task.deleted`](../events/task.deleted.md).
       responses:
         "204": { description: Tarea eliminada }
@@ -885,10 +936,10 @@ paths:
       - $ref: "#/components/parameters/TaskId"
     put:
       operationId: assignTask
-      summary: Asignar o quitar el responsable de una tarea (CU-27); permiso manage_projects
+      summary: Asignar o quitar el responsable de una tarea (CU-27); solo administradores
       description: >-
-        Requiere el permiso `manage_projects`, que por defecto solo tiene
-        `admin`. `assignee_id` debe ser miembro del grupo (CU-27 EX-01); `null`
+        Solo un administrador del grupo puede cambiar la asignación.
+        `assignee_id` debe ser miembro del grupo (CU-27 EX-01); `null`
         quita el responsable (CU-27 FA-01). Lleva la `version` consultada y se
         comporta como `updateTask`: éxito incrementa la versión y desactualizada
         responde 409 `/problems/version-conflict` con `current`. Core avisa con
@@ -1532,6 +1583,10 @@ components:
     CreateInvitation:
       type: object
       properties:
+        never_expires:
+          type: boolean
+          default: false
+          description: Verdadero genera un código sin caducidad y no admite expires_in.
         expires_in:
           type: integer
           minimum: 3600
@@ -1550,7 +1605,10 @@ components:
         id: { type: string, format: uuid }
         group_id: { type: string, format: uuid }
         code: { type: string }
-        expires_at: { type: string, format: date-time }
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Nulo si el código no caduca.
         max_uses: { type: [integer, "null"] }
         uses: { type: integer }
         remaining_uses:
@@ -1561,7 +1619,7 @@ components:
       type: object
       required: [name, type]
       properties:
-        name: { type: string, minLength: 1, maxLength: 80, pattern: "^[a-z0-9-]+$" }
+        name: { type: string, minLength: 1, maxLength: 80, pattern: "^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ0-9() -]+$" }
         description: { type: string, maxLength: 500 }
         type: { type: string, enum: [text, voice] }
         min_role: { $ref: "#/components/schemas/Role" }
@@ -1570,7 +1628,7 @@ components:
       minProperties: 1
       additionalProperties: false
       properties:
-        name: { type: string, minLength: 1, maxLength: 80, pattern: "^[a-z0-9-]+$" }
+        name: { type: string, minLength: 1, maxLength: 80, pattern: "^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ0-9() -]+$" }
         description: { type: [string, "null"], maxLength: 500 }
     Channel:
       type: object
@@ -1589,7 +1647,10 @@ components:
       properties:
         name: { type: string, minLength: 2, maxLength: 100 }
         description: { type: string, maxLength: 500 }
-        target_date: { type: string, format: date, description: Fecha objetivo opcional }
+        target_date:
+          type: [string, "null"]
+          format: date
+          description: Fecha objetivo opcional. Debe ser hoy o posterior en la zona horaria de Reports.
     UpdateProject:
       type: object
       minProperties: 1
@@ -1597,7 +1658,10 @@ components:
       properties:
         name: { type: string, minLength: 2, maxLength: 100 }
         description: { type: [string, "null"], maxLength: 500 }
-        target_date: { type: [string, "null"], format: date }
+        target_date:
+          type: [string, "null"]
+          format: date
+          description: Si cambia, debe ser hoy o posterior en la zona horaria de Reports. null borra la fecha.
     Project:
       type: object
       required: [id, group_id, name, created_by, created_at]
@@ -1608,7 +1672,9 @@ components:
         description: { type: [string, "null"] }
         target_date: { type: [string, "null"], format: date }
         created_by: { type: string, format: uuid }
-        archived_at: { type: [string, "null"], format: date-time }
+        archived_at: { type: [string, "null"], format: date-time, deprecated: true }
+        finalized_at: { type: [string, "null"], format: date-time }
+        deleted_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
     ProjectEnvelope:
       type: object
@@ -1624,7 +1690,10 @@ components:
       properties:
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 2000 }
-        due_date: { type: string, format: date, description: Fecha límite opcional }
+        due_date:
+          type: [string, "null"]
+          format: date
+          description: Fecha límite opcional. Debe ser hoy o posterior en la zona horaria de Reports.
     UpdateTask:
       type: object
       required: [version]
@@ -1633,7 +1702,10 @@ components:
         version: { type: integer, minimum: 1, description: Versión que el cliente consultó }
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: [string, "null"], maxLength: 2000 }
-        due_date: { type: [string, "null"], format: date }
+        due_date:
+          type: [string, "null"]
+          format: date
+          description: Si cambia, debe ser hoy o posterior en la zona horaria de Reports. null borra la fecha.
     Task:
       type: object
       required: [id, project_id, title, status, version, created_by, created_at, updated_at]

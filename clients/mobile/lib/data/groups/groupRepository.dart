@@ -1,9 +1,11 @@
-import 'dart:convert';
+import '../../utilities/json_payload.dart';
 
 import 'package:http/http.dart' as http;
 
 import '../auth/authRepository.dart';
 import 'groupApiClient.dart';
+
+typedef GroupAvatarLoader = Future<Map<String, String>> Function();
 
 class GroupRepository {
   GroupRepository(this._auth, this._api);
@@ -26,8 +28,6 @@ class GroupRepository {
     );
   }
 
-  static List<Map<String, dynamic>> _rows(Object? data) =>
-      (data as List).cast<Map<String, dynamic>>();
   Future<List<Map<String, dynamic>>> groups() => _groupList('groups');
 
   Future<Map<String, dynamic>> createGroup(
@@ -73,18 +73,22 @@ class GroupRepository {
   }
 
   Map<String, dynamic> _groupData(http.Response response) =>
-      jsonDecode(utf8.decode(response.bodyBytes))['data']
-          as Map<String, dynamic>;
+      jsonObject(decodeJsonObject(response.bodyBytes)['data']);
 
   Future<List<Map<String, dynamic>>> _groupList(String path) async {
     final response = await _coreRequest('GET', path);
-    return _rows(jsonDecode(utf8.decode(response.bodyBytes))['data']);
+    return jsonRows(decodeJsonObject(response.bodyBytes)['data']);
   }
 
   Future<List<Map<String, dynamic>>> projects(
     String groupId, {
     required bool archived,
-  }) => _groupList('groups/$groupId/projects?archived=$archived');
+  }) => _groupList(
+    'groups/$groupId/projects?status=${archived ? 'finalized' : 'active'}',
+  );
+
+  Future<List<Map<String, dynamic>>> trashedProjects(String groupId) =>
+      _groupList('groups/$groupId/projects?status=trash');
 
   Future<Map<String, dynamic>> project(String id) async =>
       _groupData(await _coreRequest('GET', 'projects/$id'));
@@ -102,13 +106,26 @@ class GroupRepository {
     ),
   );
 
-  Future<void> archiveProject(String id, {required bool confirm}) async {
+  Future<void> finalizeProject(String id, {required bool confirm}) async {
     await _coreRequest(
       'POST',
-      'projects/$id/archive',
+      'projects/$id/finalize',
       data: {'confirm': confirm},
     );
   }
+
+  Future<void> deleteProject(String id) async {
+    await _coreRequest('DELETE', 'projects/$id');
+  }
+
+  Future<Map<String, dynamic>> restoreProject(String id, String name) async =>
+      _groupData(
+        await _coreRequest(
+          'POST',
+          'projects/$id/restore',
+          data: {'name': name},
+        ),
+      );
 
   Future<String?> currentAccountId() async =>
       (await _auth.restoreSession())?.accountId;
@@ -181,7 +198,7 @@ class GroupRepository {
       },
     );
     final response = await _coreRequest('GET', uri.toString());
-    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return decodeJsonObject(response.bodyBytes);
   }
 
   Future<Map<String, dynamic>> readNotification(String id) async =>
@@ -192,6 +209,15 @@ class GroupRepository {
 
   Future<List<Map<String, dynamic>>> members(String id) =>
       _groupList('groups/$id/members');
+
+  Future<Map<String, String>> memberAvatars(String id) async => {
+    for (final member in await members(id))
+      if (member case {
+        'user_id': final String id,
+        'avatar_id': final String avatarId,
+      })
+        id: avatarId,
+  };
   Future<List<Map<String, dynamic>>> roles(String id) =>
       _groupList('groups/$id/roles');
   Future<List<Map<String, dynamic>>> bans(String id) =>
@@ -241,18 +267,23 @@ class GroupRepository {
 
   Future<List<Map<String, dynamic>>> invitations(String groupId) async {
     final response = await _coreRequest('GET', 'groups/$groupId/invitations');
-    return _rows(jsonDecode(utf8.decode(response.bodyBytes))['data']);
+    return jsonRows(decodeJsonObject(response.bodyBytes)['data']);
   }
 
   Future<Map<String, dynamic>> createInvitation(
-    String groupId,
-    int seconds,
+    String groupId, {
+    int? seconds,
     int? maxUses,
-  ) async => _groupData(
+    bool neverExpires = false,
+  }) async => _groupData(
     await _coreRequest(
       'POST',
       'groups/$groupId/invitations',
-      data: {'expires_in': seconds, 'max_uses': maxUses},
+      data: {
+        'expires_in': ?seconds,
+        'max_uses': ?maxUses,
+        if (neverExpires) 'never_expires': true,
+      },
       accepted: {201},
     ),
   );
@@ -272,6 +303,14 @@ class GroupRepository {
 
   Future<void> leaveGroup(String groupId) async {
     await _coreRequest('DELETE', 'groups/$groupId/members/me');
+  }
+
+  Future<bool> isLastGroupAdministrator(String groupId) async {
+    if ((await group(groupId))['role'] != 'admin') return false;
+    return (await members(groupId))
+            .where((member) => member['role'] == 'admin')
+            .length <=
+        1;
   }
 
   Future<List<Map<String, dynamic>>> channels(String id) =>

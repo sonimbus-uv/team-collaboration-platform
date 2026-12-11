@@ -29,9 +29,17 @@ defmodule Core.Application do
 
     children =
       children ++
+        project_deadline_children() ++
         channel_access_listener() ++ reports_access_children() ++ reports_publisher_children()
 
     Supervisor.start_link(children, opts)
+  end
+
+  defp project_deadline_children do
+    case Application.get_env(:core, Core.Projects.DeadlineWorker) do
+      nil -> []
+      options -> [{Core.Projects.DeadlineWorker, options}]
+    end
   end
 
   defp channel_access_listener do

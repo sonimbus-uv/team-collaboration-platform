@@ -45,7 +45,10 @@ void main() {
           _ => http.Response('', 204),
         };
       });
-      expect((await client.createInvitation('g', 86400, null))['code'], 'aBc');
+      expect(
+        (await client.createInvitation('g', neverExpires: true))['code'],
+        'aBc',
+      );
       expect(await client.invitations('g'), isEmpty);
       await client.revokeInvitation('g', 'i');
       await client.leaveGroup('g');
@@ -55,10 +58,7 @@ void main() {
         'DELETE /api/v1/groups/g/invitations/i',
         'DELETE /api/v1/groups/g/members/me',
       ]);
-      expect(jsonDecode(requests.first.body), {
-        'expires_in': 86400,
-        'max_uses': null,
-      });
+      expect(jsonDecode(requests.first.body), {'never_expires': true});
     },
   );
 

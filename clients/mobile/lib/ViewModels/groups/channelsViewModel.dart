@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart' show StringCharacters;
+import '../../utilities/input_validation.dart';
 
 import '../../data/groups/groupRepository.dart';
+import '../../data/groups/group_permissions.dart';
 import '../../data/groups/groupApiClient.dart';
 import 'groupOperationViewModel.dart';
 
@@ -17,13 +18,7 @@ class ChannelsViewModel extends GroupOperationViewModel {
     final group = await _repository.group(groupId);
     final roles = await _repository.roles(groupId);
     channels = await _repository.channels(groupId);
-    canManage =
-        group['archived_at'] == null &&
-        roles.any(
-          (r) =>
-              r['role'] == group['role'] &&
-              r['permissions']['manage_channels'] == true,
-        );
+    canManage = GroupPermissions(group, roles).canManageChannels;
     loaded = true;
   }, 'No se pudieron cargar los canales.');
 
@@ -32,27 +27,31 @@ class ChannelsViewModel extends GroupOperationViewModel {
     required String name,
     required String description,
     required String type,
-    required String minRole,
   }) => run(() async {
     if (!canManage)
       throw const GroupFailure(
         'No puedes modificar los canales de este grupo.',
       );
     final trimmed = name.trim();
-    if (!RegExp(r'^[a-z0-9-]{1,80}$').hasMatch(trimmed)) {
+    final validation =
+        textError(trimmed, field: 'Nombre del canal', min: 1, max: 80) ??
+        textError(description, field: 'Descripción', max: 500);
+    if (validation != null) throw GroupFailure(validation);
+    if (!RegExp(r'^[A-Za-zÀ-ÖØ-öø-ÿĀ-ſ0-9() -]+$').hasMatch(trimmed)) {
       throw const GroupFailure(
-        'Usa entre 1 y 80 letras minúsculas, números o guiones.',
+        'Usa de 1 a 80 caracteres: letras, números, espacios, guiones o paréntesis.',
       );
     }
-    if (description.characters.length > 500)
-      throw const GroupFailure('La descripción admite hasta 500 caracteres.');
     if (id == null) {
+      if (type != 'text' && type != 'voice') {
+        throw const GroupFailure('Elige crear un canal de texto o de voz.');
+      }
       await _repository.createChannel(
         groupId,
         trimmed,
         description.trim(),
         type,
-        minRole,
+        'member',
       );
     } else {
       await _repository.updateChannel(groupId, id, trimmed, description.trim());

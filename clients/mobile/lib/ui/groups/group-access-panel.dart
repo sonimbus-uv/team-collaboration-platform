@@ -2,19 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../data/groups/groupRepository.dart';
 import '../../ViewModels/groups/groupAccessPanelViewModel.dart';
+import '../profile/profile_avatar.dart';
 
 const _roles = {
   'member': 'Miembro',
   'moderator': 'Moderador',
   'admin': 'Administrador',
-};
-const _permissions = {
-  'invite_members': 'Invitar integrantes',
-  'moderate': 'Moderar integrantes',
-  'manage_channels': 'Gestionar canales',
-  'manage_projects': 'Gestionar proyectos',
-  'manage_roles': 'Gestionar roles',
-  'manage_group': 'Gestionar grupo',
 };
 
 class GroupAccessPanel extends StatefulWidget {
@@ -106,6 +99,24 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
       await _refreshAfter(model.changeRole(member['user_id'], next));
   }
 
+  Future<void> _pickRole(Map<String, dynamic> member) async {
+    final next = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text('Cambiar rol de ${model.name(member)}'),
+        children: [
+          for (final role in _roles.entries)
+            if (role.key != member['role'])
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, role.key),
+                child: Text(role.value),
+              ),
+        ],
+      ),
+    );
+    if (next != null && mounted) await _role(member, next);
+  }
+
   Future<void> _moderate(Map<String, dynamic> member, bool ban) async {
     final reason = await _confirm(
       ban ? '¿Bloquear integrante?' : '¿Expulsar integrante?',
@@ -120,7 +131,6 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final editable = model.editable;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -137,9 +147,9 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
             model.error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if (model.ready && widget.moderation && !model.can('moderate'))
+        if (model.ready && widget.moderation && !model.canViewModeration)
           const Text('Tu rol no tiene permiso para moderar.'),
-        if (model.ready && (!widget.moderation || model.can('moderate'))) ...[
+        if (model.ready && (!widget.moderation || model.canViewModeration)) ...[
           TextField(
             decoration: const InputDecoration(
               labelText: 'Buscar por nombre o identificador',
@@ -150,64 +160,30 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
             const Text('Sin integrantes que coincidan.'),
           for (final m in model.matches)
             ListTile(
+              leading: ProfileAvatar(
+                avatarId: m['avatar_id'] as String?,
+                name: model.name(m),
+              ),
               title: Text(model.name(m)),
               subtitle: Text(_roles[m['role']] ?? ''),
-              trailing: widget.moderation
-                  ? (model.canModerate(m['role'])
-                        ? PopupMenuButton<bool>(
-                            tooltip: 'Moderar integrante',
-                            onSelected: (ban) => _moderate(m, ban),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: false,
-                                child: Text('Expulsar'),
-                              ),
-                              PopupMenuItem(
-                                value: true,
-                                child: Text('Bloquear'),
-                              ),
-                            ],
-                          )
-                        : null)
-                  : (editable && model.can('manage_roles')
-                        ? PopupMenuButton<String>(
-                            tooltip: 'Cambiar rol',
-                            onSelected: (role) => _role(m, role),
-                            itemBuilder: (_) => [
-                              for (final role in _roles.entries)
-                                if (role.key != m['role'])
-                                  PopupMenuItem(
-                                    value: role.key,
-                                    child: Text(role.value),
-                                  ),
-                            ],
-                          )
-                        : null),
+              onLongPress:
+                  !widget.moderation &&
+                      model.canChangeRole(m['role'] as String?)
+                  ? () => _pickRole(m)
+                  : null,
+              trailing:
+                  widget.moderation && model.canModerate(m['role'] as String?)
+                  ? PopupMenuButton<bool>(
+                      tooltip: 'Moderar integrante',
+                      onSelected: (ban) => _moderate(m, ban),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: false, child: Text('Expulsar')),
+                        PopupMenuItem(value: true, child: Text('Bloquear')),
+                      ],
+                    )
+                  : null,
             ),
-          if (!widget.moderation) ...[
-            const Divider(),
-            const Text('Permisos por rol'),
-            for (final row in model.roleRows)
-              ExpansionTile(
-                title: Text(_roles[row['role']] ?? ''),
-                children: [
-                  for (final permission in _permissions.entries)
-                    SwitchListTile(
-                      title: Text(permission.value),
-                      value: row['permissions'][permission.key] == true,
-                      onChanged: model.canEditPermission(permission.key)
-                          ? (enabled) => _refreshAfter(
-                              model.setPermission(
-                                row['role'],
-                                permission.key,
-                                enabled,
-                              ),
-                            )
-                          : null,
-                    ),
-                ],
-              ),
-          ] else ...[
+          if (widget.moderation) ...[
             const Divider(),
             const Text('Personas bloqueadas'),
             if (model.bans.isEmpty) const Text('No hay personas bloqueadas.'),
@@ -218,7 +194,7 @@ class _GroupAccessPanelState extends State<GroupAccessPanel> {
                   ban['reason'] as String? ?? 'Sin motivo indicado',
                 ),
                 trailing: TextButton(
-                  onPressed: editable
+                  onPressed: model.canModifyModeration
                       ? () async {
                           final ok = await _confirm(
                             '¿Levantar bloqueo?',

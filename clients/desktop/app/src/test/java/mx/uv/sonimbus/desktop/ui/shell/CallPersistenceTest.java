@@ -113,10 +113,10 @@ class CallPersistenceTest {
     void expulsionRemovesTheGroupAndItsChannelsAndEndsItsCall(FxRobot robot) {
         WaitForAsyncUtils.waitForFxEvents();
         var groups = (ListView<?>) stage.getScene().lookup("#groupsList");
-        var channels = (ListView<?>) stage.getScene().lookup("#voiceChannelsList");
+        var channels = (ChannelList) stage.getScene().lookup("#voiceChannelsList");
         robot.interact(() -> groups.getSelectionModel().selectFirst());
         WaitForAsyncUtils.waitForFxEvents();
-        robot.interact(() -> channels.getSelectionModel().selectFirst());
+        robot.interact(() -> ((Button) channels.getChildren().getFirst()).fire());
         WaitForAsyncUtils.waitForFxEvents();
         assertEquals(VoiceState.CONNECTED, voice.state());
 
@@ -124,7 +124,7 @@ class CallPersistenceTest {
         WaitForAsyncUtils.waitForFxEvents();
 
         assertTrue(groups.getItems().isEmpty());
-        assertTrue(channels.getItems().isEmpty());
+        assertTrue(channels.channels().isEmpty());
         assertEquals(VoiceState.DISCONNECTED, voice.state());
     }
 }

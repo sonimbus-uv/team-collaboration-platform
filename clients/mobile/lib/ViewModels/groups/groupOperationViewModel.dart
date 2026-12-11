@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 
 import '../../data/core/userChannelRepository.dart';
@@ -20,6 +22,7 @@ abstract class GroupOperationViewModel extends ChangeNotifier {
     Future<void> Function() refresh, {
     String? groupId,
     String? projectId,
+    bool includeGroupTasks = false,
   }) {
     _events = events?.listen((event) {
       final data = event.payload['payload'];
@@ -35,9 +38,10 @@ abstract class GroupOperationViewModel extends ChangeNotifier {
       const tasks = {'task.created', 'task.updated', 'task.deleted'};
       if (!groups.contains(event.name) &&
           !(tasks.contains(event.name) &&
-              projectId != null &&
-              data['project_id'] == projectId))
+              (includeGroupTasks ||
+                  (projectId != null && data['project_id'] == projectId)))) {
         return;
+      }
       final id = data['group_id'] ?? data['id'];
       if (id is! String || (groupId != null && groupId != id)) return;
       _pendingRefresh = refresh;
@@ -65,8 +69,11 @@ abstract class GroupOperationViewModel extends ChangeNotifier {
     try {
       await action();
       return true;
-    } catch (e) {
-      error = e is GroupFailure ? e.message : fallback;
+    } on GroupFailure catch (failure) {
+      error = failure.message;
+      return false;
+    } catch (failure, stack) {
+      error = AppErrors.message('groups.operation', failure, stack, fallback);
       return false;
     } finally {
       busy = false;

@@ -10,6 +10,21 @@ const _roles = {
 };
 const _types = {'text': 'Texto', 'voice': 'Voz'};
 
+Future<bool?> showChannelEditor(
+  BuildContext context, {
+  required ChannelsViewModel model,
+  Map<String, dynamic>? channel,
+  String initialType = 'text',
+}) {
+  model.clearError();
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        _ChannelEditor(model: model, channel: channel, type: initialType),
+  );
+}
+
 class ChannelsPanel extends StatefulWidget {
   const ChannelsPanel({
     super.key,
@@ -37,11 +52,10 @@ class _ChannelsPanelState extends State<ChannelsPanel> {
   }
 
   Future<void> _edit([Map<String, dynamic>? channel]) async {
-    model.clearError();
-    final saved = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ChannelEditor(model: model, channel: channel),
+    final saved = await showChannelEditor(
+      context,
+      model: model,
+      channel: channel,
     );
     if (saved == true && mounted) await model.load();
   }
@@ -131,9 +145,10 @@ class _ChannelsPanelState extends State<ChannelsPanel> {
 }
 
 class _ChannelEditor extends StatefulWidget {
-  const _ChannelEditor({required this.model, this.channel});
+  const _ChannelEditor({required this.model, this.channel, required this.type});
   final ChannelsViewModel model;
   final Map<String, dynamic>? channel;
+  final String type;
   @override
   State<_ChannelEditor> createState() => _ChannelEditorState();
 }
@@ -141,14 +156,12 @@ class _ChannelEditor extends StatefulWidget {
 class _ChannelEditorState extends State<_ChannelEditor> {
   late String name = widget.channel?['name'] as String? ?? '';
   late String description = widget.channel?['description'] as String? ?? '';
-  String type = 'text', role = 'member';
   Future<void> _submit() async {
     final ok = await widget.model.save(
       id: widget.channel?['id'] as String?,
       name: name,
       description: description,
-      type: type,
-      minRole: role,
+      type: widget.type,
     );
     if (ok && mounted) Navigator.pop(context, true);
   }
@@ -161,7 +174,11 @@ class _ChannelEditorState extends State<_ChannelEditor> {
       return PopScope(
         canPop: !model.busy,
         child: AlertDialog(
-          title: Text(creating ? 'Crear canal' : 'Editar canal'),
+          title: Text(
+            creating
+                ? 'Crear canal de ${widget.type == 'voice' ? 'voz' : 'texto'}'
+                : 'Editar canal',
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -185,38 +202,6 @@ class _ChannelEditorState extends State<_ChannelEditor> {
                   ),
                   onChanged: (v) => description = v,
                 ),
-                if (creating) ...[
-                  DropdownButtonFormField<String>(
-                    initialValue: type,
-                    decoration: const InputDecoration(
-                      labelText: 'Tipo de canal',
-                    ),
-                    items: [
-                      for (final item in _types.entries)
-                        DropdownMenuItem(
-                          value: item.key,
-                          child: Text(item.value),
-                        ),
-                    ],
-                    onChanged: model.busy
-                        ? null
-                        : (v) => setState(() => type = v!),
-                  ),
-                  DropdownButtonFormField<String>(
-                    initialValue: role,
-                    decoration: const InputDecoration(labelText: 'Rol mínimo'),
-                    items: [
-                      for (final item in _roles.entries)
-                        DropdownMenuItem(
-                          value: item.key,
-                          child: Text(item.value),
-                        ),
-                    ],
-                    onChanged: model.busy
-                        ? null
-                        : (v) => setState(() => role = v!),
-                  ),
-                ],
                 if (model.error != null)
                   Text(
                     model.error!,

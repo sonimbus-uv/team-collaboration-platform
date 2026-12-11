@@ -102,6 +102,15 @@ class ReportsControllerTest {
     }
 
     @Test
+    void anEndDateBeforeTheStartShowsAnOrderError(FxRobot robot) {
+        robot.interact(() -> query(LAST, FIRST));
+
+        verifyNoInteractions(gateway);
+        assertEquals("La fecha «Hasta» debe ser igual o posterior a «Desde».",
+                ((Label) root.lookup("#errorLabel")).getText());
+    }
+
+    @Test
     void queryButtonSitsOnTheDateFieldBaseline(FxRobot robot) {
         robot.interact(() -> {
             root.applyCss();
@@ -178,7 +187,7 @@ class ReportsControllerTest {
         });
 
         verifyNoInteractions(gateway);
-        assertTrue(((Label) root.lookup("#errorLabel")).getText().contains("1 a 31 días"));
+        assertTrue(((Label) root.lookup("#errorLabel")).getText().contains("dd/mm/aaaa"));
     }
 
     private void query(LocalDate start, LocalDate end) {

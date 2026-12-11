@@ -7,12 +7,17 @@ import 'package:mobile/ViewModels/projects/tasksViewModel.dart';
 
 class TaskStore extends Fake implements GroupRepository {
   TaskRow? row;
+  String currentRole = 'admin';
+  bool finalized = false;
   @override
   Future<String?> currentAccountId() async => 'A';
   @override
-  Future<TaskRow> group(String id) async => {'role': 'admin'};
+  Future<TaskRow> group(String id) async => {'role': currentRole};
   @override
-  Future<TaskRow> project(String id) async => {'id': id};
+  Future<TaskRow> project(String id) async => {
+    'id': id,
+    'archived_at': finalized ? '2026-12-11' : null,
+  };
   @override
   Future<List<TaskRow>> roles(String id) async => [
     {
@@ -58,6 +63,32 @@ class TaskStore extends Fake implements GroupRepository {
 }
 
 void main() {
+  test('solo el responsable o admin edita, y un proyecto finalizado queda en lectura', () async {
+    final store = TaskStore()..currentRole = 'member';
+    final model = TasksViewModel(store, 'g', 'p');
+    addTearDown(model.dispose);
+    await model.load();
+    expect(await model.save(null, 'Nueva tarea', '', ''), isTrue);
+    expect(
+      await model.save(
+        model.selected,
+        'No se puede editar sin asignación',
+        '',
+        '',
+      ),
+      isFalse,
+    );
+    store.row!['assignee_id'] = 'A';
+    await model.open('t');
+    expect(model.canChangeStatus, isTrue);
+    expect(model.canAssign, isFalse);
+    expect(model.canDelete, isFalse);
+    expect(await model.status(model.selected!, 'in_progress'), isTrue);
+    store.finalized = true;
+    await model.load();
+    expect(model.canChangeStatus, isFalse);
+    expect(await model.status(model.selected!, 'done'), isFalse);
+  });
   testWidgets(
     'Crear tarea abre un formulario y guarda en el proyecto abierto',
     (tester) async {

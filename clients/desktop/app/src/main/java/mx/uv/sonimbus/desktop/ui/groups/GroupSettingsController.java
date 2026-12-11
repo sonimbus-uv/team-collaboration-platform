@@ -97,7 +97,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     @FXML private Button saveButton;
     @FXML private Button discardButton;
     @FXML private VBox dangerZoneBox;
-    @FXML private Button archiveGroupButton;
     @FXML private Button deleteGroupButton;
 
     @FXML private Tab membersTab;
@@ -211,6 +210,29 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
 
     @FXML
     private void onLeaveGroup() {
+        if (leaveGroupButton.isDisabled() || !Dialogs.confirm(settingsPane, "Abandonar grupo",
+                "Dejarás de ver «" + currentGroup.name() + "». Tus mensajes permanecerán.", "Abandonar")) {
+            return;
+        }
+        String groupId = currentGroup.id();
+        startGeneral();
+        tasks.run(() -> {
+            core.leaveGroup(groupId);
+            return groupId;
+        }, params.groupDeleted(), error -> {
+            if (!closed) {
+                showGeneralError(error);
+                if (isLastAdmin(error)) {
+                    showGeneralNotice(AlertBox.Kind.ERROR,
+                            "Eres el único administrador. Transfiere el rol a otro miembro o elimina el grupo.");
+                }
+            }
+        });
+    }
+
+    private static boolean isLastAdmin(Throwable error) {
+        return error instanceof ApiException api
+                && api.problemType().filter("/problems/last-admin"::equals).isPresent();
     }
 
     @FXML
@@ -243,19 +265,6 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
     private void onDiscardGeneral() {
         showGroupDetails();
         AlertBox.hide(generalErrorBox);
-    }
-
-    @FXML
-    private void onArchiveGroup() {
-        if (archiveGroupButton.isDisabled() || !Dialogs.confirm(settingsPane, "Archivar grupo",
-                "El grupo «" + currentGroup.name() + "» quedará en solo lectura.", "Archivar")) {
-            return;
-        }
-        String groupId = currentGroup.id();
-        startGeneral();
-        tasks.run(() -> core.archiveGroup(groupId),
-                group -> finishGeneral(group, "Grupo archivado. Puedes consultar su historial."),
-                this::showGeneralError);
     }
 
     @FXML
@@ -366,9 +375,8 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
         saveButton.setDisable(!writable || !hasGeneralChanges());
         discardButton.setDisable(!writable || !hasGeneralChanges());
         AlertBox.setShown(dangerZoneBox, admin);
-        archiveGroupButton.setText(archived ? "Archivado" : "Archivar");
-        archiveGroupButton.setDisable(!writable);
         deleteGroupButton.setDisable(!available || !admin);
+        leaveGroupButton.setDisable(!available);
         deleteConfirmField.setDisable(!available);
         cancelDeleteButton.setDisable(generalBusy);
         confirmDeleteButton.setDisable(!available || !admin
@@ -542,9 +550,7 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
             return;
         }
         setBusy(false);
-        boolean lastAdmin = error instanceof ApiException api
-                && api.problemType().filter("/problems/last-admin"::equals).isPresent();
-        AlertBox.show(memberNoticeBox, memberNoticeIcon, memberNoticeLabel, AlertBox.Kind.ERROR, lastAdmin
+        AlertBox.show(memberNoticeBox, memberNoticeIcon, memberNoticeLabel, AlertBox.Kind.ERROR, isLastAdmin(error)
                 ? "El grupo debe conservar al menos un administrador." : CoreMessages.forError(error));
     }
 

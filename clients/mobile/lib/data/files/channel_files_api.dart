@@ -1,3 +1,6 @@
+import '../../utilities/app_errors.dart';
+import '../../utilities/json_payload.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -88,7 +91,7 @@ class ChannelFilesApi {
       'around': ?around,
       'before': ?before,
     });
-    return (items: _rows(page['data']), next: page['next_cursor'] as String?);
+    return _page(page);
   }
 
   Future<({List<Map<String, dynamic>> items, String? next})> shared(
@@ -96,7 +99,7 @@ class ChannelFilesApi {
     Map<String, String> filters,
   ) async {
     final page = await _get(core, '/api/v1/groups/$groupId/files', filters);
-    return (items: _rows(page['data']), next: page['next_cursor'] as String?);
+    return _page(page);
   }
 
   Future<Map<String, dynamic>> _get(
@@ -112,15 +115,21 @@ class ChannelFilesApi {
           )
           .timeout(const Duration(seconds: 10)),
     );
-    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return decodeJsonObject(response.bodyBytes);
   }
 
-  static List<Map<String, dynamic>> _rows(Object? data) =>
-      (data as List<dynamic>).cast<Map<String, dynamic>>();
+  static ({List<Map<String, dynamic>> items, String? next}) _page(
+    Map<String, dynamic> payload,
+  ) {
+    final next = payload['next_cursor'];
+    if (next != null && next is! String)
+      throw const FormatException('Invalid cursor');
+    return (items: jsonRows(payload['data']), next: next as String?);
+  }
 
   static void _validateFile(String name, Uint8List bytes) {
     final nameBytes = utf8.encode(name).length;
-    if (nameBytes == 0 ||
+    if (name.trim().isEmpty ||
         nameBytes > maxFilenameBytes ||
         _invalidFilenameChars.hasMatch(name)) {
       throw const FilesFailure(
@@ -145,6 +154,7 @@ class ChannelFilesApi {
           'Este dispositivo no tiene un selector de archivos disponible.',
         'file-too-large' => 'El tamaño máximo es de 25 MB.',
         'invalid-file' => 'El archivo no es válido para guardarse.',
+        'file-permission' => 'Android no permite acceder a ese archivo o carpeta. Elige otra ubicación.',
         'file-io' => 'No se pudo leer o guardar el archivo en el dispositivo.',
         _ => 'No se pudo acceder a los archivos del dispositivo.',
       });
@@ -153,7 +163,9 @@ class ChannelFilesApi {
     final Map<String, Object?>? file;
     try {
       file = await _files.invokeMapMethod<String, Object?>('pick');
-    } on PlatformException catch (error) {
+    } on PlatformException catch (error, stack) {
+      if (error.code != 'busy')
+        AppErrors.recordPlatform('files.pick', error, stack);
       throw _platformFailure(error);
     } on MissingPluginException {
       throw const FilesFailure(
@@ -161,10 +173,14 @@ class ChannelFilesApi {
       );
     }
     if (file == null) return null;
-    final name = file['filename'] as String;
-    final bytes = file['bytes'] as Uint8List;
-    _validateFile(name, bytes);
-    return SelectedFile(name, bytes);
+    if (file case {
+      'filename': final String name,
+      'bytes': final Uint8List bytes,
+    }) {
+      _validateFile(name, bytes);
+      return SelectedFile(name, bytes);
+    }
+    throw const FormatException('Invalid selected file');
   }
 
   Future<String> upload(String channelId, SelectedFile file) async {
@@ -188,8 +204,11 @@ class ChannelFilesApi {
           .then(http.Response.fromStream)
           .timeout(transferTimeout);
     });
-    return (jsonDecode(utf8.decode(response.bodyBytes))['data']['file_id'])
-        as String;
+    if (decodeJsonObject(response.bodyBytes)['data'] case {
+      'file_id': final String id,
+    })
+      return id;
+    throw const FormatException('Invalid uploaded file ID');
   }
 
   Future<SelectedFile> download(String fileId) async {
@@ -207,8 +226,10 @@ class ChannelFilesApi {
     if (disposition != null && disposition.startsWith(prefix)) {
       try {
         name = Uri.decodeComponent(disposition.substring(prefix.length));
-      } catch (_) {
-        name = 'archivo';
+      } on ArgumentError catch (error, stack) {
+        AppErrors.record('files.filename', error, stack);
+      } on FormatException catch (error, stack) {
+        AppErrors.record('files.filename', error, stack);
       }
     }
     return SelectedFile(name.split(RegExp(r'[/\\]')).last, response.bodyBytes);
@@ -221,7 +242,9 @@ class ChannelFilesApi {
         'bytes': file.bytes,
       });
       return saved == true;
-    } on PlatformException catch (error) {
+    } on PlatformException catch (error, stack) {
+      if (error.code != 'busy')
+        AppErrors.recordPlatform('files.save', error, stack);
       throw _platformFailure(error);
     } on MissingPluginException {
       throw const FilesFailure(
@@ -290,6 +313,23 @@ class ChannelFilesApi {
 
   static void _requireSuccess(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) return;
+    if (response.statusCode >= 500) {
+      final failure = FilesFailure(
+        'El servicio de archivos no está disponible temporalmente. Inténtalo de nuevo.',
+        retryable: true,
+        statusCode: response.statusCode,
+      );
+      final reference = AppErrors.record(
+        'files.http',
+        failure,
+        StackTrace.current,
+      );
+      throw FilesFailure(
+        '${failure.message} Ref. $reference',
+        retryable: true,
+        statusCode: response.statusCode,
+      );
+    }
     throw FilesFailure(
       switch (response.statusCode) {
         400 => 'El archivo o la solicitud no es válida.',
@@ -299,7 +339,6 @@ class ChannelFilesApi {
         413 => 'El tamaño máximo es de 25 MB.',
         415 => 'El tipo del archivo no está permitido.',
         422 => 'Los filtros de búsqueda no son válidos.',
-        503 => 'El servicio de archivos no está disponible temporalmente. Intenta nuevamente.',
         _ => 'No se pudo completar la operación. Intenta nuevamente.',
       },
       retryable: response.statusCode >= 500 || response.statusCode == 429,
@@ -314,7 +353,10 @@ class ChatChannel {
     _socket.listen(
       _receive,
       onDone: _disconnect,
-      onError: (Object _) => _disconnect(),
+      onError: (Object failure, StackTrace stack) {
+        AppErrors.record('chat.socket', failure, stack);
+        _disconnect();
+      },
     );
   }
 
@@ -353,7 +395,7 @@ class ChatChannel {
       if (fileId != null) 'file_id': fileId,
       if (replyTo != null) 'reply_to': replyTo,
     });
-    return reply['message'] as Map<String, dynamic>;
+    return jsonObject(reply['message']);
   }
 
   Future<void> edit(String id, String text) async {
@@ -393,7 +435,13 @@ class ChatChannel {
 
   void _receive(dynamic message) {
     if (message is! String) return;
-    final frame = jsonDecode(message);
+    final Object? frame;
+    try {
+      frame = jsonDecode(message);
+    } on FormatException catch (failure, stack) {
+      AppErrors.record('chat.socket-response', failure, stack);
+      return;
+    }
     if (frame is! List ||
         frame.length != 5 ||
         frame[2] != _topic ||

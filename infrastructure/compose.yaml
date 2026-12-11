@@ -372,6 +372,7 @@ services:
       CORE_JWKS_URL: ${CORE_JWKS_URL:-https://auth-gateway:8445/.well-known/jwks.json}
       CORE_SCYLLA_NODES: scylladb:9042
       CORE_REPORTS_AMQP_URL: ${CORE_REPORTS_AMQP_URL:-}
+      REPORTS_TIME_ZONE: ${REPORTS_TIME_ZONE:-America/Mexico_City}
       CORE_WS_ALLOWED_ORIGINS: ${CORE_WS_ALLOWED_ORIGINS:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}

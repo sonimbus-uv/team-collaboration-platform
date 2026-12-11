@@ -69,12 +69,14 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Crear grupo',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
+                  Flexible(
+                    child: Text(
+                      'Crear grupo',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: colorScheme.onSurface,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -151,8 +153,11 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
               const SizedBox(height: 24),
               Divider(height: 1, color: appColors.divider),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: 8,
+                overflowSpacing: 8,
                 children: [
                   TextButton(
                     onPressed: model.busy ? null : () => Navigator.pop(context),
@@ -161,7 +166,6 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                     ),
                     child: const Text('Cancelar'),
                   ),
-                  const SizedBox(width: 8),
                   ElevatedButton(
                     onPressed: model.busy ? null : _submit,
                     style: ElevatedButton.styleFrom(

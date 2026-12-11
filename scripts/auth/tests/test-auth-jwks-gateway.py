@@ -113,6 +113,7 @@ def main():
             )
             config = config.replace("listen 80;", f"listen 127.0.0.1:{port};")
             config = config.replace("/dev/null", "logs/error.log")
+            config = config.replace("/dev/stdout", "logs/gateway-requests.log")
             config = config.replace("/etc/nginx/", directory.as_posix() + "/")
             context = None
             if args.tls:
@@ -258,6 +259,12 @@ def main():
                 limited = [result for result in outcomes if result[0] == 429]
                 assert limited and json.loads(limited[0][2])["type"] == "/problems/too-many-requests"
                 assert fetch(port, "/not-a-route")[0] == 404
+                assert fetch(port, "/health?trace_probe=omit-query")[0] == 200
+                gateway_log = (directory / "logs/gateway-requests.log").read_text(encoding="utf-8")
+                assert "trace_probe" not in gateway_log
+                health_request = json.loads(gateway_log.splitlines()[-1])
+                assert health_request["path"] == "/health" and health_request["status"] == 200
+                assert health_request["request_id"]
                 for internal in (
                     "/internal/v1/sessions/check",
                     "/internal/v1/sessions/check-batch",

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.shape.Rectangle?>
+
+<StackPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+           styleClass="auth-logo-frame">
+    <Region fx:id="logoArtwork" styleClass="auth-logo"
+            accessibleRole="IMAGE_VIEW" accessibleText="Logotipo de Sonimbus">
+        <clip>
+            <Rectangle width="${logoArtwork.width}" height="${logoArtwork.height}"
+                       arcWidth="26" arcHeight="26"/>
+        </clip>
+    </Region>
+</StackPane>

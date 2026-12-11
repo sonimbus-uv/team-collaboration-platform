@@ -5,7 +5,6 @@
 <?import javafx.scene.control.Hyperlink?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
-<?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.Tab?>
 <?import javafx.scene.control.TabPane?>
 <?import javafx.scene.control.TableColumn?>
@@ -72,7 +71,7 @@
                                             maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
                                     </HBox>
 
-                                    <GridPane vgap="6" maxHeight="320" VBox.vgrow="ALWAYS">
+                                    <GridPane vgap="6" maxHeight="350" VBox.vgrow="ALWAYS">
                                         <columnConstraints>
                                             <ColumnConstraints hgrow="ALWAYS"/>
                                         </columnConstraints>
@@ -116,21 +115,6 @@
                                         </padding>
                                         <Label text="Zona de riesgo · solo administradores"
                                             styleClass="panel-title" wrapText="true"/>
-                                        <HBox alignment="CENTER_LEFT" spacing="16">
-                                            <VBox spacing="2" HBox.hgrow="ALWAYS">
-                                                <Label text="Archivar grupo"
-                                                    styleClass="panel-item-title"/>
-                                                <Label
-                                                    text="El grupo queda en solo lectura y su historial se puede consultar."
-                                                    styleClass="section-subtitle" wrapText="true"
-                                                    minHeight="-Infinity" minWidth="0"
-                                                    maxWidth="1.7976931348623157E308"/>
-                                            </VBox>
-                                            <Button fx:id="archiveGroupButton" text="Archivar"
-                                                styleClass="button-secondary, button-compact"
-                                                minWidth="-Infinity" onAction="#onArchiveGroup"/>
-                                        </HBox>
-                                        <Separator/>
                                         <HBox alignment="CENTER_LEFT" spacing="16">
                                             <VBox spacing="2" HBox.hgrow="ALWAYS">
                                                 <Label text="Eliminar grupo"
