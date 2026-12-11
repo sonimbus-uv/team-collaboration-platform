@@ -38,12 +38,6 @@ defmodule CoreWeb.ProjectController do
     end
   end
 
-  def archive(conn, %{"id" => id} = params) do
-    with {:ok, project} <- Projects.archive_project(id, conn.assigns.current_user_id, params) do
-      json(conn, %{data: ProjectJSON.project(project)})
-    end
-  end
-
   def finalize(conn, %{"id" => id} = params) do
     with {:ok, project} <- Projects.finalize_project(id, conn.assigns.current_user_id, params) do
       json(conn, %{data: ProjectJSON.project(project)})
