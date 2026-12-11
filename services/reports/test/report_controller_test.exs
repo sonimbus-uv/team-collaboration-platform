@@ -123,8 +123,8 @@ defmodule SonimbusReports.ReportControllerTest do
 
     csv = export(@allowed, "csv", snapshot)
     assert ["attachment;" <> _] = get_resp_header(csv, "content-disposition")
-    assert response(csv, 200) =~ "day,2026-11-21,full,0,2026-11-21,2026-11-21"
-    assert response(csv, 200) =~ "total,,,0,2026-11-21,2026-11-21"
+    assert response(csv, 200) =~ "day,21/11/2026,full,0,21/11/2026,21/11/2026"
+    assert response(csv, 200) =~ "total,,,0,21/11/2026,21/11/2026"
 
     pdf = export(@allowed, "pdf", snapshot)
     assert ["application/pdf" <> _] = get_resp_header(pdf, "content-type")
@@ -154,7 +154,7 @@ defmodule SonimbusReports.ReportControllerTest do
     assert length(days) == 31
     assert [snapshot] = get_resp_header(conn, "x-report-snapshot")
     assert byte_size(snapshot) < 2_048
-    assert response(export(@allowed, "csv", snapshot), 200) =~ "day,2026-11-01,none,,"
+    assert response(export(@allowed, "csv", snapshot), 200) =~ "day,01/11/2026,none,,"
   end
 
   test "participation and tasks require the current group permission" do
@@ -192,6 +192,8 @@ defmodule SonimbusReports.ReportControllerTest do
         {kind, snapshot}
       end)
 
+    actor_id = Ecto.UUID.generate()
+
     assert {:ok, :recorded} =
              Tasks.ingest(%{
                "type" => "task.reporting_updated",
@@ -200,7 +202,7 @@ defmodule SonimbusReports.ReportControllerTest do
                "payload" => %{
                  "group_id" => @allowed,
                  "task_id" => Ecto.UUID.generate(),
-                 "actor_id" => Ecto.UUID.generate(),
+                 "actor_id" => actor_id,
                  "occurred_at" => "2026-11-21T12:00:00Z",
                  "operation" => "created",
                  "status" => "pending",
@@ -210,8 +212,18 @@ defmodule SonimbusReports.ReportControllerTest do
 
     assert %{"total" => 1} = @allowed |> metric("tasks", "active") |> json_response(200)
 
-    assert %{"totals" => %{"tasks_created" => 1}} =
-             @allowed |> metric("participation", "active") |> json_response(200)
+    participation = metric(@allowed, "participation", "active")
+
+    assert %{
+             "members" => [%{"user_id" => ^actor_id, "display_name" => "Ana López"}],
+             "totals" => %{"tasks_created" => 1}
+           } = json_response(participation, 200)
+
+    [named_snapshot] = get_resp_header(participation, "x-report-snapshot")
+    csv = @allowed |> export("csv", named_snapshot, "participation") |> response(200)
+    assert csv =~ "member,Ana López,"
+    assert csv =~ "21/11/2026"
+    refute csv =~ actor_id
 
     for {kind, total} <- [{"tasks", "total,,0,"}, {"participation", "total,,0,0,0,"}] do
       snapshot = Map.fetch!(snapshots, kind)
@@ -252,8 +264,14 @@ defmodule SonimbusReports.ReportControllerTest do
     assert :ok = Sandbox.checkout(Repo)
 
     members =
-      Enum.map(1..80, fn _ ->
-        %{user_id: Ecto.UUID.generate(), messages: 1, tasks_created: 0, task_status_changes: 0}
+      Enum.map(1..80, fn number ->
+        %{
+          user_id: Ecto.UUID.generate(),
+          display_name: "Persona #{number} del grupo",
+          messages: 1,
+          tasks_created: 0,
+          task_status_changes: 0
+        }
       end)
 
     assert {:ok, snapshot} =
@@ -269,7 +287,9 @@ defmodule SonimbusReports.ReportControllerTest do
 
     pdf = @allowed |> export("pdf", snapshot, "participation") |> response(200)
     assert pdf =~ "/Count 3"
-    assert Enum.all?(members, &(pdf =~ &1.user_id))
+    assert Enum.all?(members, &(pdf =~ &1.display_name))
+    refute Enum.any?(members, &(pdf =~ &1.user_id))
+    assert pdf =~ "21/11/2026"
     assert pdf =~ "Total"
   end
 

@@ -16,6 +16,7 @@
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.shape.SVGPath?>
+<?import mx.uv.sonimbus.desktop.ui.shell.ChannelList?>
 
 <BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="mx.uv.sonimbus.desktop.ui.shell.MainController"
@@ -122,9 +123,10 @@
                     </HBox>
                 </top>
                 <center>
-                    <ScrollPane styleClass="sidebar-scroll" fitToWidth="true" hbarPolicy="NEVER">
+                    <ScrollPane fx:id="groupSidebarScroll" styleClass="sidebar-scroll" fitToWidth="true"
+                                hbarPolicy="NEVER" vbarPolicy="AS_NEEDED">
                         <content>
-                            <VBox spacing="14">
+                            <VBox spacing="14" minWidth="0">
                                 <padding>
                                     <Insets top="12" right="12" bottom="16" left="12"/>
                                 </padding>
@@ -139,8 +141,8 @@
                                             </tooltip>
                                         </Button>
                                     </HBox>
-                                    <ListView fx:id="textChannelsList" styleClass="channel-list" fixedCellSize="42"
-                                              accessibleText="Canales de texto"/>
+                                    <ChannelList fx:id="textChannelsList" spacing="3" minWidth="0"
+                                                 accessibleText="Canales de texto"/>
                                 </VBox>
                                 <VBox spacing="4">
                                     <HBox alignment="CENTER_LEFT" styleClass="sidebar-section">
@@ -153,8 +155,8 @@
                                             </tooltip>
                                         </Button>
                                     </HBox>
-                                    <ListView fx:id="voiceChannelsList" styleClass="channel-list" fixedCellSize="42"
-                                              accessibleText="Canales de voz y participantes conectados"/>
+                                    <ChannelList fx:id="voiceChannelsList" spacing="3" minWidth="0"
+                                                 accessibleText="Canales de voz"/>
                                 </VBox>
                                 <VBox spacing="2">
                                     <HBox styleClass="sidebar-resources-heading">

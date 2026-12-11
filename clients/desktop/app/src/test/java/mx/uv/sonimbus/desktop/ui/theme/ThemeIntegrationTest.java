@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +18,7 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.DateCell;
 import javafx.scene.control.DatePicker;
@@ -27,6 +29,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.Menu;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
@@ -78,6 +81,7 @@ import mx.uv.sonimbus.desktop.ui.groups.GroupSettingsController;
 import mx.uv.sonimbus.desktop.ui.navigation.ControllerFactory;
 import mx.uv.sonimbus.desktop.ui.navigation.View;
 import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
+import mx.uv.sonimbus.desktop.ui.shell.ChannelList;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -91,6 +95,8 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -108,6 +114,7 @@ class ThemeIntegrationTest {
     private ThemeManager themes;
     private ViewManager views;
     private Preferences preferences;
+    private SessionService session;
     private final AuthApi authApi = mock(AuthApi.class);
     private final CoreApi core = mock(CoreApi.class);
     private final RealtimeClient realtime = mock(RealtimeClient.class);
@@ -119,7 +126,7 @@ class ThemeIntegrationTest {
         themes = new ThemeManager(preferences);
         ControllerFactory controllers = new ControllerFactory();
         views = new ViewManager(stage, controllers, themes);
-        SessionService session = new SessionService(new HttpAuthenticationGateway(authApi));
+        session = spy(new SessionService(new HttpAuthenticationGateway(authApi)));
         VoiceService voice = mock(VoiceService.class);
         when(core.myAuthProfile()).thenReturn(java.util.Optional.of(new Profile("test", "Ana", null, null)));
         when(core.authContactEmail()).thenReturn(new CoreApi.ContactEmail(null, false, null));
@@ -214,18 +221,17 @@ class ThemeIntegrationTest {
                         groups.getItems().setAll(
                                 new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null));
                         groups.getSelectionModel().select(0);
-                        @SuppressWarnings("unchecked")
-                        ListView<Channel> textChannels =
-                                (ListView<Channel>) root.lookup("#textChannelsList");
-                        textChannels.getItems().setAll(
+                        ChannelList textChannels = (ChannelList) root.lookup("#textChannelsList");
+                        textChannels.setChannels(List.of(
                                 new Channel("c1", "g1", "general", null, "text", "member", null),
-                                new Channel("c2", "g1", "anuncios", null, "text", "member", null));
-                        @SuppressWarnings("unchecked")
-                        ListView<Channel> channels =
-                                (ListView<Channel>) root.lookup("#voiceChannelsList");
-                        channels.getItems().setAll(
-                                new Channel("c3", "g1", "sala-de-equipo", null, "voice", "member", null));
-                        channels.getSelectionModel().select(0);
+                                new Channel("c2", "g1", "anuncios", null, "text", "member", null)));
+                        ChannelList channels = (ChannelList) root.lookup("#voiceChannelsList");
+                        String longName = "Planificación de la presentación (Claudio Josué Trujillo - v1)";
+                        channels.setChannels(java.util.stream.IntStream.rangeClosed(3, 10)
+                                .mapToObj(index -> new Channel("c" + index, "g1",
+                                        index == 3 ? longName : "Sala " + index, null, "voice", "member", null))
+                                .toList());
+                        ((Button) channels.getChildren().getFirst()).fire();
                         root.applyCss();
                         root.layout();
                         assertColor(
@@ -235,8 +241,12 @@ class ThemeIntegrationTest {
                         Label groupInitials = (Label) root.lookup("#groupInitialsLabel");
                         assertEquals("Equipo Aurora", ((Text) groupName.lookup(".text")).getText());
                         assertEquals("EA", ((Text) groupInitials.lookup(".text")).getText());
-                        Region selected = (Region) channels.lookup(".list-cell:selected");
-                        assertNotNull(selected);
+                        Button selected = (Button) channels.getChildren().getFirst();
+                        assertTrue(selected.getPseudoClassStates().contains(PseudoClass.getPseudoClass("selected")));
+                        assertEquals(8, channels.getChildren().size());
+                        assertEquals(longName, ((Text) selected.lookup(".text")).getText());
+                        assertTrue(selected.getHeight() > channels.getChildren().getLast().getLayoutBounds().getHeight());
+                        assertTrue(root.lookup("#groupSidebarScroll").lookupAll(".scroll-pane").size() <= 1);
                         assertColor(
                                 theme == Theme.LIGHT ? "#EBDDFF" : "#3C2956", background(selected));
                         assertContrast(
@@ -247,7 +257,6 @@ class ThemeIntegrationTest {
                                                 .getLeftStroke(),
                                 background(selected),
                                 3);
-                        channels.getSelectionModel().clearSelection();
                         Button sharedFiles = (Button) root.lookup("#sharedFilesButton");
                         sharedFiles.fire();
                         root.applyCss();
@@ -265,6 +274,40 @@ class ThemeIntegrationTest {
                         assertEquals(theme, new ThemeManager(preferences).getTheme());
                     }
                 });
+    }
+
+    @Test
+    void loginAndRegistrationSwitchBetweenTheTwoSonimbusImages(FxRobot robot) {
+        robot.interact(() -> {
+            for (View view : List.of(View.LOGIN, View.REGISTER)) {
+                themes.setTheme(Theme.LIGHT);
+                views.show(view);
+                Parent root = stage.getScene().getRoot();
+                root.applyCss();
+                root.layout();
+
+                Region logo = (Region) root.lookup(".auth-logo");
+                assertLogoImage(logo, "light");
+
+                ((ThemeSelector) root.lookup(".theme-selector")).setValue(Theme.DARK);
+                root.applyCss();
+                assertLogoImage(logo, "dark");
+            }
+        });
+    }
+
+    private static void assertLogoImage(Region logo, String variant) {
+        var image = logo.getBackground().getImages().getFirst().getImage();
+        assertFalse(image.isError());
+        assertTrue(image.getUrl().endsWith("/Sonimbus-image-" + variant + ".jpeg"));
+        assertTrue(logo.getWidth() >= 160 && logo.getHeight() >= 90);
+        var clip = assertInstanceOf(javafx.scene.shape.Rectangle.class, logo.getClip());
+        assertEquals(logo.getWidth(), clip.getWidth());
+        assertEquals(logo.getHeight(), clip.getHeight());
+        assertTrue(clip.getArcWidth() > 0 && clip.getArcHeight() > 0);
+        Region frame = (Region) logo.getParent();
+        assertTrue(frame.getWidth() > logo.getWidth());
+        assertTrue(frame.getBorder().getStrokes().getFirst().getRadii().getTopLeftHorizontalRadius() > 0);
     }
 
     @Test
@@ -380,6 +423,8 @@ class ThemeIntegrationTest {
     void invitationShowsTheGeneratedCodeAndFollowsTheCurrentTheme(FxRobot robot) throws ApiException {
         Group group = new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null);
         when(core.listGroups()).thenReturn(List.of(group));
+        when(core.listGroupRoles(group.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("admin", Map.of("invite_members", true))));
         when(core.createInvitation(group.id())).thenReturn(
                 new Invitation("i1", group.id(), "AURORA7", null, null, 0, null));
 
@@ -443,11 +488,14 @@ class ThemeIntegrationTest {
     void joinAndChannelDialogsShareTheTextForm(FxRobot robot) throws ApiException {
         Group group = new Group("g1", "Equipo Aurora", null, null, null, "admin", null, null);
         when(core.listGroups()).thenReturn(List.of(group));
+        when(core.listGroupRoles(group.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("admin", Map.of("manage_channels", true))));
         when(core.joinGroup("AURORA7")).thenReturn(group);
-        when(core.createChannel(group.id(), "sala-equipo", "text")).thenReturn(
-                new Channel("c1", group.id(), "sala-equipo", null, "text", null, null));
-        when(core.createChannel(group.id(), "sala-equipo", "voice")).thenReturn(
-                new Channel("c2", group.id(), "sala-equipo", null, "voice", null, null));
+        String channelName = "Sala de Josué (v1)";
+        when(core.createChannel(group.id(), channelName, "text")).thenReturn(
+                new Channel("c1", group.id(), channelName, null, "text", null, null));
+        when(core.createChannel(group.id(), channelName, "voice")).thenReturn(
+                new Channel("c2", group.id(), channelName, null, "voice", null, null));
 
         robot.interact(() -> {
             views.show(View.MAIN);
@@ -479,15 +527,102 @@ class ThemeIntegrationTest {
                 snapshot(dialog, "create-channel-" + type);
                 Node submit = dialog.lookup("#submitButton");
                 assertTrue(submit.localToScene(submit.getBoundsInLocal()).getMaxY() <= dialog.getHeight());
-                submitTextForm(title, "  Sala Equipo  ");
+                submitTextForm(title, "  Sala de Josue\u0301 (v1)  ");
             });
             WaitForAsyncUtils.waitForFxEvents();
             verify(core, never()).createChannel(group.id(), "canal_!", type);
-            verify(core).createChannel(group.id(), "sala-equipo", type);
+            verify(core).createChannel(group.id(), channelName, type);
         }
     }
 
+    @Test
+    void channelDeletionUsesTheSharedConfirmationDialog(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "admin", null, null);
+        Channel channel = new Channel("c1", group.id(), "Sala de Josué (v1)", null, "voice", null, null);
+        when(core.listGroups()).thenReturn(List.of(group));
+        when(core.listGroupRoles(group.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("admin", Map.of("manage_channels", true))));
+        when(core.listChannels(group.id())).thenReturn(List.of(channel));
+
+        robot.interact(() -> views.show(View.MAIN));
+        WaitForAsyncUtils.waitForFxEvents();
+
+        var channels = (ChannelList) stage.getScene().lookup("#voiceChannelsList");
+        var row = (Button) channels.getChildren().getFirst();
+        var delete = row.getContextMenu().getItems().getLast();
+
+        robot.interact(() -> Platform.runLater(delete::fire));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = openTextForm("Eliminar canal");
+            assertFalse(dialog.lookup("#inputBox").isVisible());
+            assertFalse(dialog.lookup("#inputBox").isManaged());
+            assertTrue(((Label) dialog.lookup("#descriptionLabel")).getText().contains(channel.name()));
+            ((Button) dialog.lookup("#cancelButton")).fire();
+        });
+        verify(core, never()).deleteChannel(channel);
+
+        robot.interact(() -> Platform.runLater(delete::fire));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = openTextForm("Eliminar canal");
+            var confirm = (Button) dialog.lookup("#submitButton");
+            assertFalse(confirm.isDefaultButton());
+            assertTrue(confirm.getStyleClass().contains("button-danger"));
+            confirm.fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).deleteChannel(channel);
+        robot.interact(() -> assertTrue(channels.channels().isEmpty()));
+    }
+
+    @Test
+    void sidebarShowsOnlyActionsAllowedByTheGroupRole(FxRobot robot) throws ApiException {
+        Group withoutPermissions = new Group("g1", "Equipo A", null, null, null, "moderator", null, null);
+        Group withInvitation = new Group("g2", "Equipo B", null, null, null, "member", null, null);
+        Group withChannels = new Group("g3", "Equipo C", null, null, null, "moderator", null, null);
+        List<Group> memberships = List.of(withoutPermissions, withInvitation, withChannels);
+        when(core.listGroups()).thenReturn(memberships);
+        when(core.listGroupRoles(withoutPermissions.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("moderator", Map.of("invite_members", false, "manage_channels", false))));
+        when(core.listGroupRoles(withInvitation.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("member", Map.of("invite_members", true))));
+        when(core.listGroupRoles(withChannels.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("moderator", Map.of("manage_channels", true))));
+
+        robot.interact(() -> views.show(View.MAIN));
+        WaitForAsyncUtils.waitForFxEvents();
+
+        for (Group group : memberships) {
+            robot.interact(() -> {
+                ListView<?> groups = (ListView<?>) stage.getScene().lookup("#groupsList");
+                groups.getSelectionModel().select(groups.getItems().indexOf(group));
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.interact(() -> {
+                Scene scene = stage.getScene();
+                assertSidebarAction(scene, "#inviteButton", group.equals(withInvitation));
+                assertSidebarAction(scene, "#createTextChannelButton", group.equals(withChannels));
+                assertSidebarAction(scene, "#createVoiceChannelButton", group.equals(withChannels));
+                assertTrue(scene.lookup("#addGroupMenuButton").isVisible());
+            });
+        }
+    }
+
+    private static void assertSidebarAction(Scene scene, String selector, boolean shown) {
+        Node button = scene.lookup(selector);
+        assertEquals(shown, button.isVisible(), selector);
+        assertEquals(shown, button.isManaged(), selector);
+    }
+
     private Scene submitTextForm(String title, String text) {
+        Scene scene = openTextForm(title);
+        ((TextInputControl) scene.lookup("#inputField")).setText(text);
+        ((Button) scene.lookup("#submitButton")).fire();
+        return scene;
+    }
+
+    private Scene openTextForm(String title) {
         Stage dialog = Window.getWindows().stream()
                 .filter(Stage.class::isInstance)
                 .map(Stage.class::cast)
@@ -496,8 +631,6 @@ class ThemeIntegrationTest {
         assertEquals(title, dialog.getTitle());
         Scene scene = dialog.getScene();
         assertEquals(title, ((Label) scene.lookup("#titleLabel")).getText());
-        ((TextInputControl) scene.lookup("#inputField")).setText(text);
-        ((Button) scene.lookup("#submitButton")).fire();
         return scene;
     }
 
@@ -600,11 +733,175 @@ class ThemeIntegrationTest {
     }
 
     @Test
+    void projectCreationExplainsWhenTheNameIsAlreadyInUse(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "admin", null, null);
+        var existing = new CoreApi.Project("p1", "Despliegue", null, null, null, null, null, null);
+        when(core.listProjects(group.id())).thenReturn(List.of(existing));
+        when(core.listGroupRoles(group.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("admin", Map.of("manage_projects", true))));
+        when(core.createProject(group.id(), new CoreApi.ProjectDraft(existing.name(), "", null))).thenThrow(
+                new ApiException(new ApiException.ResponseDetails(409, null, "/problems/conflict"),
+                        ApiErrorKind.CONFLICT, "create-project"));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            views.showContent(View.PROJECTS, group);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            var create = (Button) stage.getScene().lookup("#newProjectButton");
+            Platform.runLater(create::fire);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = openTextForm("Nuevo proyecto");
+            var picker = (DatePicker) dialog.lookup("#datePicker");
+            picker.setValue(LocalDate.now(ZoneId.of("America/Mexico_City")).minusDays(1));
+            submitTextForm("Nuevo proyecto", existing.name());
+            assertEquals("Selecciona la fecha de hoy o una posterior.",
+                    ((Label) dialog.lookup("#errorLabel")).getText());
+            picker.setValue(null);
+        });
+        verify(core, never()).createProject(eq(group.id()), any(CoreApi.ProjectDraft.class));
+        robot.interact(() -> submitTextForm("Nuevo proyecto", existing.name()));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = openTextForm("Nuevo proyecto");
+            assertTrue(dialog.lookup("#errorBox").isVisible());
+            assertEquals("Ya existe un proyecto activo con ese nombre en el grupo. Elige otro nombre.",
+                    ((Label) dialog.lookup("#errorLabel")).getText());
+            ((Button) dialog.lookup("#cancelButton")).fire();
+        });
+    }
+
+    @Test
+    void projectScopesKeepFinalizedTasksReadableAndHideDeletedTasks(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "admin", null, null);
+        String created = "2026-12-01T18:00:00Z";
+        String completed = "2026-12-11T18:00:00Z";
+        var finished = new CoreApi.Project("p1", "Entrega", null, null, created, "2026-12-10", completed, null);
+        var deleted = new CoreApi.Project("p2", "Borrador", null, null, created, null, null, completed);
+        var task = new CoreApi.ProjectTask("t1", "Preparar entrega", null, "pending", null, 3, "u1", created, null);
+        when(core.listGroupRoles(group.id())).thenReturn(List.of(
+                new CoreApi.GroupRole("admin", Map.of("manage_projects", true))));
+        when(core.listProjects(group.id(), CoreApi.ProjectList.FINALIZED)).thenReturn(List.of(finished));
+        when(core.listProjects(group.id(), CoreApi.ProjectList.TRASH)).thenReturn(List.of(deleted));
+        when(core.listProjectTasks(finished.id())).thenReturn(List.of(task));
+        when(core.restoreProject(deleted.id(), deleted.name())).thenReturn(
+                new CoreApi.Project(deleted.id(), deleted.name(), null, null, created, null, null, null));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            views.showContent(View.PROJECTS, group);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> selectProjectScope(CoreApi.ProjectList.FINALIZED));
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.clickOn("Entrega");
+        robot.interact(() -> assertFalse(projectRow(stage.getScene()).getContextMenu().isShowing()));
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            assertEquals(List.of(task), ((ListView<?>) scene.lookup("#pendingTasksList")).getItems());
+            assertFalse(scene.lookup("#addPendingTaskButton").isVisible());
+            assertTrue(((Label) scene.lookup("#projectDatesLabel")).getText().contains("Finalización"));
+            var row = projectRow(scene);
+            var actions = row.getContextMenu();
+            var screen = row.localToScreen(10, 10);
+            Event.fireEvent(row, new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED,
+                    10, 10, screen.getX(), screen.getY(), false, new PickResult(row, 10, 10)));
+            assertTrue(actions.isShowing());
+            assertEquals(List.of("Eliminar proyecto"), actions.getItems().stream().map(MenuItem::getText).toList());
+            actions.hide();
+            selectProjectScope(CoreApi.ProjectList.TRASH);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            assertFalse(scene.lookup("#taskBoard").isVisible());
+            assertTrue(((Label) scene.lookup("#projectDatesLabel")).getText().contains("Eliminación"));
+            var restore = projectRow(scene).getContextMenu().getItems().getFirst();
+            assertEquals("Restaurar proyecto", restore.getText());
+            Platform.runLater(restore::fire);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene dialog = openTextForm("Restaurar proyecto");
+            assertEquals(deleted.name(), ((TextInputControl) dialog.lookup("#inputField")).getText());
+            ((Button) dialog.lookup("#submitButton")).fire();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).restoreProject(deleted.id(), deleted.name());
+        verify(core, never()).listProjectTasks(deleted.id());
+    }
+
+    private void selectProjectScope(CoreApi.ProjectList scope) {
+        var scopes = (ComboBox<?>) stage.getScene().lookup("#projectScope");
+        scopes.getSelectionModel().select(scopes.getItems().indexOf(scope));
+    }
+
+    private static ListCell<?> projectRow(Scene scene) {
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
+        return scene.lookup("#projectsList").lookupAll(".list-cell").stream()
+                .map(node -> (ListCell<?>) node)
+                .filter(cell -> !cell.isEmpty())
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void projectBoardHidesActionsOutsideTheMembersPermissionsAndShowsErrorsInRed(FxRobot robot) throws ApiException {
+        Group group = new Group("g1", "Equipo", null, null, null, "member", null, null);
+        var project = new CoreApi.Project("p1", "Entrega", null, null, null, null, null, null);
+        var task = new CoreApi.ProjectTask("t1", "Mi tarea sin asignar", null, "pending", null, 1, "assignee", null, null);
+        var assigned = new CoreApi.ProjectTask("t2", "Tarea asignada", null, "pending", "assignee", 1, "other", null, null);
+        when(session.accountId()).thenReturn(Optional.of("assignee"));
+        when(core.listProjects(group.id())).thenReturn(List.of(project));
+        when(core.listProjectTasks(project.id())).thenReturn(List.of(task, assigned))
+                .thenThrow(new ApiException(ApiErrorKind.FORBIDDEN, "list-project-tasks", 403, null));
+
+        robot.interact(() -> {
+            views.show(View.MAIN);
+            views.showContent(View.PROJECTS, group);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            assertFalse(scene.lookup("#newProjectButton").isVisible());
+            assertNull(projectRow(scene).getContextMenu());
+            assertTrue(scene.lookup("#addPendingTaskButton").isVisible());
+            assertFalse(scene.lookup("#addInProgressTaskButton").isVisible());
+            var actions = taskMenu(scene, task.title());
+            assertFalse(actions.isVisible());
+            var assignedActions = taskMenu(scene, assigned.title());
+            assertTrue(assignedActions.getItems().stream().anyMatch(item -> "Editar tarea".equals(item.getText())));
+            assertFalse(assignedActions.getItems().stream().anyMatch(item -> "Eliminar tarea".equals(item.getText())));
+            assignedActions.getItems().stream().filter(item -> "Cambiar a En progreso".equals(item.getText()))
+                    .findFirst().orElseThrow().fire();
+        });
+
+        WaitForAsyncUtils.waitForFxEvents();
+        verify(core).changeTaskStatus(assigned, "in_progress");
+        robot.interact(() -> {
+            Scene scene = stage.getScene();
+            assertTrue(scene.lookup("#noticeBox").isVisible());
+            assertTrue(scene.lookup("#noticeBox").getStyleClass().contains("alert-error"));
+            assertEquals("Tu rol en el grupo no permite esta acción.", ((Label) scene.lookup("#noticeLabel")).getText());
+        });
+    }
+
+    private static MenuButton taskMenu(Scene scene, String title) {
+        return scene.getRoot().lookupAll(".task-card .menu-button").stream()
+                .map(MenuButton.class::cast)
+                .filter(menu -> ("Acciones para " + title).equals(menu.getAccessibleText()))
+                .findFirst().orElseThrow();
+    }
+
+    @Test
     void projectBoardAndChatShowDataFromTheSelectedGroup(FxRobot robot) throws ApiException {
         Group group = new Group("g1", "Equipo", null, null, null, "admin", null, null);
         Channel channel = new Channel("c1", group.id(), "general", null, "text", null, null);
-        var project = new CoreApi.Project("p1", "Proyecto de prueba", null, null);
-        var task = new CoreApi.ProjectTask("t1", "Tarea de prueba", null, "done", null, 2);
+        var project = new CoreApi.Project("p1", "Proyecto de prueba", null, null, null, null, null, null);
+        var task = new CoreApi.ProjectTask("t1", "Tarea de prueba", null, "done", null, 2, null, null, null);
         var message = new Message("m1", channel.id(), "u1", new Message.Author("u1", "Ana"),
                 "local1", "", null, "f1", "2026-12-09T12:00:00Z", null, false);
         var attachment = new CoreApi.SharedAttachment("f1", message.id(), channel.id(), "u1", "Ana",
@@ -627,11 +924,10 @@ class ThemeIntegrationTest {
             Parent root = stage.getScene().getRoot();
             root.applyCss();
             root.layout();
-            Node filter = root.lookup("#assigneeFilterCombo");
-            Node newTask = root.lookup("#newTaskButton");
-            assertFalse(newTask.isDisabled());
-            assertEquals(filter.localToScene(filter.getLayoutBounds()).getMaxY(),
-                    newTask.localToScene(newTask.getLayoutBounds()).getMaxY(), 1.0);
+            assertTrue(root.lookup("#assigneeFilterCombo").isVisible());
+            assertNull(root.lookup("#newTaskButton"));
+            assertFalse(root.lookup("#addPendingTaskButton").isDisabled());
+            assertFalse(root.lookup("#addInProgressTaskButton").isDisabled());
             views.showContent(View.TEXT_CHANNEL, new TextChannelParams(group, channel));
         });
         WaitForAsyncUtils.waitForFxEvents();
@@ -787,8 +1083,10 @@ class ThemeIntegrationTest {
             assertSame(draft, scene.lookup("#messageField"));
             assertEquals("Mensaje sin enviar", draft.getText());
             assertEquals("# general", ((Label) scene.lookup("#sectionTitleLabel")).getText());
-            ListView<?> channels = (ListView<?>) scene.lookup("#textChannelsList");
-            assertSame(channel, channels.getSelectionModel().getSelectedItem());
+            ChannelList channels = (ChannelList) scene.lookup("#textChannelsList");
+            Button selected = (Button) channels.getChildren().getFirst();
+            assertTrue(selected.getPseudoClassStates().contains(PseudoClass.getPseudoClass("selected")));
+            assertEquals(channel.name(), selected.getText());
         });
         verify(connection, never()).close();
     }

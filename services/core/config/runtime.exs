@@ -23,6 +23,13 @@ end
 # Core usa la serie 3000 de los servicios internos (Auth en 3001).
 config :core, CoreWeb.Endpoint, http: [port: String.to_integer(System.get_env("PORT", "3002"))]
 
+projects_time_zone = System.get_env("REPORTS_TIME_ZONE", "America/Mexico_City")
+config :core, :projects_time_zone, projects_time_zone
+
+if config_env() != :test do
+  config :core, Core.Projects.DeadlineWorker, time_zone: projects_time_zone
+end
+
 if config_env() in [:dev, :test] do
   # Usuario y esquema propios de Core (D-13, database/postgres/). La contraseña
   # es CORE_DB_PASSWORD de infrastructure/.env; ver services/core/.env.example.

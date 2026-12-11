@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -200,6 +201,66 @@ class CoreApiTest {
     }
 
     @Test
+    void editsProjectAndTaskWithDatesAndUsesTheCurrentTaskVersion() throws ApiException {
+        respond(200, """
+                {"data":{"id":"p1","name":"Proyecto editado","target_date":"2026-12-18",
+                         "created_at":"2026-12-11T12:00:00Z"}}
+                """);
+        var draft = new CoreApi.ProjectDraft("Proyecto editado", "", LocalDate.of(2026, 12, 18));
+
+        var project = api.updateProject("p1", draft);
+
+        assertEquals("PATCH", requestMethod);
+        assertEquals("/api/v1/projects/p1", requestPath);
+        assertEquals("2026-12-11T12:00:00Z", project.createdAt());
+        assertTrue(requestBody.contains("\"target_date\":\"2026-12-18\""));
+
+        respond(200, "{\"data\":{\"id\":\"t1\",\"title\":\"Tarea editada\",\"version\":3}}");
+        var task = new CoreApi.ProjectTask("t1", "Tarea", null, "pending", null, 2, null, null, "2026-12-17");
+        var updated = api.updateTask(task, new CoreApi.TaskDraft("Tarea editada", "Nueva descripción", null));
+
+        assertEquals("PATCH", requestMethod);
+        assertEquals("/api/v1/tasks/t1", requestPath);
+        assertTrue(requestBody.contains("\"due_date\":null"));
+        assertTrue(requestBody.contains("\"version\":2"));
+        assertEquals(3, updated.version());
+
+        respond(204, "");
+        api.deleteTask(task);
+        assertEquals("DELETE", requestMethod);
+        assertEquals("/api/v1/tasks/t1", requestPath);
+    }
+
+    @Test
+    void listsFinalizedAndDeletedProjectsAndUsesProjectLifecycleRoutes() throws ApiException {
+        respond(200, "{\"data\":[]}");
+        api.listProjects("g1", CoreApi.ProjectList.FINALIZED);
+        assertEquals("/api/v1/groups/g1/projects", requestPath);
+        assertEquals("status=finalized", requestQuery);
+        api.listProjects("g1", CoreApi.ProjectList.TRASH);
+        assertEquals("status=trash", requestQuery);
+
+        respond(200, "{\"data\":{\"id\":\"p1\",\"finalized_at\":\"2026-12-11T12:00:00Z\"}}");
+        var finalized = api.finalizeProject("p1", true);
+        assertEquals("POST", requestMethod);
+        assertEquals("/api/v1/projects/p1/finalize", requestPath);
+        assertEquals("{\"confirm\":true}", requestBody);
+        assertEquals("2026-12-11T12:00:00Z", finalized.completionTime());
+
+        respond(204, "");
+        api.deleteProject("p1");
+        assertEquals("DELETE", requestMethod);
+        assertEquals("/api/v1/projects/p1", requestPath);
+
+        respond(200, "{\"data\":{\"id\":\"p1\",\"deleted_at\":null}}");
+        var restored = api.restoreProject("p1", "Otro nombre");
+        assertEquals("POST", requestMethod);
+        assertEquals("/api/v1/projects/p1/restore", requestPath);
+        assertEquals("{\"name\":\"Otro nombre\"}", requestBody);
+        assertNull(restored.deletedAt());
+    }
+
+    @Test
     void messageAttachmentLookupContinuesAcrossPagesAndMatchesMessageAndFile() throws ApiException {
         server.createContext("/api/v1/groups/g1/files", exchange -> {
             if (exchange.getRequestURI().getRawQuery().contains("before=more")) {
@@ -227,7 +288,7 @@ class CoreApiTest {
     @Test
     void assignmentSendsSelectedMemberAndClearsWithExplicitNull() throws ApiException {
         respond(200, "{\"data\":{\"id\":\"t1\",\"version\":3,\"assignee_id\":\"m1\"}}");
-        var task = new CoreApi.ProjectTask("t1", "Tarea", null, "pending", null, 2);
+        var task = new CoreApi.ProjectTask("t1", "Tarea", null, "pending", null, 2, null, null, null);
 
         CoreApi.ProjectTask assigned = api.assignTask(task, "m1");
         assertEquals("/api/v1/tasks/t1/assignee", requestPath);

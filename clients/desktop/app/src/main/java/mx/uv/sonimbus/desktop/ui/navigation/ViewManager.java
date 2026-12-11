@@ -13,9 +13,12 @@ import mx.uv.sonimbus.desktop.ui.theme.ThemeManager;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URL;
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class ViewManager {
 
@@ -110,17 +113,20 @@ public final class ViewManager {
         openTextForm(copy, form -> form.configure(copy, input -> onSubmit.accept(form, input)));
     }
 
-    public void showTextFormWithDescription(TextFormDialogController.Copy copy, int maxText, int maxDescription,
-            BiConsumer<TextFormDialogController, TextFormDialogController.Input> onSubmit) {
-        openTextForm(copy, form -> form.configureWithDescription(
-                copy, maxText, maxDescription, input -> onSubmit.accept(form, input)));
+    public void showTextForm(TextFormDialogController.Copy copy, String initial,
+            BiConsumer<TextFormDialogController, String> onSubmit) {
+        openTextForm(copy, form -> {
+            form.configure(copy, input -> onSubmit.accept(form, input));
+            form.setInitialInput(new TextFormDialogController.Input(initial, ""));
+        });
     }
 
-    public void showTextFormWithDescription(TextFormDialogController.Copy copy, int maxText, int maxDescription,
-            TextFormDialogController.Input initial,
+    public void showTextFormWithDescription(TextFormDialogController.Copy copy,
+            TextFormDialogController.FieldLimits limits, TextFormDialogController.Input initial,
             BiConsumer<TextFormDialogController, TextFormDialogController.Input> onSubmit) {
         openTextForm(copy, form -> {
-            form.configureWithDescription(copy, maxText, maxDescription, input -> onSubmit.accept(form, input));
+            form.configureWithDescription(copy, limits.text(), limits.description(),
+                    input -> onSubmit.accept(form, input));
             form.setInitialInput(initial);
         });
     }
@@ -131,8 +137,16 @@ public final class ViewManager {
                 input -> onSubmit.accept(form, input)));
     }
 
-    private void openTextForm(TextFormDialogController.Copy copy,
-            java.util.function.Consumer<TextFormDialogController> configure) {
+    public void showTextConfirmation(TextFormDialogController.Copy copy, Consumer<TextFormDialogController> onConfirm) {
+        openTextForm(copy, form -> form.configureConfirmation(copy, () -> onConfirm.accept(form)));
+    }
+
+    public void showDatedTextForm(TextFormDialogController.DatedForm spec, Supplier<LocalDate> earliestDate,
+            BiConsumer<TextFormDialogController, TextFormDialogController.DatedInput> onSubmit) {
+        openTextForm(spec.copy(), form -> form.configureDated(spec, earliestDate, input -> onSubmit.accept(form, input)));
+    }
+
+    private void openTextForm(TextFormDialogController.Copy copy, Consumer<TextFormDialogController> configure) {
         if (!authenticated.getAsBoolean()) {
             show(View.LOGIN);
             return;

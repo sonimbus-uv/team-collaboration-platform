@@ -74,7 +74,7 @@ erDiagram
     channels {
         uuid id PK
         uuid group_id FK
-        text name "1-80, ^[a-z0-9-]+$, UNIQUE parcial"
+        text name "1-80, letras latinas, dígitos, espacios, guiones y paréntesis, UNIQUE parcial"
         text description "NULL, max 500"
         channel_type type "text | voice"
         group_role min_role "default member (D-17)"

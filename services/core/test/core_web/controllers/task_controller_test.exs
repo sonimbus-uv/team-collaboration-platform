@@ -56,12 +56,31 @@ defmodule CoreWeb.TaskControllerTest do
   end
 
   describe "POST /projects/:id/tasks" do
-    test "any member creates a pending task at version 1", ctx do
+    test "rejects a new past due date on create and update", ctx do
+      yesterday = Core.Projects.Calendar.today!() |> Date.add(-1) |> Date.to_iso8601()
+
+      conn =
+        post(ctx.member_conn, tasks_path(ctx.project), %{
+          "title" => "Pasada",
+          "due_date" => yesterday
+        })
+
+      assert %{"errors" => %{"due_date" => ["must be today or later"]}} = json_response(conn, 422)
+
+      task = task_fixture(ctx.project, ctx.member)
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 1, "due_date" => yesterday})
+      assert %{"errors" => %{"due_date" => ["must be today or later"]}} = json_response(conn, 422)
+    end
+
+    test "a member creates a pending task assigned to themselves at version 1", ctx do
+      due_date = Core.Projects.Calendar.today!() |> Date.to_iso8601()
+
       conn =
         post(ctx.member_conn, tasks_path(ctx.project), %{
           "title" => "  Escribir pruebas ",
           "description" => "Cobertura",
-          "due_date" => "2026-12-05"
+          "assignee_id" => ctx.other,
+          "due_date" => due_date
         })
 
       member = ctx.member
@@ -71,15 +90,20 @@ defmodule CoreWeb.TaskControllerTest do
                "data" => %{
                  "title" => "Escribir pruebas",
                  "description" => "Cobertura",
-                 "due_date" => "2026-12-05",
+                 "due_date" => ^due_date,
                  "status" => "pending",
                  "version" => 1,
-                 "assignee_id" => nil,
+                 "assignee_id" => ^member,
                  "status_changed_at" => nil,
                  "created_by" => ^member,
                  "project_id" => ^project_id
                }
              } = json_response(conn, 201)
+    end
+
+    test "an admin creates an unassigned task", ctx do
+      conn = post(ctx.admin_conn, tasks_path(ctx.project), %{"title" => "Tarea sin asignar"})
+      assert %{"data" => %{"assignee_id" => nil}} = json_response(conn, 201)
     end
 
     test "connected members are told", ctx do
@@ -165,26 +189,46 @@ defmodule CoreWeb.TaskControllerTest do
   end
 
   describe "PATCH /tasks/:id" do
+    test "only the current assignee and admins may edit", ctx do
+      task = task_fixture(ctx.project, ctx.member)
+      attrs = %{"version" => 1, "title" => "Actualizada"}
+
+      assert {:ok, assigned} =
+               Core.Tasks.assign_task(task.id, ctx.owner, %{
+                 "version" => 1,
+                 "assignee_id" => ctx.other
+               })
+
+      attrs = %{attrs | "version" => assigned.version}
+
+      assert %{"type" => "/problems/forbidden"} =
+               json_response(patch(ctx.member_conn, task_path(task), attrs), 403)
+
+      assert %{"data" => %{"title" => "Actualizada", "version" => 3}} =
+               json_response(patch(ctx.other_conn, task_path(task), attrs), 200)
+    end
+
     test "the consulted version is accepted and incremented", ctx do
       task = task_fixture(ctx.project, ctx.member)
+      due_date = Core.Projects.Calendar.today!() |> Date.add(1) |> Date.to_iso8601()
 
-      conn = patch(ctx.other_conn, task_path(task), %{"version" => 1, "title" => "Nuevo título"})
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => "Nuevo título"})
       assert %{"data" => %{"title" => "Nuevo título", "version" => 2}} = json_response(conn, 200)
 
       conn =
-        patch(ctx.member_conn, task_path(task), %{"version" => 2, "due_date" => "2026-12-10"})
+        patch(ctx.admin_conn, task_path(task), %{"version" => 2, "due_date" => due_date})
 
-      assert %{"data" => %{"version" => 3, "due_date" => "2026-12-10"}} = json_response(conn, 200)
+      assert %{"data" => %{"version" => 3, "due_date" => ^due_date}} = json_response(conn, 200)
 
-      conn = patch(ctx.member_conn, task_path(task), %{"version" => 3, "due_date" => nil})
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 3, "due_date" => nil})
       assert %{"data" => %{"version" => 4, "due_date" => nil}} = json_response(conn, 200)
     end
 
     test "a stale version is a conflict that returns the current task and changes nothing", ctx do
       task = task_fixture(ctx.project, ctx.member)
-      patch(ctx.other_conn, task_path(task), %{"version" => 1, "title" => "Ganó otro"})
+      patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => "Ganó otro"})
 
-      conn = patch(ctx.member_conn, task_path(task), %{"version" => 1, "title" => "Pisar"})
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => "Pisar"})
 
       assert %{
                "type" => "/problems/version-conflict",
@@ -198,7 +242,7 @@ defmodule CoreWeb.TaskControllerTest do
       task = task_fixture(ctx.project, ctx.member)
 
       for params <- [%{"title" => "X"}, %{"version" => 0}, %{"version" => "1"}] do
-        conn = patch(ctx.member_conn, task_path(task), params)
+        conn = patch(ctx.admin_conn, task_path(task), params)
         assert %{"type" => "/problems/validation-error"} = json_response(conn, 422)
       end
     end
@@ -206,7 +250,7 @@ defmodule CoreWeb.TaskControllerTest do
     test "invalid fields are rejected and the version does not move", ctx do
       task = task_fixture(ctx.project, ctx.member)
 
-      conn = patch(ctx.member_conn, task_path(task), %{"version" => 1, "title" => ""})
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => ""})
       assert %{"type" => "/problems/validation-error"} = json_response(conn, 422)
       assert Repo.get!(Task, task.id).version == 1
     end
@@ -215,7 +259,7 @@ defmodule CoreWeb.TaskControllerTest do
       task = task_fixture(ctx.project, ctx.member)
       join_user_topic(ctx.other)
 
-      conn = patch(ctx.member_conn, task_path(task), %{"version" => 1, "title" => task.title})
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => task.title})
       assert %{"data" => %{"version" => 1}} = json_response(conn, 200)
       refute_push "task.updated", _
     end
@@ -224,7 +268,7 @@ defmodule CoreWeb.TaskControllerTest do
       task = task_fixture(ctx.project, ctx.member)
       join_user_topic(ctx.other)
 
-      patch(ctx.member_conn, task_path(task), %{"version" => 1, "title" => "Cambio"})
+      patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => "Cambio"})
 
       task_id = task.id
 
@@ -242,17 +286,17 @@ defmodule CoreWeb.TaskControllerTest do
       assert %{"type" => "/problems/not-found"} = json_response(conn, 404)
 
       archive_project!(ctx.project)
-      conn = patch(ctx.member_conn, task_path(task), %{"version" => 1, "title" => "X"})
+      conn = patch(ctx.admin_conn, task_path(task), %{"version" => 1, "title" => "X"})
       assert %{"type" => "/problems/project-archived"} = json_response(conn, 409)
     end
   end
 
   describe "DELETE /tasks/:id" do
-    test "the creator deletes and members are told", ctx do
+    test "an admin deletes and members are told", ctx do
       task = task_fixture(ctx.project, ctx.member)
       join_user_topic(ctx.other)
 
-      assert response(delete(ctx.member_conn, task_path(task)), 204)
+      assert response(delete(ctx.admin_conn, task_path(task)), 204)
       refute Repo.get(Task, task.id)
 
       task_id = task.id
@@ -270,11 +314,20 @@ defmodule CoreWeb.TaskControllerTest do
       assert response(delete(ctx.admin_conn, task_path(task)), 204)
     end
 
-    test "another member is rejected and the task stays", ctx do
+    test "the creator and the assignee cannot delete the task", ctx do
       task = task_fixture(ctx.project, ctx.member)
 
-      conn = delete(ctx.other_conn, task_path(task))
-      assert %{"type" => "/problems/forbidden"} = json_response(conn, 403)
+      assert {:ok, _task} =
+               Core.Tasks.assign_task(task.id, ctx.owner, %{
+                 "version" => 1,
+                 "assignee_id" => ctx.other
+               })
+
+      for conn <- [ctx.member_conn, ctx.other_conn] do
+        assert %{"type" => "/problems/forbidden"} =
+                 json_response(delete(conn, task_path(task)), 403)
+      end
+
       assert Repo.get(Task, task.id)
     end
 
@@ -285,12 +338,12 @@ defmodule CoreWeb.TaskControllerTest do
       conn = delete(ctx.stranger_conn, task_path(task))
       assert %{"type" => "/problems/not-found"} = json_response(conn, 404)
 
-      assert response(delete(ctx.member_conn, task_path(task)), 204)
-      conn = delete(ctx.member_conn, task_path(task))
+      assert response(delete(ctx.admin_conn, task_path(task)), 204)
+      conn = delete(ctx.admin_conn, task_path(task))
       assert %{"type" => "/problems/not-found"} = json_response(conn, 404)
 
       archive_project!(ctx.project)
-      conn = delete(ctx.member_conn, task_path(other))
+      conn = delete(ctx.admin_conn, task_path(other))
       assert %{"type" => "/problems/project-archived"} = json_response(conn, 409)
     end
   end

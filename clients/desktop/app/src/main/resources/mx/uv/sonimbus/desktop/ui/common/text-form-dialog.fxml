@@ -2,6 +2,7 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
+<?import javafx.scene.control.DatePicker?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextArea?>
@@ -46,11 +47,21 @@
                       accessibleText="Descripción opcional"/>
         </VBox>
 
+        <VBox fx:id="dateBox" spacing="6" visible="false" managed="false">
+            <Label fx:id="dateLabel" styleClass="field-label"/>
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <DatePicker fx:id="datePicker" editable="false" showWeekNumbers="false"
+                            promptText="Sin fecha" maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
+                <Button fx:id="clearDateButton" text="Quitar fecha" styleClass="button-secondary, button-compact"
+                        onAction="#onClearDate"/>
+            </HBox>
+        </VBox>
+
         <HBox styleClass="dialog-actions" alignment="CENTER_RIGHT" spacing="10">
             <padding>
                 <Insets top="16"/>
             </padding>
-            <Button text="Cancelar" cancelButton="true"
+            <Button fx:id="cancelButton" text="Cancelar" cancelButton="true"
                     styleClass="button-secondary, button-compact" onAction="#onCancel"/>
             <Button fx:id="submitButton" text="Aceptar" defaultButton="true"
                     styleClass="button-primary, button-compact" onAction="#onSubmit"/>

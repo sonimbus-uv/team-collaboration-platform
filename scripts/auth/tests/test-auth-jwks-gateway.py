@@ -113,7 +113,7 @@ def main():
             )
             config = config.replace("listen 80;", f"listen 127.0.0.1:{port};")
             config = config.replace("/dev/null", "logs/error.log")
-            config = config.replace("/var/log/nginx/access.log", "logs/gateway-requests.log")
+            config = config.replace("/dev/stdout", "logs/gateway-requests.log")
             config = config.replace("/etc/nginx/", directory.as_posix() + "/")
             context = None
             if args.tls:

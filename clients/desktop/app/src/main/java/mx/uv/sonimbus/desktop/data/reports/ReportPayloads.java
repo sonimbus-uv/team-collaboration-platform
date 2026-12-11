@@ -38,7 +38,7 @@ final class ReportPayloads {
     }
 
     private static Report.Member member(JsonNode node) {
-        return new Report.Member(text(node, "user_id"), activity(node));
+        return new Report.Member(text(node, "user_id"), node.path("display_name").textValue(), activity(node));
     }
 
     private static Report.Activity activity(JsonNode node) {

@@ -303,7 +303,8 @@ public final class ReportsController implements Parameterized<ReportsController.
 
         snapshot = result;
         renderReport(result, Map.of());
-        if (result.report() instanceof Report.Participation participation && !participation.members().isEmpty()) {
+        if (result.report() instanceof Report.Participation participation
+                && participation.members().stream().anyMatch(member -> member.displayName() == null)) {
             tasks.run(() -> loadMemberNames(result.groupId()), names -> {
                 if (snapshot == result && reportTable.getScene() != null) {
                     renderReport(result, names);

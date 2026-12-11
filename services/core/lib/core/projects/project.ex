@@ -2,6 +2,8 @@ defmodule Core.Projects.Project do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias Core.Projects.Calendar
+
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
   @timestamps_opts [type: :utc_datetime_usec]
@@ -13,6 +15,7 @@ defmodule Core.Projects.Project do
     field :target_date, :date
     field :created_by, :binary_id
     field :archived_at, :utc_datetime_usec
+    field :deleted_at, :utc_datetime_usec
 
     timestamps()
   end
@@ -38,6 +41,7 @@ defmodule Core.Projects.Project do
     changeset
     |> validate_length(:name, min: 2, max: 100)
     |> validate_length(:description, max: 500)
+    |> Calendar.validate_date(:target_date)
     |> check_constraint(:name, name: :projects_name_length)
     |> check_constraint(:description, name: :projects_description_length)
     |> unique_constraint(:name,
