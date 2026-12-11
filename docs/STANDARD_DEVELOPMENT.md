@@ -840,6 +840,39 @@ Se deberá definir un formateador común para todo el equipo.
 
 El formato automático tendrá prioridad sobre preferencias personales.
 
+### 28.1 Idioma y comentarios
+
+**Idioma.**
+
+- Todo lo relacionado con la codificación va en inglés: identificadores, nombres de archivos y módulos, mensajes de error de código, nombres de pruebas, mensajes de commit y títulos de PR.
+- La documentación (`docs/`, `README.md`, `services/*/docs/`) se mantiene en español.
+
+**Regla: el código no lleva comentarios.**
+
+- Aplica a todos los módulos: Auth, Core, Files, Reports, escritorio, móvil, scripts, migraciones y configuración.
+- Incluye comentarios de línea, de bloque y de documentación (`//`, `///`, `//!`, `/* */`, `#`, `--`, `@doc`, `@moduledoc`, Javadoc, `///` de Dart).
+- No son comentarios y se permiten: atributos y directivas de herramienta (`#![forbid(unsafe_code)]`, `#[allow(...)]` con la regla concreta, `@spec`, `@impl`).
+
+**Cómo se expresa lo que antes iba en un comentario.**
+
+| Necesidad | Dónde va |
+|---|---|
+| Qué hace el código | Nombres claros de funciones, tipos y variables; funciones pequeñas. |
+| Una restricción o invariante | Un tipo (newtype, enum), una restricción de base de datos o una prueba que falle si se rompe. |
+| Orden de bloqueos, concurrencia, seguridad, razones de diseño | Documento del módulo en `services/<módulo>/docs/` (en español). |
+| Una decisión con alternativas | `docs/decisions/` (`D-NN` o ADR). |
+| Por qué cambió algo | Mensaje de commit y descripción del PR. |
+| Trabajo pendiente | Tarea `T-NN` en `docs/PLAN.md` o un issue; nunca un `TODO`. |
+| Código que ya no se usa | Se borra; git conserva el historial. |
+| Contrato de API y eventos | `contracts/` (OpenAPI, descripciones de eventos). |
+
+**Reglas adicionales.**
+
+- Prohibido el código comentado, los banners, las firmas, las fechas y los historiales de cambio dentro de archivos.
+- Si una explicación hace falta para entender un fragmento, se refactoriza hasta que no haga falta o se documenta aparte.
+- Un PR que añada comentarios no cumple la Definition of Done.
+- En código nuevo no se usa `unsafe`; si es inevitable, se trata como una decisión (`D-NN`) y no como excepción silenciosa.
+
 ---
 
 ## 29. Dependencias
