@@ -72,7 +72,8 @@ final class ReportPresentation {
         return switch (type) {
             case MESSAGES -> "Cuenta los mensajes enviados cada día en el grupo.";
             case PARTICIPATION -> "Muestra quién envió mensajes, creó tareas o cambió su estado durante el periodo.";
-            case TASKS -> "Muestra cómo estaban las tareas al cierre de «Hasta». Si eliges hoy, el corte es hasta ahora.";
+            case TASKS -> "Cuenta las tareas de todos los proyectos vigentes del grupo al cierre de «Hasta». "
+                    + "Si eliges hoy, el corte es hasta ahora.";
         };
     }
 
@@ -107,7 +108,10 @@ final class ReportPresentation {
     private static ViewData participation(Report.Participation report, Map<String, String> memberNames) {
         var rows = new ArrayList<List<String>>();
         report.members().forEach(member -> rows.add(activityRow(
-                memberNames.getOrDefault(member.userId(), unidentifiedMember(member.userId())), member.activity())));
+                member.displayName() != null && !member.displayName().isBlank()
+                        ? member.displayName()
+                        : memberNames.getOrDefault(member.userId(), unidentifiedMember(member.userId())),
+                member.activity())));
         if (report.unattributedMessages() != null) {
             rows.add(List.of("Mensajes sin autor", count(report.unattributedMessages()), NO_DATA, NO_DATA));
         }
@@ -144,10 +148,17 @@ final class ReportPresentation {
         rows.add(List.of("Total", count(report.total())));
         String details = report.observedUntil() == null
                 ? "El corte de «Hasta» es futuro o anterior al primer registro de tareas del grupo. Elige Hoy o una fecha reciente."
-                : coverage(report.coverage()) + ". Estado de las tareas al " + timestamp(report, report.observedUntil()) + ".";
+                : coverage(report.coverage()) + ". Todos los proyectos vigentes del grupo al "
+                        + taskCutoff(report) + ".";
         List<Metric> metrics = report.total() == null ? List.of()
                 : List.of(new Metric("Tareas al corte", report.total()));
         return new ViewData(List.of("Estado", "Tareas"), rows, metrics, "Sin datos para este corte", details, false, series);
+    }
+
+    private static String taskCutoff(Report.Tasks report) {
+        return report.coverage() == Report.Coverage.FULL
+                ? DATE.format(report.period().end())
+                : timestamp(report, report.observedUntil());
     }
 
     private static String unidentifiedMember(String id) {

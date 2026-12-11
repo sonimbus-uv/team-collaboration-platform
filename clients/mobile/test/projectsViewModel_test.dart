@@ -24,7 +24,9 @@ class Store extends Fake implements GroupRepository {
   }) async => rows
       .where(
         (p) =>
-            p['group_id'] == groupId && (p['archived_at'] != null) == archived,
+            p['group_id'] == groupId &&
+            p['deleted_at'] == null &&
+            (p['archived_at'] != null) == archived,
       )
       .toList();
   @override
@@ -47,10 +49,39 @@ class Store extends Fake implements GroupRepository {
   }
 
   @override
-  Future<void> archiveProject(String id, {required bool confirm}) async {
+  Future<void> finalizeProject(String id, {required bool confirm}) async {
     if (!confirm) throw const OpenProjectTasks(2);
     (await project(id))['archived_at'] = '2026-12-07';
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> trashedProjects(String groupId) async =>
+      rows
+          .where(
+            (row) => row['group_id'] == groupId && row['deleted_at'] != null,
+          )
+          .toList();
+
+  @override
+  Future<void> deleteProject(String id) async {
+    (await project(id))['deleted_at'] = '2026-12-07';
+  }
+
+  @override
+  Future<Map<String, dynamic>> restoreProject(String id, String name) async =>
+      (await project(id))..addAll({
+        'name': name,
+        'deleted_at': null,
+        'archived_at': null,
+        'target_date': null,
+      });
+
+  @override
+  Future<List<Map<String, dynamic>>> tasks(String projectId) async => [];
+  @override
+  Future<List<Map<String, dynamic>>> members(String id) async => [];
+  @override
+  Future<String?> currentAccountId() async => 'account';
 }
 
 void main() {
@@ -70,12 +101,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Detalle del proyecto'), findsOneWidget);
     expect(find.text('Entrega móvil'), findsOneWidget);
-    await tester.tap(find.text('Archivar'));
+    await tester.tap(find.text('Finalizar'));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
         of: find.byType(AlertDialog),
-        matching: find.text('Archivar'),
+        matching: find.text('Finalizar'),
       ),
     );
     await tester.pumpAndSettle();
@@ -84,13 +115,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Detalle del proyecto'), findsOneWidget);
   });
-  test('dos miembros consultan un proyecto persistido, con permisos y archivo confirmado', () async {
+  test('dos miembros consultan un proyecto persistido, con permisos y finalización confirmada', () async {
     final store = Store();
     final a = ProjectsViewModel(store, 'group');
     final b = ProjectsViewModel(store, 'group');
     await a.load();
     expect(await a.save('Entrega', '', '2026-02-31'), false);
-    expect(await a.save('Entrega', 'Primera', '2026-12-10'), true);
+    expect(await a.save('Entrega', 'Primera', '2099-12-10'), true);
     expect(await a.save('Entrega final', '', '', id: 'one'), true);
     store.allowed = false;
     await b.load();
@@ -99,15 +130,24 @@ void main() {
     expect(b.selected?['name'], 'Entrega final');
     expect(b.selected?['target_date'], null);
     expect(await b.save('Cambio', '', '', id: 'one'), false);
-    expect(await a.archive('one'), false);
+    expect(await a.finalize('one'), false);
     expect(a.openTasks?.count, 2);
-    expect(await a.archive('one', confirm: true), true);
+    expect(await a.finalize('one', confirm: true), true);
     await b.load();
     expect(b.projects, isEmpty);
-    await b.load(showArchived: true);
+    await b.load(show: ProjectScope.finalized);
     expect(b.projects.single['id'], 'one');
     final other = ProjectsViewModel(store, 'otro');
-    await other.load(showArchived: true);
+    await other.load(show: ProjectScope.finalized);
     expect(other.projects, isEmpty);
+    expect(await b.delete('one'), false);
+    store.allowed = true;
+    await a.load(show: ProjectScope.finalized);
+    expect(await a.delete('one'), true);
+    await a.load(show: ProjectScope.trash);
+    expect(a.projects.single['id'], 'one');
+    expect(await a.restore('one', 'Entrega restaurada'), true);
+    await a.load(show: ProjectScope.active);
+    expect(a.projects.single['name'], 'Entrega restaurada');
   });
 }

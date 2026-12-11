@@ -50,10 +50,43 @@ defmodule CoreWeb.ReportsAccessTest do
     assert %{status: 200, resp_body: ~s({"allowed":false})} = request(ctx.admin, ctx.group_id)
   end
 
-  defp request(user_id, group_id, token \\ @token, peer_ip \\ @gateway) do
-    body = Jason.encode!(%{user_id: user_id, group_id: group_id, action: "view_reports"})
+  test "returns only requested display names for an authorized report", ctx do
+    historical_member = Ecto.UUID.generate()
+    missing = Ecto.UUID.generate()
 
-    Plug.Test.conn(:post, @path, body)
+    Repo.insert!(%Core.Profiles.UserProfile{
+      user_id: historical_member,
+      display_name: "Ana López",
+      updated_at: DateTime.utc_now()
+    })
+
+    params = %{
+      user_id: ctx.admin,
+      group_id: ctx.group_id,
+      action: "report_member_names",
+      member_ids: [historical_member, missing]
+    }
+
+    assert %{status: 200, resp_body: body} = send_request(params, @token, @gateway)
+
+    assert %{
+             "allowed" => true,
+             "member_names" => %{^historical_member => "Ana López", ^missing => nil}
+           } =
+             Jason.decode!(body)
+
+    denied = %{params | user_id: Ecto.UUID.generate()}
+
+    assert %{status: 200, resp_body: ~s({"allowed":false})} =
+             send_request(denied, @token, @gateway)
+  end
+
+  defp request(user_id, group_id, token \\ @token, peer_ip \\ @gateway) do
+    send_request(%{user_id: user_id, group_id: group_id, action: "view_reports"}, token, peer_ip)
+  end
+
+  defp send_request(params, token, peer_ip) do
+    Plug.Test.conn(:post, @path, Jason.encode!(params))
     |> Plug.Test.put_peer_data(%{address: peer_ip, port: 12345, ssl_cert: nil})
     |> Plug.Conn.put_req_header("x-forwarded-for", "172.30.254.2")
     |> Plug.Conn.put_req_header("content-type", "application/json")

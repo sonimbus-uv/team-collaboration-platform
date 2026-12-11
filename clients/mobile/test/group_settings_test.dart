@@ -12,6 +12,15 @@ class GroupApi extends Fake implements GroupRepository {
   GroupApi(String role) : data = {'name': 'Original', 'role': role};
   final Map<String, dynamic> data;
   String? deleted;
+  bool lastAdministrator = false;
+  int departures = 0;
+  @override
+  Future<bool> isLastGroupAdministrator(String id) async => lastAdministrator;
+  @override
+  Future<void> leaveGroup(String id) async {
+    departures++;
+  }
+
   @override
   Future<List<Map<String, dynamic>>> channels(String id) async => [
     {'id': 'private', 'type': 'text', 'min_role': 'admin'},
@@ -20,6 +29,25 @@ class GroupApi extends Fake implements GroupRepository {
 
   @override
   Future<Map<String, dynamic>> group(String id) async => Map.of(data);
+
+  @override
+  Future<List<Map<String, dynamic>>> members(String id) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> bans(String id) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> roles(String id) async => [
+    for (final role in ['member', 'moderator', 'admin'])
+      {
+        'role': role,
+        'permissions': {
+          'manage_group': role == 'admin',
+          'manage_roles': role == 'admin',
+          'moderate': role != 'member',
+        },
+      },
+  ];
 
   @override
   Future<Map<String, dynamic>> updateGroup(
@@ -89,53 +117,103 @@ class ImageFiles extends Fake implements ChannelFilesApi {
 }
 
 void main() {
+  testWidgets('el último administrador recibe la advertencia antes de salir', (
+    tester,
+  ) async {
+    final api = GroupApi('admin')..lastAdministrator = true;
+    await open(tester, api);
+    await tester.tap(find.text('Abandonar grupo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Designa a otro administrador'), findsOneWidget);
+    expect(find.text('Abandonar'), findsNothing);
+    await tester.tap(find.text('Entendido'));
+    await tester.pumpAndSettle();
+    expect(api.departures, 0);
+    api.lastAdministrator = false;
+    await tester.tap(find.text('Abandonar grupo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abandonar'));
+    await tester.pumpAndSettle();
+    expect(api.departures, 1);
+  });
   test(
-    'admin saves the Files id and a member sees the image on reopening',
+    'editing general fields preserves the image visible to moderators',
     () async {
-      final api = GroupApi('admin');
+      final api = GroupApi('admin')..data['image_id'] = 'file-id';
       final files = ImageFiles();
       final editor = GroupSettingsViewModel(api, 'group', files: files);
       await editor.load();
-      expect(await editor.chooseImage(), isTrue);
-      expect(api.data['image_id'], isNull);
+      expect(editor.image, same(files.photo));
       expect(await editor.save('Original', ''), isTrue);
       expect(api.data['image_id'], 'file-id');
       editor.dispose();
-      api.data['role'] = 'member';
+      api.data['role'] = 'moderator';
       final reader = GroupSettingsViewModel(api, 'group', files: files);
       expect(await reader.load(), isTrue);
       expect(reader.image, same(files.photo));
-      expect(await reader.chooseImage(), isFalse);
+      expect(reader.editable, isFalse);
       reader.dispose();
     },
   );
-  testWidgets('a member can read the group and has no management actions', (
-    tester,
-  ) async {
+  testWidgets('a member cannot open group settings directly', (tester) async {
     await open(tester, GroupApi('member'));
-    expect(find.text('Original'), findsOneWidget);
-    expect(find.text('Guardar cambios'), findsNothing);
+    expect(
+      find.text('Tu rol no tiene acceso a la configuración del grupo.'),
+      findsOneWidget,
+    );
+    expect(find.text('Original'), findsNothing);
+    expect(find.text('Actualizar datos'), findsNothing);
     expect(find.text('Archivar grupo'), findsNothing);
     expect(find.text('Eliminar grupo'), findsNothing);
   });
 
+  testWidgets('a moderator can open moderation without editing general data', (
+    tester,
+  ) async {
+    await open(tester, GroupApi('moderator'));
+    expect(find.text('Actualizar datos'), findsNothing);
+    await tester.tap(find.text('Moderación'));
+    await tester.pumpAndSettle();
+    expect(find.text('Personas bloqueadas'), findsOneWidget);
+  });
+
   testWidgets(
-    'admin edits, archives and confirms deletion with the saved name',
+    'admin enables editing explicitly and confirms deletion with the saved name',
     (tester) async {
       final api = GroupApi('admin');
       await open(tester, api);
+      expect(find.text('Invitaciones'), findsNothing);
+      expect(find.text('Canales'), findsNothing);
+      expect(find.text('Miembros'), findsOneWidget);
+      expect(find.text('Volver al grupo'), findsNothing);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.text('Elegir imagen'), findsNothing);
+      expect(find.text('Archivar grupo'), findsNothing);
+      expect(find.text('Actualizar datos'), findsNothing);
+      expect(find.text('Descartar'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).readOnly,
+        isTrue,
+      );
+      await tester.tap(find.text('Editar datos'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Borrador');
+      await tester.ensureVisible(find.text('Descartar'));
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Original'), findsOneWidget);
+      await tester.ensureVisible(find.text('Editar datos'));
+      await tester.tap(find.text('Editar datos'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'Nuevo');
-      await tester.ensureVisible(find.text('Guardar cambios'));
-      await tester.tap(find.text('Guardar cambios'));
+      await tester.enterText(find.byType(TextField).at(1), 'Descripción nueva');
+      await tester.ensureVisible(find.text('Actualizar datos'));
+      await tester.tap(find.text('Actualizar datos'));
       await tester.pumpAndSettle();
       expect(api.data['name'], 'Nuevo');
-      await tester.ensureVisible(find.text('Archivar grupo'));
-      await tester.tap(find.text('Archivar grupo'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Archivar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Grupo archivado · Solo lectura'), findsOneWidget);
-      expect(find.text('Guardar cambios'), findsNothing);
+      expect(api.data['description'], 'Descripción nueva');
+      expect(find.text('Actualizar datos'), findsNothing);
+      expect(find.text('Descartar'), findsNothing);
       await tester.ensureVisible(find.text('Eliminar grupo'));
       await tester.tap(find.text('Eliminar grupo'));
       await tester.pumpAndSettle();

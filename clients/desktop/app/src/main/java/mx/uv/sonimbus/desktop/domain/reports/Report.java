@@ -30,7 +30,10 @@ public sealed interface Report permits Report.Messages, Report.Participation, Re
     record Activity(long messages, long tasksCreated, long taskStatusChanges) {
     }
 
-    record Member(String userId, Activity activity) {
+    record Member(String userId, String displayName, Activity activity) {
+        public Member(String userId, Activity activity) {
+            this(userId, null, activity);
+        }
     }
 
     record Participation(ReportPeriod period, ZoneId timeZone, Coverage coverage, Instant observedFrom,

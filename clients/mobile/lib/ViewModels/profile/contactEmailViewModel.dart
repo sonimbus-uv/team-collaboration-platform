@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/auth/authApiClient.dart';
@@ -23,8 +25,8 @@ class ContactEmailViewModel extends ChangeNotifier {
   Future<void> request(String input) => _run(() async {
     final address = input.trim().toLowerCase();
     if (contact == null || contact!.verified) return;
-    if (!isValidEmailFormat(address)) {
-      message = 'Introduce un correo electrónico válido.';
+    if (emailError(address) case final validation?) {
+      message = validation;
       return;
     }
     final attempt = await _repository.requestContactCode(address);
@@ -87,8 +89,13 @@ class ContactEmailViewModel extends ChangeNotifier {
         _ when e.statusCode == 400 => 'Revisa los datos e inténtalo de nuevo.',
         _ => 'No se pudo completar la solicitud. Inténtalo de nuevo.',
       };
-    } on Exception {
-      message = 'No se pudo acceder a la sesión. Inténtalo de nuevo.';
+    } catch (failure, stack) {
+      message = AppErrors.message(
+        'profile.contact-email',
+        failure,
+        stack,
+        'No se pudo completar la verificación del correo.',
+      );
     } finally {
       busy = false;
       if (!_disposed) notifyListeners();

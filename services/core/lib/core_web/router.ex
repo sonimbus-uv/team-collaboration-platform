@@ -38,6 +38,9 @@ defmodule CoreWeb.Router do
 
     get "/projects/:id", ProjectController, :show
     patch "/projects/:id", ProjectController, :update
+    delete "/projects/:id", ProjectController, :delete
+    post "/projects/:id/finalize", ProjectController, :finalize
+    post "/projects/:id/restore", ProjectController, :restore
     post "/projects/:id/archive", ProjectController, :archive
     get "/projects/:project_id/tasks", TaskController, :index
     post "/projects/:project_id/tasks", TaskController, :create

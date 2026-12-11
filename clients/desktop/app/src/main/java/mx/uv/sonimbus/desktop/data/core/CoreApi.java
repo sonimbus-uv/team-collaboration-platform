@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.type.CollectionType;
 import java.io.IOException;
 import java.net.URI;
@@ -66,11 +67,33 @@ public class CoreApi {
     private record UploadedFile(String fileId) {
     }
 
-    public record Project(String id, String name, String description, String archivedAt) {
+    public record Project(String id, String name, String description, String archivedAt,
+            String createdAt, String targetDate, String finalizedAt, String deletedAt) {
+        public String completionTime() {
+            return finalizedAt == null ? archivedAt : finalizedAt;
+        }
+    }
+
+    public enum ProjectList {
+        ACTIVE(""),
+        FINALIZED("?status=finalized"),
+        TRASH("?status=trash");
+
+        private final String query;
+
+        ProjectList(String query) {
+            this.query = query;
+        }
     }
 
     public record ProjectTask(String id, String title, String description, String status,
-            String assigneeId, int version) {
+            String assigneeId, int version, String createdBy, String createdAt, String dueDate) {
+    }
+
+    public record ProjectDraft(String name, String description, LocalDate targetDate) {
+    }
+
+    public record TaskDraft(String title, String description, LocalDate dueDate) {
     }
 
     public record GroupMember(String userId, String displayName, String role) {
@@ -225,15 +248,50 @@ public class CoreApi {
     }
 
     public List<Project> listProjects(String groupId) throws ApiException {
+        return listProjects(groupId, ProjectList.ACTIVE);
+    }
+
+    public List<Project> listProjects(String groupId, ProjectList scope) throws ApiException {
         String operation = "list-projects";
-        return list(operation, send(operation, "GET", "/groups/" + segment(groupId) + "/projects", null),
-                Project.class);
+        String path = "/groups/" + segment(groupId) + "/projects" + scope.query;
+        return list(operation, send(operation, "GET", path, null), Project.class);
     }
 
     public Project createProject(String groupId, String name, String description) throws ApiException {
+        return createProject(groupId, new ProjectDraft(name, description, null));
+    }
+
+    public Project createProject(String groupId, ProjectDraft draft) throws ApiException {
         String operation = "create-project";
         return data(operation, send(operation, "POST", "/groups/" + segment(groupId) + "/projects",
-                Map.of("name", name, "description", description)), Project.class);
+                projectFields(draft)), Project.class);
+    }
+
+    public Project updateProject(String projectId, ProjectDraft draft) throws ApiException {
+        String operation = "update-project";
+        return data(operation, send(operation, "PATCH", "/projects/" + segment(projectId),
+                projectFields(draft)), Project.class);
+    }
+
+    public Project finalizeProject(String projectId, boolean confirmOpenTasks) throws ApiException {
+        String operation = "finalize-project";
+        return data(operation, send(operation, "POST", "/projects/" + segment(projectId) + "/finalize",
+                Map.of("confirm", confirmOpenTasks)), Project.class);
+    }
+
+    public void deleteProject(String projectId) throws ApiException {
+        send("delete-project", "DELETE", "/projects/" + segment(projectId), null);
+    }
+
+    public Project restoreProject(String projectId, String name) throws ApiException {
+        String operation = "restore-project";
+        return data(operation, send(operation, "POST", "/projects/" + segment(projectId) + "/restore",
+                Map.of("name", name)), Project.class);
+    }
+
+    private JsonNode projectFields(ProjectDraft draft) {
+        return json.createObjectNode().put("name", draft.name()).put("description", draft.description())
+                .put("target_date", dateValue(draft.targetDate()));
     }
 
     public List<ProjectTask> listProjectTasks(String projectId) throws ApiException {
@@ -243,9 +301,32 @@ public class CoreApi {
     }
 
     public ProjectTask createProjectTask(String projectId, String title, String description) throws ApiException {
+        return createProjectTask(projectId, new TaskDraft(title, description, null));
+    }
+
+    public ProjectTask createProjectTask(String projectId, TaskDraft draft) throws ApiException {
         String operation = "create-project-task";
         return data(operation, send(operation, "POST", "/projects/" + segment(projectId) + "/tasks",
-                Map.of("title", title, "description", description)), ProjectTask.class);
+                taskFields(draft)), ProjectTask.class);
+    }
+
+    public ProjectTask updateTask(ProjectTask task, TaskDraft draft) throws ApiException {
+        String operation = "update-task";
+        return data(operation, send(operation, "PATCH", "/tasks/" + segment(task.id()),
+                taskFields(draft).put("version", task.version())), ProjectTask.class);
+    }
+
+    public void deleteTask(ProjectTask task) throws ApiException {
+        send("delete-task", "DELETE", "/tasks/" + segment(task.id()), null);
+    }
+
+    private ObjectNode taskFields(TaskDraft draft) {
+        return json.createObjectNode().put("title", draft.title()).put("description", draft.description())
+                .put("due_date", dateValue(draft.dueDate()));
+    }
+
+    private static String dateValue(LocalDate date) {
+        return date == null ? null : date.toString();
     }
 
     public ProjectTask changeTaskStatus(ProjectTask task, String status) throws ApiException {

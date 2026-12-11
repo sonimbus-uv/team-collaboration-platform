@@ -21,6 +21,18 @@ class Store extends TaskStore {
   Future<List<TaskRow>> groups() async => [if (role != null) await group('g')];
   @override
   Future<List<TaskRow>> channels(String id) async => [];
+
+  @override
+  Future<List<TaskRow>> roles(String id) async => [
+    {
+      'role': 'admin',
+      'permissions': {
+        'manage_group': true,
+        'manage_roles': true,
+        'moderate': true,
+      },
+    },
+  ];
 }
 
 void main() {
@@ -60,6 +72,8 @@ void main() {
       store.role = 'member';
       await emit('member.role.changed', {'group_id': 'g'});
       expect(shell.canViewReports, isFalse);
+      expect(shell.canOpenSettings, isFalse);
+      expect(settings.canOpen, isFalse);
       expect(settings.editable, isFalse);
       store.role = null;
       await emit('moderation.applied', {'group_id': 'g', 'action': 'ban'});

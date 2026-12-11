@@ -43,17 +43,29 @@ defmodule CoreWeb.ChannelControllerTest do
     socket
   end
 
+  describe "POST" do
+    test "creates voice channels with spaces, accents, uppercase letters and parentheses", ctx do
+      conn =
+        post(ctx.admin_conn, ~p"/api/v1/groups/#{ctx.group.id}/channels", %{
+          "name" => "  Claudio Josue\u0301 Trujillo (v1)  ",
+          "type" => "voice"
+        })
+
+      assert %{"data" => %{"name" => "Claudio Josué Trujillo (v1)"}} = json_response(conn, 201)
+    end
+  end
+
   describe "PATCH" do
     test "the admin renames and describes the channel and members see it", ctx do
       join_user_topic(ctx.member)
 
       conn =
         patch(ctx.admin_conn, channel_path(ctx), %{
-          "name" => "anuncios",
+          "name" => "Anuncios (edición)",
           "description" => "Avisos"
         })
 
-      assert %{"data" => %{"name" => "anuncios", "description" => "Avisos"}} =
+      assert %{"data" => %{"name" => "Anuncios (edición)", "description" => "Avisos"}} =
                json_response(conn, 200)
 
       channel_id = ctx.channel.id
@@ -61,11 +73,11 @@ defmodule CoreWeb.ChannelControllerTest do
       assert_push "channel.updated", %{
         type: "channel.updated",
         version: 1,
-        payload: %{id: ^channel_id, name: "anuncios", description: "Avisos"}
+        payload: %{id: ^channel_id, name: "Anuncios (edición)", description: "Avisos"}
       }
 
       conn = get(ctx.member_conn, ~p"/api/v1/groups/#{ctx.group.id}/channels")
-      assert %{"data" => [%{"name" => "anuncios"}]} = json_response(conn, 200)
+      assert %{"data" => [%{"name" => "Anuncios (edición)"}]} = json_response(conn, 200)
     end
 
     test "does not notify members who cannot see the channel", ctx do
@@ -94,7 +106,7 @@ defmodule CoreWeb.ChannelControllerTest do
       conn = patch(ctx.admin_conn, channel_path(ctx), %{"name" => "random"})
       assert %{"type" => "/problems/conflict"} = json_response(conn, 409)
 
-      conn = patch(ctx.admin_conn, channel_path(ctx), %{"name" => "Nombre Inválido"})
+      conn = patch(ctx.admin_conn, channel_path(ctx), %{"name" => "Nombre / inválido"})
       assert %{"type" => "/problems/validation-error"} = json_response(conn, 422)
 
       conn = patch(ctx.admin_conn, channel_path(ctx), %{"name" => ""})

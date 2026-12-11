@@ -1,153 +1,110 @@
+import '../../utilities/app_errors.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/groups/groupRepository.dart';
 import '../../ViewModels/groups/invitationPanelViewModel.dart';
 
-class InvitationPanel extends StatefulWidget {
-  const InvitationPanel({
+class InviteCodeDialog extends StatefulWidget {
+  const InviteCodeDialog({
     super.key,
     required this.repository,
     required this.groupId,
-    required this.archived,
   });
+
   final GroupRepository repository;
   final String groupId;
-  final bool archived;
 
   @override
-  State<InvitationPanel> createState() => _InvitationPanelState();
+  State<InviteCodeDialog> createState() => _InviteCodeDialogState();
 }
 
-class _InvitationPanelState extends State<InvitationPanel> {
+class _InviteCodeDialogState extends State<InviteCodeDialog> {
+  late final _model = InvitationPanelViewModel(
+    widget.repository,
+    widget.groupId,
+  )..create();
+  String? _copyFeedback;
+
+  Future<void> _copy(String code) async {
+    String feedback;
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      feedback = 'Código copiado.';
+    } on PlatformException catch (failure, stack) {
+      feedback = AppErrors.message(
+        'invitations.copy',
+        failure,
+        stack,
+        'No se pudo copiar el código.',
+      );
+    } on MissingPluginException catch (failure, stack) {
+      AppErrors.record('invitations.copy', failure, stack);
+      feedback = 'El portapapeles no está disponible en este dispositivo.';
+    }
+    if (mounted) setState(() => _copyFeedback = feedback);
+  }
+
   @override
   void dispose() {
-    model.dispose();
+    _model.dispose();
     super.dispose();
   }
 
-  late final InvitationPanelViewModel model;
-
   @override
-  void initState() {
-    super.initState();
-    model = InvitationPanelViewModel(widget.repository, widget.groupId)
-      ..addListener(_refresh);
-    model.load();
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
-  int _seconds = 86400;
-  int _uses = 1;
-
-  Future<void> _revoke(Map<String, dynamic> row) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('¿Revocar la invitación?'),
-        content: const Text(
-          'Este código dejará de permitir nuevas incorporaciones.',
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) {
+      final code = _model.generatedCode;
+      return AlertDialog(
+        title: const Text('Invitar al grupo'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_model.busy)
+              const LinearProgressIndicator()
+            else if (_model.error case final error?)
+              Text(error)
+            else if (code != null) ...[
+              const Text(
+                'Comparte el código con quien quieras invitar. No caduca ni tiene límite de usos.',
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onLongPress: () => _copy(code),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    code,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _copyFeedback ?? 'Mantén presionado el código para copiarlo.',
+                ),
+              ),
+            ],
+          ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Revocar'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) return;
-    await model.revoke(row['id'] as String);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        if (model.busy) const LinearProgressIndicator(),
-        if (model.error != null)
-          Text(
-            model.error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: model.busy ? null : model.load,
-            child: const Text('Actualizar invitaciones'),
-          ),
-        ),
-        if (model.items != null && !widget.archived) ...[
-          DropdownButtonFormField<int>(
-            initialValue: _uses,
-            decoration: const InputDecoration(labelText: 'Usos máximos'),
-            items: const [
-              DropdownMenuItem(value: 1, child: Text('1 uso')),
-              DropdownMenuItem(value: 5, child: Text('5 usos')),
-              DropdownMenuItem(value: 10, child: Text('10 usos')),
-              DropdownMenuItem(value: 0, child: Text('Sin límite')),
-            ],
-            onChanged: model.busy ? null : (v) => setState(() => _uses = v!),
-          ),
-          DropdownButtonFormField<int>(
-            initialValue: _seconds,
-            decoration: const InputDecoration(labelText: 'Caduca en'),
-            items: const [
-              DropdownMenuItem(value: 3600, child: Text('1 hora')),
-              DropdownMenuItem(value: 86400, child: Text('1 día')),
-              DropdownMenuItem(value: 604800, child: Text('7 días')),
-              DropdownMenuItem(value: 2592000, child: Text('30 días')),
-            ],
-            onChanged: model.busy ? null : (v) => setState(() => _seconds = v!),
-          ),
-          FilledButton(
-            onPressed: model.busy ? null : () => model.create(_seconds, _uses),
-            child: const Text('Generar código'),
-          ),
-        ],
-        if (model.items?.isEmpty == true)
-          const Text('No hay invitaciones activas.'),
-        for (final row in model.items ?? <Map<String, dynamic>>[])
-          Card(
-            child: ListTile(
-              title: SelectableText(row['code'] as String),
-              subtitle: Text(
-                'Usos: ${row['uses']} / ${row['max_uses'] ?? 'sin límite'}',
-              ),
-              trailing: Wrap(
-                children: [
-                  IconButton(
-                    tooltip: 'Copiar código',
-                    icon: const Icon(Icons.copy),
-                    onPressed: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: row['code'] as String),
-                      );
-                      if (context.mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Código copiado.')),
-                        );
-                    },
-                  ),
-                  if (!widget.archived)
-                    IconButton(
-                      tooltip: 'Revocar invitación',
-                      icon: const Icon(Icons.block),
-                      onPressed: model.busy ? null : () => _revoke(row),
-                    ),
-                ],
-              ),
+          if (_model.error != null)
+            TextButton(
+              onPressed: _model.create,
+              child: const Text('Reintentar'),
             ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Listo'),
           ),
-      ],
-    );
-  }
+        ],
+      );
+    },
+  );
 }

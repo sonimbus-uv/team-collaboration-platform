@@ -1,8 +1,8 @@
 defmodule Core.Community.Invitation do
   @moduledoc """
   Invitación a un grupo (CU-10, CU-11). Es válida si no está revocada, no ha
-  caducado y le quedan usos (`max_uses` nulo = ilimitado). Caducidad de 1 h a
-  30 días, 7 días por defecto; de 1 a 100 usos (D-22).
+  caducado y le quedan usos (`max_uses` nulo = ilimitado). La caducidad es
+  opcional con `never_expires`; las invitaciones temporales duran de 1 h a 30 días.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -26,6 +26,7 @@ defmodule Core.Community.Invitation do
 
     # Duración solicitada en segundos; no se guarda.
     field :expires_in, :integer, virtual: true
+    field :never_expires, :boolean, virtual: true, default: false
   end
 
   @doc """
@@ -34,7 +35,7 @@ defmodule Core.Community.Invitation do
   """
   def create_changeset(invitation, attrs, now) do
     invitation
-    |> cast(attrs, [:expires_in, :max_uses])
+    |> cast(attrs, [:expires_in, :max_uses, :never_expires])
     |> validate_number(:expires_in,
       greater_than_or_equal_to: @min_expires_in,
       less_than_or_equal_to: @max_expires_in
@@ -49,16 +50,29 @@ defmodule Core.Community.Invitation do
 
   @doc "Indica si la invitación se puede usar en el instante `now`."
   def usable?(%__MODULE__{} = invitation, now) do
-    is_nil(invitation.revoked_at) and DateTime.compare(invitation.expires_at, now) == :gt and
+    is_nil(invitation.revoked_at) and
+      (is_nil(invitation.expires_at) or DateTime.compare(invitation.expires_at, now) == :gt) and
       (is_nil(invitation.max_uses) or invitation.uses < invitation.max_uses)
   end
 
   defp put_expiry(changeset, now) do
-    expires_in = get_field(changeset, :expires_in) || @default_expires_in
+    changeset = put_change(changeset, :created_at, now)
+    expires_in = get_field(changeset, :expires_in)
 
-    changeset
-    |> put_change(:created_at, now)
-    |> put_change(:expires_at, DateTime.add(now, expires_in, :second))
+    cond do
+      get_field(changeset, :never_expires) != true ->
+        put_change(
+          changeset,
+          :expires_at,
+          DateTime.add(now, expires_in || @default_expires_in, :second)
+        )
+
+      is_nil(expires_in) ->
+        put_change(changeset, :expires_at, nil)
+
+      true ->
+        add_error(changeset, :expires_in, "is incompatible with never_expires")
+    end
   end
 
   # 96 bits aleatorios: 16 caracteres base64url, sin relleno.

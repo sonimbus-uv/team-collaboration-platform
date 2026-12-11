@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../utilities/codeValidation.dart';
@@ -20,9 +22,7 @@ class RecoverPasswordViewModel extends ChangeNotifier {
   Future<bool> requestCode(String input) async {
     if (busy) return false;
     final email = input.trim();
-    if (!isValidEmailFormat(email)) {
-      return _invalid('Introduce un correo electrónico válido.');
-    }
+    if (emailError(email) case final message?) return _invalid(message);
     return _run(() async {
       _attempt = await _repository.requestRecovery(email);
       _email = email;
@@ -38,6 +38,10 @@ class RecoverPasswordViewModel extends ChangeNotifier {
     code = code.trim();
     if (!isValidAuthCode(code))
       return _invalid('Introduce el código de 8 dígitos.');
+    if (password.trim().isEmpty)
+      return _invalid('Escribe la nueva contraseña.');
+    if (confirmation.trim().isEmpty)
+      return _invalid('Confirma la nueva contraseña.');
     if (password != confirmation)
       return _invalid('Las contraseñas no coinciden.');
     if (!isValidAuthPassword(password))
@@ -80,6 +84,15 @@ class RecoverPasswordViewModel extends ChangeNotifier {
         _ => 'No se pudo completar la recuperación. Inténtalo de nuevo.',
       };
       return false;
+    } catch (failure, stack) {
+      return _invalid(
+        AppErrors.message(
+          'auth.recovery',
+          failure,
+          stack,
+          'No se pudo completar la recuperación.',
+        ),
+      );
     } finally {
       busy = false;
       if (!_disposed) notifyListeners();

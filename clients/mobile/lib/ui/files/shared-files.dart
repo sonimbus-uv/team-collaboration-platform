@@ -1,9 +1,15 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../ViewModels/files/sharedFilesViewModel.dart';
 import '../../data/files/channel_files_api.dart';
+import '../../data/groups/groupRepository.dart';
+import '../shell/workspace_widgets.dart';
+import '../groups/channel_details.dart';
 import '../text/text-channel.dart';
 import '../theme/app-theme-extension.dart';
 
@@ -13,11 +19,19 @@ class SharedFilesScreen extends StatefulWidget {
     required this.api,
     required this.groupId,
     required this.channels,
+    this.groupName,
+    this.canShare = true,
+    this.loadAvatars,
+    this.channelEditor,
   });
 
   final ChannelFilesApi api;
   final String? groupId;
   final List<Map<String, dynamic>> channels;
+  final String? groupName;
+  final bool canShare;
+  final GroupAvatarLoader? loadAvatars;
+  final SaveChannelDetails? Function(String channelId)? channelEditor;
 
   @override
   State<SharedFilesScreen> createState() => _SharedFilesScreenState();
@@ -26,6 +40,7 @@ class SharedFilesScreen extends StatefulWidget {
 class _SharedFilesScreenState extends State<SharedFilesScreen> {
   final TextEditingController _searchController = TextEditingController();
   late SharedFilesViewModel _model;
+  bool _filtersVisible = false;
 
   @override
   void initState() {
@@ -199,6 +214,16 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
                                       height: 176,
                                       fit: BoxFit.contain,
                                       cacheWidth: 720,
+                                      errorBuilder: (_, failure, stack) {
+                                        AppErrors.record(
+                                          'files.image',
+                                          failure,
+                                          stack ?? StackTrace.empty,
+                                        );
+                                        return const Text(
+                                          'La imagen no se puede mostrar.',
+                                        );
+                                      },
                                     ),
                                   );
                                 }
@@ -359,7 +384,20 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
                               api: widget.api,
                               channelId: channelId,
                               channelName: channelName,
+                              channelDescription:
+                                  widget.channels
+                                          .where(
+                                            (channel) =>
+                                                channel['id'] == channelId,
+                                          )
+                                          .firstOrNull?['description']
+                                      as String? ??
+                                  '',
+                              saveDetails: widget.channelEditor?.call(
+                                channelId,
+                              ),
                               aroundMessageId: entry['message_id'] as String,
+                              loadAvatars: widget.loadAvatars,
                             ),
                           ),
                         );
@@ -608,222 +646,138 @@ class _SharedFilesScreenState extends State<SharedFilesScreen> {
     );
   }
 
-  Widget _buildEmptyState(ColorScheme colorScheme) {
-    final filtered = _model.hasActiveFilters;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              filtered ? Icons.search_off : Icons.folder_open_outlined,
-              size: 48,
-              color: colorScheme.onSurfaceVariant,
+  Future<void> _addFile() async {
+    final groupId = widget.groupId;
+    final channels = _model.textChannels.toList();
+    if (channels.isEmpty) return;
+    final channel = channels.length == 1
+        ? channels.single
+        : await showDialog<Map<String, dynamic>>(
+            context: context,
+            builder: (dialog) => SimpleDialog(
+              title: const Text('¿En qué canal quieres compartirlo?'),
+              children: [
+                for (final channel in channels)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(dialog, channel),
+                    child: Text('# ${channel['name']}'),
+                  ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              filtered
-                  ? 'No hay archivos que coincidan'
-                  : 'No hay archivos compartidos',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              filtered
-                  ? 'Prueba con otros filtros o comparte un archivo desde un canal.'
-                  : 'Los archivos e imágenes que se compartan en este grupo aparecerán aquí.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            if (filtered) ...[
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: _clearAllFilters,
-                icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
-                label: const Text('Limpiar filtros'),
-              ),
-            ],
-          ],
+          );
+    if (!mounted || channel == null || groupId != widget.groupId) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => TextChannelView(
+          api: widget.api,
+          channelId: channel['id'] as String,
+          channelName: channel['name'] as String,
+          channelDescription: channel['description'] as String? ?? '',
+          saveDetails: widget.channelEditor?.call(channel['id'] as String),
+          pickAttachmentOnOpen: true,
+          loadAvatars: widget.loadAvatars,
         ),
       ),
     );
+    if (mounted && groupId == widget.groupId) await _model.load(reset: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final appColors = theme.extension<AppThemeColors>() ?? AppThemeColors.light;
+    final colors = theme.colorScheme;
+    final palette = theme.extension<AppThemeColors>() ?? AppThemeColors.light;
 
     if (_model.groupId == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            'Selecciona un grupo para ver sus archivos.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 15),
-          ),
-        ),
+      return const Center(
+        child: Text('Selecciona un grupo para ver sus archivos.'),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildFiltersSection(colorScheme, appColors),
-        Divider(height: 1, color: appColors.divider),
-        if (_model.loading) const LinearProgressIndicator(),
-        if (_model.error case final error?)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: appColors.errorBackground,
-            child: Row(
-              children: [
-                Icon(Icons.error_outline, color: colorScheme.error, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    error,
-                    style: TextStyle(color: colorScheme.error, fontSize: 13),
-                  ),
-                ),
+    return RefreshIndicator(
+      onRefresh: () => _model.load(reset: true),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          WorkspaceHeading(
+            group: widget.groupName,
+            title: 'Archivos compartidos',
+            description: 'Abre los documentos disponibles en este grupo.',
+          ),
+          const SizedBox(height: 16),
+          WorkspacePanel(
+            title: 'Documentos',
+            action: IconButton(
+              tooltip: _filtersVisible ? 'Ocultar filtros' : 'Filtrar archivos',
+              isSelected: _filtersVisible || _model.hasActiveFilters,
+              onPressed: () =>
+                  setState(() => _filtersVisible = !_filtersVisible),
+              icon: const Icon(Icons.filter_list),
+            ),
+            children: [
+              if (_filtersVisible) _buildFiltersSection(colors, palette),
+              if (_model.loading) const LinearProgressIndicator(),
+              if (_model.error case final error?) ...[
+                Text(error, style: TextStyle(color: colors.error)),
                 TextButton(
                   onPressed: _model.retry,
                   child: const Text('Reintentar'),
                 ),
               ],
-            ),
-          ),
-        Expanded(
-          child: _model.isEmptyState
-              ? _buildEmptyState(colorScheme)
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: _model.entries.length + (_model.hasMore ? 1 : 0),
-                  separatorBuilder: (_, _) =>
-                      Divider(height: 1, color: appColors.divider),
-                  itemBuilder: (context, index) {
-                    if (index == _model.entries.length) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        child: OutlinedButton(
-                          onPressed: _model.loadMore,
-                          child: const Text('Ver más archivos'),
-                        ),
-                      );
-                    }
-                    final entry = _model.entries[index];
-                    final fileId = entry['file_id'] as String;
-                    final filename = entry['filename'] as String;
-                    final mediaType = entry['media_type'] as String;
-                    final sizeLabel = SharedFilesViewModel.formatFileSize(
-                      entry['size_bytes'] as int,
-                    );
-                    final sharedAt = SharedFilesViewModel.formatSharedAt(
-                      entry['shared_at'] as String?,
-                    );
-                    final channelName = _model.channelName(
-                      entry['channel_id'] as String,
-                    );
-                    final typeLabel = SharedFilesViewModel.shortTypeLabel(
-                      mediaType,
-                    );
-                    final downloading = _model.isDownloading(fileId);
-
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      leading: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: appColors.selectedItem,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          _iconForType(mediaType),
-                          color: colorScheme.primary,
-                        ),
-                      ),
-                      title: Text(
-                        filename,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: appColors.highlight,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: appColors.divider),
-                              ),
-                              child: Text(
-                                typeLabel,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              sharedAt.isEmpty
-                                  ? '# $channelName · $sizeLabel'
-                                  : '# $channelName · $sizeLabel · $sharedAt',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      trailing: downloading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              Icons.chevron_right,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                      onTap: () => _open(entry),
-                    );
-                  },
+              if (_model.isEmptyState)
+                Text(
+                  _model.hasActiveFilters
+                      ? 'No hay archivos con los filtros seleccionados.'
+                      : 'Todavía no se han compartido archivos.',
                 ),
-        ),
-      ],
+              for (final entry in _model.entries) _fileRow(entry),
+              if (_model.hasMore)
+                TextButton(
+                  onPressed: _model.loading ? null : _model.loadMore,
+                  child: const Text('Ver más archivos'),
+                ),
+              if (widget.canShare &&
+                  !kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android &&
+                  _model.textChannels.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: OutlinedButton.icon(
+                      onPressed: _addFile,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Añadir archivo'),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fileRow(Map<String, dynamic> entry) {
+    final fileId = entry['file_id'] as String;
+    final mediaType = entry['media_type'] as String;
+    final channel = _model.channelName(entry['channel_id'] as String);
+    final size = SharedFilesViewModel.formatFileSize(
+      entry['size_bytes'] as int,
+    );
+    return WorkspaceRow(
+      icon: _iconForType(mediaType),
+      title: entry['filename'] as String,
+      subtitle: '# $channel · $size',
+      trailing: _model.isDownloading(fileId)
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : null,
+      onTap: () => _open(entry),
     );
   }
 }
