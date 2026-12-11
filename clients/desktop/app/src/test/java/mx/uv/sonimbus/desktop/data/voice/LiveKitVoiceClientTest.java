@@ -201,6 +201,20 @@ class LiveKitVoiceClientTest {
     }
 
     @Test
+    void duplicateIdentityEndsTheSessionAsReplaced() throws Exception {
+        client.connect(CREDENTIALS);
+        RoomListener events = roomListener();
+
+        events.onDisconnected(room, DisconnectReason.DUPLICATE_IDENTITY);
+
+        assertEquals(VoiceState.REPLACED, client.state());
+        verify(rtc, times(1)).shutdown();
+        assertTrue(client.participants().isEmpty());
+        events.onError(room, new RuntimeException("late"));
+        assertEquals(VoiceState.REPLACED, client.state());
+    }
+
+    @Test
     void eventsAfterDisconnectAreIgnored() throws Exception {
         client.connect(CREDENTIALS);
         RoomListener events = roomListener();
