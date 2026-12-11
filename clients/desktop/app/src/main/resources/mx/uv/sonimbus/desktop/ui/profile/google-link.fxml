@@ -5,6 +5,8 @@
 <?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
@@ -26,18 +28,24 @@
             minWidth="0" maxWidth="1.7976931348623157E308" HBox.hgrow="ALWAYS"/>
     </HBox>
     <VBox fx:id="googleReauthenticationBox" visible="false" managed="false" spacing="6">
-        <Label text="Confirma tu contraseña de Sonimbus" labelFor="$googlePasswordField"
-            styleClass="field-label"/>
-        <HBox spacing="8">
-            <StackPane HBox.hgrow="ALWAYS">
-                <PasswordField fx:id="googlePasswordField" accessibleText="Contraseña para vincular Google"/>
-                <TextField fx:id="googlePasswordVisibleField" visible="false" managed="false"
-                    accessibleText="Contraseña de confirmación visible"/>
-            </StackPane>
-            <ToggleButton fx:id="showGooglePasswordToggle" text="Mostrar"
-                accessibleText="Mostrar contraseña de confirmación" styleClass="button-secondary"
-                onAction="#onToggleGooglePasswordVisibility"/>
-        </HBox>
+        <GridPane vgap="6">
+            <columnConstraints>
+                <ColumnConstraints hgrow="ALWAYS"/>
+            </columnConstraints>
+
+            <HBox spacing="8" GridPane.rowIndex="1">
+                <StackPane HBox.hgrow="ALWAYS">
+                    <PasswordField fx:id="googlePasswordField" accessibleText="Contraseña para vincular Google"/>
+                    <TextField fx:id="googlePasswordVisibleField" visible="false" managed="false"
+                        accessibleText="Contraseña de confirmación visible"/>
+                </StackPane>
+                <ToggleButton fx:id="showGooglePasswordToggle" text="Mostrar"
+                    accessibleText="Mostrar contraseña de confirmación" styleClass="button-secondary"
+                    onAction="#onToggleGooglePasswordVisibility"/>
+            </HBox>
+            <Label text="Confirma tu contraseña de Sonimbus" labelFor="$googlePasswordField"
+                styleClass="field-label" GridPane.rowIndex="0"/>
+        </GridPane>
     </VBox>
     <Button fx:id="linkGoogleButton" text="Comprobando vinculación…" styleClass="button-primary"
         onAction="#onLinkGoogle"/>
