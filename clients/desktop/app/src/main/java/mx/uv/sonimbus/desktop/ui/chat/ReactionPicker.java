@@ -5,7 +5,6 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.CustomMenuItem;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 
@@ -17,7 +16,7 @@ final class ReactionPicker {
     private ReactionPicker() {
     }
 
-    static void show(Node anchor, double screenX, double screenY, Consumer<String> onSelect, Runnable onOther) {
+    static void show(Node anchor, double screenX, double screenY, Consumer<String> onSelect) {
         ContextMenu popup = new ContextMenu();
         GridPane grid = new GridPane();
         grid.getStyleClass().add("reaction-picker-grid");
@@ -36,9 +35,7 @@ final class ReactionPicker {
             });
             grid.add(button, index % COLUMNS, index / COLUMNS);
         }
-        MenuItem other = new MenuItem("Usar otro emoji…");
-        other.setOnAction(event -> onOther.run());
-        popup.getItems().setAll(new CustomMenuItem(grid, false), other);
+        popup.getItems().add(new CustomMenuItem(grid, false));
         popup.show(anchor, screenX, screenY);
     }
 }
