@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show StringCharacters;
+import '../../utilities/input_validation.dart';
 
 import '../../data/groups/groupRepository.dart';
 import '../../data/groups/groupApiClient.dart';
@@ -11,10 +11,10 @@ class CreateGroupViewModel extends GroupOperationViewModel {
     Map<String, dynamic>? group;
     await run(
       () async {
-        if (name.trim().characters.length < 2)
-          throw const GroupFailure(
-            'Escribe al menos 2 caracteres para el nombre.',
-          );
+        final validation =
+            textError(name, field: 'Nombre del grupo', min: 2, max: 100) ??
+            textError(description, field: 'Descripción', max: 500);
+        if (validation != null) throw GroupFailure(validation);
         group = await _repository.createGroup(name.trim(), description.trim());
       },
       'No se pudo confirmar la creación. Revisa el listado antes de reintentar.',

@@ -59,12 +59,14 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
         title: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Unirse a un grupo',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-                color: colorScheme.onSurface,
+            Flexible(
+              child: Text(
+                'Unirse a un grupo',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: colorScheme.onSurface,
+                ),
               ),
             ),
             IconButton(

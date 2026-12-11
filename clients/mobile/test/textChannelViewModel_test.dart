@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/ViewModels/text/textChannelViewModel.dart';
 import 'package:mobile/data/files/channel_files_api.dart';
+import 'package:mobile/ui/text/text-channel.dart';
+import 'package:mobile/ui/theme/app-theme.dart';
 
 typedef Row = Map<String, dynamic>;
 
@@ -135,6 +138,79 @@ class Session extends Fake implements ChatChannel {
 }
 
 void main() {
+  testWidgets('el chat vacío abre la ficha y permite empezar a escribir', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: TextChannelView(
+          api: ChatServer(),
+          channelId: 'general',
+          channelDescription: '',
+          saveDetails: (_, _) async => null,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Todavía no hay mensajes'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    final info = find.widgetWithIcon(IconButton, Icons.info_outline);
+    await tester.tap(info);
+    await tester.pumpAndSettle();
+    expect(find.text('Sin descripción.'), findsOneWidget);
+    expect(find.text('Editar canal'), findsOneWidget);
+    await tester.tap(find.text('Añadir descripción'));
+    await tester.pumpAndSettle();
+    final description = tester.widget<TextField>(find.byType(TextField).last);
+    expect(description.autofocus, isTrue);
+    await tester.tap(find.byTooltip('Cerrar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Escribir mensaje'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus,
+      isTrue,
+    );
+  });
+  testWidgets(
+    'el chat usa el avatar del autor y mantiene una inicial como alternativa',
+    (tester) async {
+      final server = ChatServer()
+        ..rows.addAll([
+          {
+            'id': 'one',
+            'author': {'id': 'B', 'display_name': 'Ana'},
+            'content': 'Hola',
+          },
+          {
+            'id': 'two',
+            'author_id': 'C',
+            'author': {'id': 'C', 'display_name': 'Beatriz'},
+            'content': 'Buenos días',
+          },
+        ]);
+      final avatars = Completer<Map<String, String>>();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: TextChannelView(
+            api: server,
+            channelId: 'general',
+            loadAvatars: () => avatars.future,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('A'), findsOneWidget);
+      expect(find.text('B'), findsOneWidget);
+      avatars.complete({'B': 'wave'});
+      await tester.pumpAndSettle();
+      expect(find.text('🌊'), findsOneWidget);
+      expect(find.text('A'), findsNothing);
+      expect(find.text('B'), findsOneWidget);
+    },
+  );
   testWidgets(
     'reconecta, recupera los mensajes omitidos una sola vez y cancela el reintento al salir',
     (tester) async {

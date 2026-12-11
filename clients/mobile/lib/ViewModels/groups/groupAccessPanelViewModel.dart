@@ -1,4 +1,8 @@
+import '../../utilities/input_validation.dart';
+
+import '../../data/groups/groupApiClient.dart';
 import '../../data/groups/groupRepository.dart';
+import '../../data/groups/group_permissions.dart';
 import 'groupOperationViewModel.dart';
 
 class GroupAccessPanelViewModel extends GroupOperationViewModel {
@@ -6,30 +10,27 @@ class GroupAccessPanelViewModel extends GroupOperationViewModel {
   final GroupRepository _repository;
   final String groupId;
   final bool moderation;
-  List<Map<String, dynamic>> members = [], roleRows = [], bans = [];
-  String myRole = '', query = '';
-  bool writable = false, ready = false;
+  List<Map<String, dynamic>> members = [], bans = [];
+  String query = '';
+  GroupPermissions? _permissions;
+  bool ready = false;
   static const _fallback =
       'No se pudo confirmar la operación. Actualiza los datos.';
-  bool can(String permission) => roleRows.any(
-    (row) => row['role'] == myRole && row['permissions'][permission] == true,
-  );
-  bool get editable => writable && !busy;
-  bool canEditPermission(String permission) =>
-      editable &&
-      can('manage_roles') &&
-      !{'manage_roles', 'manage_group'}.contains(permission);
-  bool canModerate(String role) {
-    const ranks = {'member': 0, 'moderator': 1, 'admin': 2};
-    return editable &&
-        can('moderate') &&
-        (ranks[myRole] ?? -1) > (ranks[role] ?? 3);
-  }
+  bool get canViewModeration => _permissions?.canModerate == true;
+  bool get canModifyModeration =>
+      canViewModeration && _permissions?.archived == false && !busy;
+  bool canModerate(String? role) =>
+      canModifyModeration && _permissions!.outranks(role);
+
+  bool canChangeRole(String? role) =>
+      !busy &&
+      _permissions?.canManageRoles == true &&
+      _permissions!.outranks(role);
 
   String name(Map<String, dynamic> person) =>
       person['display_name'] as String? ?? person['user_id'] as String;
   void filter(String value) {
-    query = value;
+    query = value.trim();
     changed();
   }
 
@@ -43,35 +44,62 @@ class GroupAccessPanelViewModel extends GroupOperationViewModel {
     final api = _repository, id = groupId;
     final detail = await api.group(id);
     final roles = await api.roles(id);
-    final role = detail['role'] as String;
-    final moderate = roles.any(
-      (r) => r['role'] == role && r['permissions']['moderate'] == true,
-    );
-    final members = !moderation || moderate
+    final permissions = GroupPermissions(detail, roles);
+    final members = !moderation || permissions.canModerate
         ? await api.members(id)
         : <Map<String, dynamic>>[];
-    final bans = moderation && moderate
+    final bans = moderation && permissions.canModerate
         ? await api.bans(id)
         : <Map<String, dynamic>>[];
 
-    myRole = role;
-    writable = detail['archived_at'] == null;
+    _permissions = permissions;
     this.members = members;
-    roleRows = roles;
     this.bans = bans;
     ready = true;
   }, _fallback);
-  Future<bool> changeRole(String userId, String role) =>
-      run(() => _repository.changeMemberRole(groupId, userId, role), _fallback);
-  Future<bool> moderateMember(String userId, bool ban, String reason) => run(
-    () => _repository.moderateMember(groupId, userId, ban: ban, reason: reason),
-    _fallback,
-  );
-  Future<bool> setPermission(String role, String permission, bool enabled) =>
-      run(
-        () => _repository.setRolePermission(groupId, role, permission, enabled),
-        _fallback,
+  Future<bool> changeRole(String userId, String role) {
+    final member = members
+        .where((person) => person['user_id'] == userId)
+        .firstOrNull;
+    if (member == null ||
+        !canChangeRole(member['role'] as String?) ||
+        member['role'] == role) {
+      return Future.value(false);
+    }
+    return run(() async {
+      members = await _repository.members(groupId);
+      final current = members
+          .where((person) => person['user_id'] == userId)
+          .firstOrNull;
+      if (current == null ||
+          !_permissions!.outranks(current['role'] as String?)) {
+        throw const GroupFailure(
+          'Solo puedes cambiar el rol de un integrante con un rol inferior.',
+        );
+      }
+      if (current['role'] != role)
+        await _repository.changeMemberRole(groupId, userId, role);
+    }, _fallback);
+  }
+
+  Future<bool> moderateMember(String userId, bool ban, String reason) {
+    final target = members
+        .where((person) => person['user_id'] == userId)
+        .firstOrNull;
+    if (!canModerate(target?['role'] as String?)) return Future.value(false);
+    return run(() async {
+      final validation = textError(reason, field: 'Motivo', max: 500);
+      if (validation != null) throw GroupFailure(validation);
+      await _repository.moderateMember(
+        groupId,
+        userId,
+        ban: ban,
+        reason: reason.trim(),
       );
-  Future<bool> unban(String userId) =>
-      run(() => _repository.unbanMember(groupId, userId), _fallback);
+    }, _fallback);
+  }
+
+  Future<bool> unban(String userId) => canModifyModeration
+      ? run(() => _repository.unbanMember(groupId, userId), _fallback)
+      : Future.value(false);
 }

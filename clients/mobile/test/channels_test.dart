@@ -87,19 +87,14 @@ void main() {
       final vm = ChannelsViewModel(core.repository, 'g');
       addTearDown(vm.dispose);
       await vm.load();
-      Future<bool> save(String name, {String? id}) => vm.save(
-        id: id,
-        name: name,
-        description: 'Equipo',
-        type: 'voice',
-        minRole: 'moderator',
-      );
-      expect(await save('Nombre inválido'), false);
+      Future<bool> save(String name, {String? id}) =>
+          vm.save(id: id, name: name, description: 'Equipo', type: 'voice');
+      expect(await save('Nombre / inválido'), false);
       expect(core.requests.where((r) => r.method == 'POST'), isEmpty);
-      expect(await save('sala'), true);
+      expect(await save('Sala de voz'), true);
       expect(core.rows.single['type'], 'voice');
-      expect(core.rows.single['min_role'], 'moderator');
-      expect(await save('sala'), false);
+      expect(core.rows.single['min_role'], 'member');
+      expect(await save('Sala de voz'), false);
       expect(vm.error, contains('Ya existe'));
       expect(await save('audio', id: 'c'), true);
       await vm.load();
@@ -108,6 +103,47 @@ void main() {
       expect(vm.channels, isEmpty);
     },
   );
+  for (final type in ['text', 'voice']) {
+    testWidgets(
+      'el botón fija el tipo $type y el canal queda abierto a miembros',
+      (tester) async {
+        final core = _Core();
+        final model = ChannelsViewModel(core.repository, 'g');
+        addTearDown(model.dispose);
+        await model.load();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showChannelEditor(
+                    context,
+                    model: model,
+                    initialType: type,
+                  ),
+                  child: const Text('Abrir'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Abrir'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextFormField), findsNWidgets(2));
+        expect(find.text('Tipo de canal'), findsNothing);
+        expect(find.text('Rol mínimo'), findsNothing);
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'Sala del grupo',
+        );
+        await tester.tap(find.text('Crear'));
+        await tester.pumpAndSettle();
+        expect(core.rows.single['type'], type);
+        expect(core.rows.single['min_role'], 'member');
+        expect(core.rows.single['description'], '');
+      },
+    );
+  }
   for (final archived in [true, false]) {
     testWidgets(
       archived

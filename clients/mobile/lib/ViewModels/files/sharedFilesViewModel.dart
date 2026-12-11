@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -162,10 +164,14 @@ class SharedFilesViewModel extends ChangeNotifier {
       if (!_disposed && request == _request) {
         _error = failure.message;
       }
-    } catch (_) {
-      if (!_disposed && request == _request) {
-        _error = 'No se pudieron cargar los archivos.';
-      }
+    } catch (failure, stack) {
+      final message = AppErrors.message(
+        'files.list',
+        failure,
+        stack,
+        'No se pudieron cargar los archivos.',
+      );
+      if (!_disposed && request == _request) _error = message;
     } finally {
       if (!_disposed && request == _request) {
         _loading = false;
@@ -241,6 +247,15 @@ class SharedFilesViewModel extends ChangeNotifier {
         );
       }
       rethrow;
+    } catch (failure, stack) {
+      throw FilesFailure(
+        AppErrors.message(
+          'files.preview',
+          failure,
+          stack,
+          'No se pudo cargar la vista previa.',
+        ),
+      );
     }
   }
 
@@ -267,9 +282,14 @@ class SharedFilesViewModel extends ChangeNotifier {
         );
       }
       return FileDownloadResult(errorMessage: failure.message);
-    } catch (_) {
-      return const FileDownloadResult(
-        errorMessage: 'No se pudo descargar el archivo.',
+    } catch (failure, stack) {
+      return FileDownloadResult(
+        errorMessage: AppErrors.message(
+          'files.download',
+          failure,
+          stack,
+          'No se pudo descargar el archivo.',
+        ),
       );
     } finally {
       _downloadingFiles.remove(fileId);

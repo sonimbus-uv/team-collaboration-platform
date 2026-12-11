@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -7,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/reports/reportModels.dart';
 import '../../data/reports/reportsRepository.dart';
 import '../../data/reports/reportsApiClient.dart';
+import '../../data/groups/groupApiClient.dart';
 
 class ReportsViewModel extends ChangeNotifier {
   ReportsViewModel(this.groupId, this._checkAccess, this._repository) {
@@ -49,20 +52,31 @@ class ReportsViewModel extends ChangeNotifier {
           'reporte-${copy.kind}-${report.startDate}-${report.endDate}.${format.name}';
       final saved = await _repository.saveDocument(bytes, filename, format);
       return revision == _revision ? saved : null;
-    } on ReportsHttpException catch (e) {
+    } on ReportsHttpException catch (e, stack) {
+      final reference = e.statusCode >= 500
+          ? AppErrors.record('reports.export', e, stack)
+          : null;
       if (revision == _revision) {
         _copyRejected = e.problem == '/problems/invalid-report-snapshot';
         if (e.statusCode == 401 || e.statusCode == 403) {
           exportError = 'Ya no tienes permiso para exportar este reporte.';
+        } else if (reference != null) {
+          exportError =
+              'El servicio de reportes no está disponible. Intenta exportar de nuevo. Ref. $reference';
         } else {
           exportError = _copyRejected
               ? 'Actualiza la consulta para exportar este reporte.'
               : 'No se pudo exportar el reporte.';
         }
       }
-    } catch (_) {
-      if (revision == _revision)
-        exportError = 'No se pudo guardar el reporte. Intenta de nuevo.';
+    } catch (failure, stack) {
+      final message = AppErrors.message(
+        'reports.export',
+        failure,
+        stack,
+        'No se pudo guardar el reporte.',
+      );
+      if (revision == _revision) exportError = message;
     } finally {
       if (revision == _revision) {
         exporting = false;
@@ -141,7 +155,15 @@ class ReportsViewModel extends ChangeNotifier {
         endDate,
       );
       if (revision == _revision) result = report;
-    } on ReportsHttpException catch (e) {
+    } on GroupFailure catch (failure) {
+      if (revision == _revision) {
+        canRetry = failure.retryable;
+        error = failure.message;
+      }
+    } on ReportsHttpException catch (e, stack) {
+      final reference = e.statusCode >= 500
+          ? AppErrors.record('reports.query', e, stack)
+          : null;
       if (revision == _revision) {
         canRetry =
             e.statusCode >= 500 || e.statusCode == 429 || e.statusCode == 408;
@@ -150,10 +172,13 @@ class ReportsViewModel extends ChangeNotifier {
           403 => 'Tu rol no permite consultar estos reportes.',
           400 => 'Revisa el grupo y el periodo de consulta.',
           429 => 'Demasiadas consultas. Espera un momento antes de reintentar.',
-          _ => 'Reports no está disponible.',
+          _ when reference != null =>
+            'El servicio de reportes no está disponible. Inténtalo de nuevo. Ref. $reference',
+          _ => 'No se pudo consultar el reporte.',
         };
       }
-    } catch (failure) {
+    } catch (failure, stack) {
+      AppErrors.record('reports.query', failure, stack);
       if (revision == _revision) {
         canRetry =
             failure is TimeoutException ||
@@ -163,7 +188,8 @@ class ReportsViewModel extends ChangeNotifier {
           TimeoutException() => 'Se agotó el tiempo de espera de la consulta.',
           SocketException() || http.ClientException() =>
             'No se pudo conectar. Comprueba tu conexión.',
-          FormatException() => 'Reports devolvió una respuesta inválida.',
+          FormatException() =>
+            'La respuesta del reporte no es válida. Actualiza la consulta.',
           _ => 'No se pudo consultar el reporte.',
         };
       }

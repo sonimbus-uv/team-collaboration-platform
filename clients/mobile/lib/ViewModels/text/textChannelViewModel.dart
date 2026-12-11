@@ -1,3 +1,6 @@
+import '../../utilities/app_errors.dart';
+import '../../utilities/input_validation.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -74,8 +77,8 @@ class TextChannelViewModel extends ChangeNotifier {
         }
       }
       cursor = page.next;
-    } catch (error) {
-      _showFailure(error);
+    } catch (error, stack) {
+      _showFailure('chat.history', error, stack);
     } finally {
       loadingOlder = false;
       if (_active) {
@@ -97,17 +100,32 @@ class TextChannelViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       await action(await _connect());
-    } catch (error) {
+    } catch (error, stack) {
       if (error is TimeoutException) needsReload = true;
-      _showFailure(error);
+      _showFailure('chat.update', error, stack);
     } finally {
       busy.remove(id);
       if (_active) notifyListeners();
     }
   }
 
-  Future<void> edit(String id, String text) =>
-      _change(id, (c) => c.edit(id, text.trim()));
+  static const maxMessageLength = 4000;
+
+  Future<void> edit(String id, String text) async {
+    final validation = textError(
+      text,
+      field: 'Mensaje',
+      min: 1,
+      max: maxMessageLength,
+    );
+    if (validation != null) {
+      notice = validation;
+      if (_active) notifyListeners();
+      return;
+    }
+    await _change(id, (c) => c.edit(id, text.trim()));
+  }
+
   Future<void> delete(String id) => _change(id, (c) => c.delete(id));
   Future<void> react(String id, String emoji) =>
       _change(id, (c) => c.react(id, emoji));
@@ -164,10 +182,10 @@ class TextChannelViewModel extends ChangeNotifier {
         _accept(message, publish: false);
       }
       if (_connection?.connected == true) _retrySeconds = 1;
-    } catch (error) {
+    } catch (error, stack) {
       needsReload = true;
       if (_transient(error)) _scheduleReconnect();
-      _showFailure(error);
+      _showFailure('chat.load', error, stack);
     } finally {
       if (_active) {
         for (final data in _liveDuringLoad) {
@@ -227,6 +245,19 @@ class TextChannelViewModel extends ChangeNotifier {
     bool prepend = false,
   }) {
     if (!_active) return;
+    try {
+      _applyMessage(data, prepend: prepend);
+    } on TypeError catch (failure, stack) {
+      AppErrors.record('chat.message-payload', failure, stack);
+      return;
+    } on FormatException catch (failure, stack) {
+      AppErrors.record('chat.message-payload', failure, stack);
+      return;
+    }
+    if (publish) notifyListeners();
+  }
+
+  void _applyMessage(Map<String, dynamic> data, {required bool prepend}) {
     if (data['message_id'] case final String messageId) {
       final index = messages.indexWhere((m) => m.id == messageId);
       if (index < 0 || messages[index].deleted) return;
@@ -238,7 +269,6 @@ class TextChannelViewModel extends ChangeNotifier {
       } else {
         totals[emoji] = count;
       }
-      if (publish) notifyListeners();
       return;
     }
     final id = data['id'];
@@ -252,21 +282,25 @@ class TextChannelViewModel extends ChangeNotifier {
     if (data['deleted'] == true &&
         index < 0 &&
         !data.containsKey('created_at')) {
-      if (publish) notifyListeners();
       return;
     }
     final author = data['author'];
     final date = DateTime.tryParse(data['created_at'] as String? ?? '')
         ?.toLocal();
     final previous = index < 0 ? null : messages[index];
+    final authorId =
+        data['author_id'] as String? ??
+        (author is Map ? author['id'] as String? : null) ??
+        previous?.authorId;
     final message = ChatMessage(
       id: id,
+      authorId: authorId,
       author: author is Map
           ? (author['display_name'] as String? ?? 'Usuario')
           : previous?.author ?? 'Usuario',
-      isSelf: data['author_id'] == null
+      isSelf: authorId == null
           ? previous?.isSelf ?? false
-          : data['author_id'] == _accountId,
+          : authorId == _accountId,
       deleted: data['deleted'] == true,
       reactions: {
         if (data['deleted'] != true)
@@ -288,7 +322,6 @@ class TextChannelViewModel extends ChangeNotifier {
     } else {
       messages[index] = message;
     }
-    if (publish) notifyListeners();
   }
 
   @override
@@ -303,7 +336,18 @@ class TextChannelViewModel extends ChangeNotifier {
   Future<bool> send(String draft) async {
     final trimmed = draft.trim();
     final attachment = this.attachment;
-    if (sending || (trimmed.isEmpty && attachment == null)) return false;
+    if (sending || !_active) return false;
+    final validation = textError(
+      trimmed,
+      field: 'Mensaje',
+      min: attachment == null ? 1 : 0,
+      max: maxMessageLength,
+    );
+    if (validation != null) {
+      notice = validation;
+      notifyListeners();
+      return false;
+    }
     sending = true;
     notice = null;
     notifyListeners();
@@ -326,14 +370,14 @@ class TextChannelViewModel extends ChangeNotifier {
       cancelReply();
       clearAttachment();
       return true;
-    } catch (error) {
+    } catch (error, stack) {
       if (error is TimeoutException) {
         final connection = _connection;
         _connection = null;
         _scheduleReconnect();
         if (connection != null) unawaited(connection.close());
       }
-      _showFailure(error);
+      _showFailure('chat.send', error, stack);
       return false;
     } finally {
       sending = false;
@@ -348,8 +392,8 @@ class TextChannelViewModel extends ChangeNotifier {
       clearAttachment();
       attachment = selected;
       notifyListeners();
-    } catch (error) {
-      _showFailure(error);
+    } catch (error, stack) {
+      _showFailure('chat.pick-file', error, stack);
     }
   }
 
@@ -369,8 +413,8 @@ class TextChannelViewModel extends ChangeNotifier {
       if (!_active) return null;
       final saved = await api.save(file);
       return saved ? file.name : null;
-    } catch (error) {
-      _showFailure(error);
+    } catch (error, stack) {
+      _showFailure('chat.download', error, stack);
       return null;
     } finally {
       downloadingFiles.remove(fileId);
@@ -378,14 +422,16 @@ class TextChannelViewModel extends ChangeNotifier {
     }
   }
 
-  void _showFailure(Object error) {
+  void _showFailure(String operation, Object error, StackTrace stack) {
+    final message = error is FilesFailure
+        ? error.message
+        : AppErrors.message(
+            operation,
+            error,
+            stack,
+            'No se pudo completar la operación del chat.',
+          );
     if (!_active) return;
-    final message = switch (error) {
-      FilesFailure(:final message) => message,
-      TimeoutException() => 'La operación tardó demasiado. Puedes reintentar.',
-      _ => 'No se pudo completar la operación. Puedes reintentar.',
-    };
-    debugPrint('Sonimbus chat: ${error.runtimeType}');
     notice = message;
     notifyListeners();
   }
@@ -404,6 +450,7 @@ class ChatMessage {
   final String id;
   final String? fileId;
   final String author;
+  final String? authorId;
   final DateTime? time;
   final String text;
   final bool isSelf;
@@ -416,6 +463,7 @@ class ChatMessage {
     required this.id,
     this.fileId,
     required this.author,
+    this.authorId,
     required this.time,
     required this.text,
     this.isSelf = false,
