@@ -58,6 +58,7 @@ import mx.uv.sonimbus.desktop.ui.navigation.ViewManager;
 import mx.uv.sonimbus.desktop.ui.profile.ProfileParams;
 import mx.uv.sonimbus.desktop.ui.voice.VoiceActions;
 import mx.uv.sonimbus.desktop.ui.voice.VoiceChannelParams;
+import mx.uv.sonimbus.desktop.ui.voice.VoiceMessages;
 
 public class MainController implements Navigable, ContentHost {
 
@@ -76,7 +77,12 @@ public class MainController implements Navigable, ContentHost {
     private final VoiceListener callListener = new VoiceListener() {
         @Override
         public void stateChanged(VoiceState state) {
-            MainController.this.tasks.onUi(MainController.this::updateCallButton);
+            MainController.this.tasks.onUi(() -> {
+                updateCallButton();
+                if (state == VoiceState.REPLACED && !showingVoiceChannel && !detached) {
+                    Dialogs.showInfo(groupPanel, "Llamada", VoiceMessages.REPLACED);
+                }
+            });
         }
     };
     private String callChannelName = "";
