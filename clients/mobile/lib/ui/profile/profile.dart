@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 
-import 'contact-email.dart';
-import 'visibleProfile.dart';
-import '../../data/groups/groupRepository.dart';
-
+import '../../ViewModels/profile/contactEmailViewModel.dart';
 import '../../ViewModels/profile/profileViewModel.dart';
 import '../../data/auth/authRepository.dart';
+import '../shell/workspace_widgets.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
+import 'change_password.dart';
+import 'contact-email.dart';
+import 'profile_avatar.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.repository, this.core});
+  const ProfileScreen({
+    super.key,
+    required this.repository,
+    this.embedded = false,
+  });
   final AuthRepository repository;
-  final GroupRepository? core;
+  final bool embedded;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -20,33 +25,22 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late final _model = ProfileViewModel(widget.repository);
+  late final _contact = ContactEmailViewModel(widget.repository);
+  late final _details = Listenable.merge([_model, _contact]);
 
   // Controladores de texto
   final _linkPassword = TextEditingController();
   final _nameController = TextEditingController();
-  final _currentPasswordController = TextEditingController();
-  final _newPasswordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
 
   // Estados visuales
-  static const _avatars = <(String?, String, String)>[
-    (null, 'Sin avatar', '●'),
-    ('sun', 'Sol', '☀'),
-    ('mountain', 'Montaña', '⛰'),
-    ('wave', 'Ola', '🌊'),
-    ('leaf', 'Hoja', '🍃'),
-    ('moon', 'Luna', '☾'),
-    ('star', 'Estrella', '★'),
-  ];
   String? _selectedAvatar;
-  bool _obscureCurrentPwd = true;
-  bool _obscureNewPwd = true;
-  bool _obscureConfirmPwd = true;
+  bool _editingProfile = false;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _contact.load();
   }
 
   Future<void> _loadProfile() async {
@@ -55,8 +49,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _saveProfile() async {
-    final saved = await _model.saveProfile(_nameController.text, _selectedAvatar);
-    if (saved && mounted) setState(_restoreProfileFields);
+    final saved = await _model.saveProfile(
+      _nameController.text,
+      _selectedAvatar,
+    );
+    if (saved && mounted) {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _editingProfile = false;
+        _restoreProfileFields();
+      });
+    }
+  }
+
+  void _setEditing(bool editing) {
+    if (!editing) FocusScope.of(context).unfocus();
+    _model.clearProfileMessage();
+    setState(() {
+      _restoreProfileFields();
+      _editingProfile = editing;
+    });
+  }
+
+  Future<void> _openContactEmail() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ContactEmailScreen(repository: widget.repository),
+      ),
+    );
+    if (mounted) await _contact.load();
   }
 
   void _restoreProfileFields() {
@@ -68,10 +90,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _linkPassword.dispose();
     _model.dispose();
+    _contact.dispose();
     _nameController.dispose();
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -153,455 +173,267 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final appColors = theme.extension<AppThemeColors>()!;
+    final colors = theme.colorScheme;
+    final palette = theme.extension<AppThemeColors>()!;
 
     return ListenableBuilder(
-      listenable: _model,
-      builder: (context, _) => PopScope(
-        canPop: !_model.changingPassword && !_model.connectionsBusy,
-        child: AbsorbPointer(
-          absorbing: _model.changingPassword || _model.connectionsBusy,
-          child: Scaffold(
-            appBar: AppBar(
-              backgroundColor: colorScheme.surface,
-              foregroundColor: colorScheme.onSurface,
-              elevation: 0,
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Divider(height: 1, color: appColors.divider),
+      listenable: _details,
+      builder: (context, _) {
+        final content = SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const WorkspaceHeading(
+                title: 'Mi perfil',
+                description:
+                    'Personaliza cómo apareces y administra tu cuenta.',
               ),
-              title: Text(
-                'Mi perfil',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              const SizedBox(height: 16),
+              _buildProfileDataCard(colors, palette),
+              const SizedBox(height: 10),
+              WorkspacePanel(
+                title: 'Apariencia',
                 children: [
-                  _buildAppearanceCard(colorScheme, appColors),
-                  const SizedBox(height: 20),
-                  _buildProfileDataCard(colorScheme, appColors),
-                  if(widget.core case final repo?) VisibleProfile(repository:repo),
-                  const SizedBox(height: 20),
-                  _buildChangePasswordCard(colorScheme, appColors),
-                  const SizedBox(height: 20),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.email_outlined),
-                    label: const Text('Correo de contacto'),
-                    onPressed: () => Navigator.push(
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Modo oscuro',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    value: ThemeScope.of(context).isDark,
+                    onChanged: (enabled) => ThemeScope.of(
+                      context,
+                    ).setThemeMode(enabled ? ThemeMode.dark : ThemeMode.light),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              WorkspacePanel(
+                title: 'Cuenta',
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Cambiar contraseña',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute<void>(
                         builder: (_) =>
-                            ContactEmailScreen(repository: widget.repository),
+                            ChangePasswordScreen(repository: widget.repository),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  _buildConnectionsCard(colorScheme, appColors),
-                  const SizedBox(height: 20),
-                  _buildSessionCard(colorScheme, appColors),
-                  const SizedBox(height: 32),
+                  const Divider(height: 1),
+                  _accountSection(
+                    'Vinculación con Google',
+                    _buildConnections(),
+                  ),
+                  const Divider(height: 1),
+                  _accountSection(
+                    'Sesión',
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FilledButton(
+                        onPressed: _showLogoutConfirmation,
+                        child: const Text('Cerrar sesión'),
+                      ),
+                    ),
+                    initiallyExpanded: !widget.embedded,
+                  ),
                 ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ================= TARJETA 0: APARIENCIA Y ACCESIBILIDAD =================
-  Widget _buildAppearanceCard(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    final themeController = ThemeScope.of(context);
-    final isDark = themeController.isDark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: _cardDecoration(colorScheme, appColors),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Apariencia',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              secondary: Icon(
-                isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-                color: colorScheme.primary,
-              ),
-              title: Text(
-                'Modo oscuro',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              subtitle: Text(
-                isDark ? 'Activado' : 'Desactivado (modo claro)',
-                style: TextStyle(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-              value: isDark,
-              activeThumbColor: colorScheme.onPrimary,
-              activeTrackColor: colorScheme.primary,
-              inactiveThumbColor: colorScheme.outline,
-              inactiveTrackColor: appColors.highlight,
-              onChanged: (enabled) {
-                themeController.setThemeMode(
-                  enabled ? ThemeMode.dark : ThemeMode.light,
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ================= TARJETA 1: DATOS DEL PERFIL =================
-  Widget _buildProfileDataCard(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: _cardDecoration(colorScheme, appColors),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Datos del perfil',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Avatar Actual
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: appColors.selectedItem,
-              border: Border.all(color: colorScheme.primary, width: 1.5),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              _avatars
-                  .firstWhere((avatar) => avatar.$1 == _selectedAvatar,
-                      orElse: () => _avatars.first)
-                  .$3,
-              style: TextStyle(
-                color: colorScheme.primary,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Campo Nombre
-          _buildFieldLabel('Nombre', colorScheme),
-          TextFormField(
-            controller: _nameController,
-            enabled: _model.profile != null && !_model.profileBusy,
-            cursorColor: colorScheme.primary,
-            style: TextStyle(color: colorScheme.onSurface),
-            decoration: _inputDecoration(),
-          ),
-          const SizedBox(height: 20),
-
-          // Selección de Avatar
-          _buildFieldLabel('Foto de perfil', colorScheme),
-          Text(
-            'Elige una del paquete.',
-            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: List.generate(
-              _avatars.length,
-              (index) => _buildAvatarOption(index, colorScheme, appColors),
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          // Botones Guardar/Descartar
-          Row(
-            children: [
-              ElevatedButton(
-                onPressed: _model.profileBusy ? null : _model.profile == null ? _loadProfile : _saveProfile,
-                style: _primaryButtonStyle(colorScheme),
-                child: Text(_model.profile == null && !_model.profileBusy ? 'Volver a cargar' : 'Guardar perfil'),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: _model.profileBusy || _model.profile == null
-                    ? null
-                    : () => setState(_restoreProfileFields),
-                style: _secondaryButtonStyle(colorScheme),
-                child: const Text('Descartar'),
               ),
             ],
           ),
-          if (_model.profileBusy) const LinearProgressIndicator(),
-          if (_model.profileMessage != null) Text(_model.profileMessage!),
-        ],
-      ),
+        );
+        return PopScope(
+          canPop: !_model.connectionsBusy,
+          child: AbsorbPointer(
+            absorbing: _model.connectionsBusy,
+            child: widget.embedded
+                ? content
+                : Scaffold(appBar: AppBar(), body: content),
+          ),
+        );
+      },
     );
   }
 
-  // ================= TARJETA 2: CAMBIAR CONTRASEÑA =================
-  Widget _buildChangePasswordCard(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: _cardDecoration(colorScheme, appColors),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Cambiar contraseña',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
+  Widget _accountSection(
+    String title,
+    Widget child, {
+    bool initiallyExpanded = false,
+  }) => ExpansionTile(
+    key: PageStorageKey(title),
+    initiallyExpanded: initiallyExpanded,
+    tilePadding: EdgeInsets.zero,
+    childrenPadding: const EdgeInsets.only(bottom: 10),
+    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+    shape: const Border(),
+    collapsedShape: const Border(),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+    children: [child],
+  );
+
+  Widget _buildProfileDataCard(ColorScheme colors, AppThemeColors palette) {
+    final contact = _contact.contact;
+    final email = contact?.verified == true
+        ? contact?.email
+        : contact?.pending ?? contact?.email;
+    final emailText =
+        email ??
+        switch ((_contact.busy, contact == null)) {
+          (true, true) => 'Consultando correo…',
+          (false, true) => 'No se pudo consultar el correo.',
+          _ => 'Sin correo de contacto',
+        };
+
+    return WorkspacePanel(
+      title: 'Datos del perfil',
+      children: [
+        Row(
+          children: [
+            ProfileAvatar(radius: 26, avatarId: _selectedAvatar),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!_editingProfile)
+                    Text(
+                      _model.profile?.displayName ?? 'Sin nombre',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  Text(
+                    emailText,
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                  if (email != null && contact?.verified == false)
+                    Text(
+                      'Pendiente de verificar',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (_editingProfile) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nameController,
+            enabled: !_model.profileBusy,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              labelText: 'Nombre',
+              fillColor: Theme.of(context).scaffoldBackgroundColor,
             ),
           ),
-          const SizedBox(height: 20),
-
-          _buildFieldLabel('Contraseña actual', colorScheme),
-          _buildPasswordField(
-            _currentPasswordController,
-            _obscureCurrentPwd,
-            () => setState(() => _obscureCurrentPwd = !_obscureCurrentPwd),
-            colorScheme,
-          ),
-          const SizedBox(height: 16),
-
-          _buildFieldLabel('Nueva contraseña', colorScheme),
-          _buildPasswordField(
-            _newPasswordController,
-            _obscureNewPwd,
-            () => setState(() => _obscureNewPwd = !_obscureNewPwd),
-            colorScheme,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'De 8 a 128 caracteres, con mayúscula, minúscula, número y símbolo.',
-            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
-          ),
-          const SizedBox(height: 16),
-
-          _buildFieldLabel('Confirmar nueva contraseña', colorScheme),
-          _buildPasswordField(
-            _confirmPasswordController,
-            _obscureConfirmPwd,
-            () => setState(() => _obscureConfirmPwd = !_obscureConfirmPwd),
-            colorScheme,
-          ),
-          const SizedBox(height: 32),
-
-          if (_model.passwordError != null)
-            Text(
-              _model.passwordError!,
-              style: TextStyle(color: colorScheme.error),
-            ),
-          OutlinedButton(
-            onPressed: _model.changingPassword
-                ? null
-                : () async {
-                    final result = await _model.changePassword(
-                      _currentPasswordController.text,
-                      _newPasswordController.text,
-                      _confirmPasswordController.text,
-                    );
-                    if (!mounted || result == PasswordChangeResult.failed)
-                      return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          result == PasswordChangeResult.changed
-                              ? 'Contraseña actualizada. Inicia sesión con tu nueva contraseña.'
-                              : 'Tu sesión venció. Vuelve a iniciar sesión.',
-                        ),
-                      ),
-                    );
-
-                  },
-            style: _secondaryButtonStyle(colorScheme),
-            child: Text(
-              _model.changingPassword
-                  ? 'Actualizando…'
-                  : 'Actualizar contraseña',
-            ),
+          const SizedBox(height: 14),
+          Text('Foto de perfil', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (var index = 0; index < profileAvatarOptions.length; index++)
+                _buildAvatarOption(index, colors, palette),
+            ],
           ),
         ],
-      ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (_editingProfile) ...[
+              FilledButton(
+                onPressed: _model.profileBusy ? null : _saveProfile,
+                child: const Text('Guardar perfil'),
+              ),
+              OutlinedButton(
+                onPressed: _model.profileBusy ? null : () => _setEditing(false),
+                child: const Text('Descartar'),
+              ),
+            ] else ...[
+              FilledButton(
+                onPressed: _model.profileBusy
+                    ? null
+                    : (_model.profile == null
+                          ? _loadProfile
+                          : () => _setEditing(true)),
+                child: Text(
+                  _model.profile == null && !_model.profileBusy
+                      ? 'Volver a cargar'
+                      : 'Editar perfil',
+                ),
+              ),
+              if (contact?.verified == false)
+                OutlinedButton(
+                  onPressed: _openContactEmail,
+                  child: const Text('Verificar correo'),
+                )
+              else if (contact == null && !_contact.busy)
+                OutlinedButton(
+                  onPressed: _contact.load,
+                  child: const Text('Reintentar correo'),
+                ),
+            ],
+          ],
+        ),
+        if (_model.profileBusy) const LinearProgressIndicator(),
+        if (_model.profileMessage case final message?) Text(message),
+      ],
     );
   }
 
-  // ================= TARJETA 3: SESIÓN =================
-  Widget _buildConnectionsCard(ColorScheme colors, AppThemeColors appColors) {
+  Widget _buildConnections() {
     final connection = _model.connection;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: _cardDecoration(colors, appColors),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_model.connectionsLoaded)
           Text(
-            'Conexiones',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: colors.onSurface,
-            ),
+            connection == null
+                ? 'Google sin vincular'
+                : 'Google vinculado${connection.email == null ? '' : ' · ${connection.email}'}',
           ),
-          if (_model.connectionsLoaded)
-            Text(
-              connection == null
-                  ? 'Google sin vincular'
-                  : 'Google vinculado${connection.email == null ? '' : ' · ${connection.email}'}',
-            ),
-          TextButton(
-            onPressed: _model.connectionsBusy ? null : _model.loadConnections,
-            child: const Text('Consultar conexiones'),
-          ),
-          if (_model.needsPassword)
-            TextField(
-              controller: _linkPassword,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Contraseña de Sonimbus',
-              ),
-            ),
-          if (_model.connectionsLoaded && connection == null)
-            OutlinedButton(
-              onPressed: _model.connectionsBusy
-                  ? null
-                  : () {
-                      final password = _linkPassword.text;
-                      _linkPassword.clear();
-                      _model.linkGoogle(password: password);
-                    },
-              child: Text(
-                _model.needsPassword
-                    ? 'Confirmar y vincular Google'
-                    : 'Vincular Google',
-              ),
-            ),
-          if (_model.connectionsBusy) const LinearProgressIndicator(),
-          if (_model.connectionMessage != null) Text(_model.connectionMessage!),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSessionCard(ColorScheme colorScheme, AppThemeColors appColors) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colorScheme.outline,
-          style: BorderStyle.solid,
-          width: 1.5,
+        TextButton(
+          onPressed: _model.connectionsBusy ? null : _model.loadConnections,
+          child: const Text('Consultar vinculación'),
         ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Sesión',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Sales de Sonimbus en este equipo.',
-                  style: TextStyle(
-                    color: colorScheme.onSurfaceVariant,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
+        if (_model.needsPassword)
+          TextField(
+            controller: _linkPassword,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Contraseña de Sonimbus',
             ),
           ),
-          const SizedBox(width: 16),
-          ElevatedButton(
-            onPressed: _showLogoutConfirmation,
-            style: _primaryButtonStyle(colorScheme),
-            child: const Text('Cerrar sesión'),
+        if (_model.connectionsLoaded && connection == null)
+          OutlinedButton(
+            onPressed: _model.connectionsBusy
+                ? null
+                : () {
+                    final password = _linkPassword.text;
+                    _linkPassword.clear();
+                    _model.linkGoogle(password: password);
+                  },
+            child: Text(
+              _model.needsPassword
+                  ? 'Confirmar y vincular Google'
+                  : 'Vincular Google',
+            ),
           ),
-        ],
-      ),
-    );
-  }
-
-  // ================= COMPONENTES REUTILIZABLES =================
-
-  BoxDecoration _cardDecoration(
-    ColorScheme colorScheme,
-    AppThemeColors appColors,
-  ) {
-    return BoxDecoration(
-      color: colorScheme.surface,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: appColors.divider),
-    );
-  }
-
-  Widget _buildFieldLabel(String text, ColorScheme colorScheme) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontWeight: FontWeight.w700,
-          fontSize: 13,
-          color: colorScheme.onSurface,
-        ),
-      ),
+        if (_model.connectionsBusy) const LinearProgressIndicator(),
+        if (_model.connectionMessage != null) Text(_model.connectionMessage!),
+      ],
     );
   }
 
@@ -610,86 +442,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ColorScheme colorScheme,
     AppThemeColors appColors,
   ) {
-    final avatar = _avatars[index];
+    final avatar = profileAvatarOptions[index];
     final isSelected = _selectedAvatar == avatar.$1;
     return Semantics(
       button: true,
       selected: isSelected,
       label: avatar.$2,
-      child: GestureDetector(
-        onTap: _model.profileBusy || _model.profile == null
-            ? null
-            : () => setState(() => _selectedAvatar = avatar.$1),
-        child: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: isSelected ? appColors.selectedItem : appColors.highlight,
-            border: Border.all(
-              color: isSelected ? colorScheme.primary : colorScheme.outline,
-              width: isSelected ? 2.5 : 1,
+      child: Tooltip(
+        message: avatar.$2,
+        excludeFromSemantics: true,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: _model.profileBusy || _model.profile == null
+              ? null
+              : () => setState(() => _selectedAvatar = avatar.$1),
+          child: Ink(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isSelected ? appColors.selectedItem : appColors.highlight,
+              border: Border.all(
+                color: isSelected ? colorScheme.primary : colorScheme.outline,
+                width: isSelected ? 2.5 : 1,
+              ),
             ),
+            child: Center(child: Text(avatar.$3)),
           ),
-          alignment: Alignment.center,
-          child: Text(avatar.$3),
         ),
       ),
-    );
-  }
-
-  Widget _buildPasswordField(
-    TextEditingController controller,
-    bool isObscured,
-    VoidCallback onToggle,
-    ColorScheme colorScheme,
-  ) {
-    return TextFormField(
-      controller: controller,
-      enabled: !_model.changingPassword,
-      obscureText: isObscured,
-      cursorColor: colorScheme.primary,
-      style: TextStyle(color: colorScheme.onSurface),
-      decoration: _inputDecoration().copyWith(
-        suffixIcon: IconButton(
-          tooltip: isObscured ? 'Mostrar contraseña' : 'Ocultar contraseña',
-          icon: Icon(
-            isObscured
-                ? Icons.visibility_off_outlined
-                : Icons.visibility_outlined,
-            color: colorScheme.onSurfaceVariant,
-            size: 20,
-          ),
-          onPressed: onToggle,
-        ),
-      ),
-    );
-  }
-
-  InputDecoration _inputDecoration() {
-    return const InputDecoration(
-      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    );
-  }
-
-  ButtonStyle _primaryButtonStyle(ColorScheme colorScheme) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: colorScheme.primary,
-      foregroundColor: colorScheme.onPrimary,
-      elevation: 0,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-    );
-  }
-
-  ButtonStyle _secondaryButtonStyle(ColorScheme colorScheme) {
-    return OutlinedButton.styleFrom(
-      foregroundColor: colorScheme.onSurface,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      side: BorderSide(color: colorScheme.outline),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
     );
   }
 }

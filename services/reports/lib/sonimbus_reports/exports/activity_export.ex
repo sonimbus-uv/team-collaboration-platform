@@ -1,6 +1,8 @@
 defmodule SonimbusReports.ActivityExport do
   @moduledoc "Renders participation and task status snapshots in CSV and PDF."
 
+  alias SonimbusReports.ExportDate
+
   @rows_per_page 34
   @statuses [
     {"pending", "Pendientes"},
@@ -12,7 +14,7 @@ defmodule SonimbusReports.ActivityExport do
     table = table(kind, report)
 
     metadata_columns = ~w(start_date end_date time_zone coverage observed_from observed_until)
-    metadata = Enum.map(metadata_columns, &report[&1])
+    metadata = Enum.map(metadata_columns, &metadata_value(report, &1))
 
     csv =
       [
@@ -44,7 +46,8 @@ defmodule SonimbusReports.ActivityExport do
     members =
       Enum.map(report["members"], fn member ->
         counts = participation_counts(member)
-        {["member", member["user_id"] | counts], [member["user_id"] | counts]}
+        name = member_name(member)
+        {["member", safe_csv_name(name) | counts], [pdf_name(name) | counts]}
       end)
 
     unattributed = report["unattributed_messages"]
@@ -52,7 +55,7 @@ defmodule SonimbusReports.ActivityExport do
 
     %{
       title: "Reporte de participación",
-      columns: ~w(row_type user_id messages tasks_created task_status_changes),
+      columns: ~w(row_type member_name messages tasks_created task_status_changes),
       headings: ["Miembro", "Mensajes", "Creaciones", "Cambios de estado"],
       positions: [48, 262, 345, 430],
       rows:
@@ -85,6 +88,57 @@ defmodule SonimbusReports.ActivityExport do
     [counts["messages"], counts["tasks_created"], counts["task_status_changes"]]
   end
 
+  defp member_name(%{"display_name" => name}) when is_binary(name) do
+    if String.trim(name) == "", do: "Miembro sin nombre", else: name
+  end
+
+  defp member_name(_member), do: "Miembro sin nombre"
+
+  defp safe_csv_name(name) do
+    if String.starts_with?(String.trim_leading(name), ["=", "+", "-", "@"]) or
+         String.starts_with?(name, ["\t", "\r", "\n"]),
+       do: "'" <> name,
+       else: name
+  end
+
+  defp pdf_name(name) do
+    name = String.replace(name, ~r/\s+/u, " ")
+    font = Pdf.Fonts.get_internal_font("Helvetica")
+    width = &Pdf.Font.text_width(font, &1, 9, encoding_replacement_character: "?")
+
+    if width.(name) <= 202, do: name, else: abbreviate_name(name, width)
+  end
+
+  defp abbreviate_name(name, width) do
+    prefix =
+      name
+      |> String.graphemes()
+      |> Enum.reduce_while("", fn letter, prefix ->
+        next = prefix <> letter
+        if width.(next <> "…") <= 202, do: {:cont, next}, else: {:halt, prefix}
+      end)
+
+    prefix <> "…"
+  end
+
+  defp metadata_value(report, key)
+       when key in ["start_date", "end_date", "observed_from", "observed_until"],
+       do: ExportDate.format(report[key], report["time_zone"])
+
+  defp metadata_value(report, key), do: report[key]
+
+  defp draw_observation(document, %{"statuses" => _} = report) do
+    document
+    |> Pdf.text_at({48, 713}, "Todos los proyectos vigentes del grupo")
+    |> Pdf.text_at({48, 696}, "Corte: #{display(metadata_value(report, "end_date"))}")
+  end
+
+  defp draw_observation(document, report) do
+    document
+    |> Pdf.text_at({48, 713}, "Desde: #{display(metadata_value(report, "observed_from"))}")
+    |> Pdf.text_at({48, 696}, "Hasta: #{display(metadata_value(report, "observed_until"))}")
+  end
+
   defp csv_row(fields), do: [Enum.intersperse(Enum.map(fields, &csv_field/1), ","), "\r\n"]
 
   defp csv_field(value) do
@@ -113,11 +167,13 @@ defmodule SonimbusReports.ActivityExport do
       |> Pdf.set_font("Helvetica", 18)
       |> Pdf.text_at({48, 790}, table.title)
       |> Pdf.set_font("Helvetica", 11)
-      |> Pdf.text_at({48, 764}, "Periodo: #{report["start_date"]} a #{report["end_date"]}")
+      |> Pdf.text_at(
+        {48, 764},
+        "Periodo: #{metadata_value(report, "start_date")} a #{metadata_value(report, "end_date")}"
+      )
       |> Pdf.text_at({48, 747}, "Zona horaria: #{report["time_zone"]}")
       |> Pdf.text_at({48, 730}, "Cobertura: #{coverage(report["coverage"])}")
-      |> Pdf.text_at({48, 713}, "Desde: #{display(report["observed_from"])}")
-      |> Pdf.text_at({48, 696}, "Hasta: #{display(report["observed_until"])}")
+      |> draw_observation(report)
       |> Pdf.set_font("Helvetica", 9)
       |> draw_row(670, table.positions, table.headings)
 
@@ -131,7 +187,9 @@ defmodule SonimbusReports.ActivityExport do
   defp draw_row(document, y, positions, values) do
     positions
     |> Enum.zip(values)
-    |> Enum.reduce(document, fn {x, value}, page -> Pdf.text_at(page, {x, y}, display(value)) end)
+    |> Enum.reduce(document, fn {x, value}, page ->
+      Pdf.text_at(page, {x, y}, display(value), encoding_replacement_character: "?")
+    end)
   end
 
   defp coverage("none"), do: "Sin cobertura"

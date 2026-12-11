@@ -83,3 +83,48 @@ El APK usa ese mismo gateway para subir y descargar adjuntos, consultar los
 grupos y conectarse al chat por WebSocket. Si Core tiene otra entrada pública
 HTTPS, define también `CORE_BASE_URL` al compilar. Android abre el selector de
 documentos del sistema para adjuntar archivos y elegir dónde guardarlos.
+
+## Validación y diagnóstico
+
+Los formularios validan los datos antes de enviar una solicitud. Los ViewModels
+conservan los mensajes de dominio y traducen los fallos de conexión, formato y
+almacenamiento a mensajes de usuario. Los rechazos habituales, como un campo
+vacío o una contraseña incorrecta, se muestran como parte del flujo normal.
+
+Ante un fallo técnico, `AppErrors` registra la fecha UTC, la operación, el tipo,
+la referencia y hasta 60 marcos de la traza. El registro omite el texto de la
+excepción, los cuerpos de las solicitudes y las credenciales. Usa nombres de
+operación constantes, como `chat.send`, para mantener el registro libre de datos
+del usuario. El archivo rota alrededor de 256 KiB y conserva una copia previa.
+Los registros permanecen en el almacenamiento privado de la aplicación.
+
+En una compilación Android de depuración, la referencia que aparece en pantalla
+se puede buscar con ADB desde PowerShell:
+
+```powershell
+adb -s emulator-5554 shell run-as com.example.mobile cat files/sonimbus-errors.jsonl |
+  Select-String -SimpleMatch 'REFERENCIA'
+```
+
+Si el registro ya rotó, consulta `files/sonimbus-errors.jsonl.1`. El archivo se
+crea cuando se registra el primer fallo técnico. En compilaciones de producción
+sin depuración, Android restringe `run-as`.
+
+### Caídas de servicio
+
+| Fallo | Comportamiento en el móvil |
+| --- | --- |
+| Auth o pérdida de conexión con el gateway de Auth | Se borra la sesión local, se cierran las pantallas protegidas y se pide iniciar sesión de nuevo. |
+| Core | La consulta de grupos o canales muestra un error y permite reintentar. El chat intenta reconectarse. |
+| Files | La descarga o carga muestra un error. Se puede volver a intentar desde el archivo o el mensaje. |
+| Reports | La consulta ofrece **Reintentar**. Una exportación fallida puede volver a solicitarse. |
+
+Con una sesión abierta, el cliente consulta `/health` de Auth cada 15 segundos y
+al volver a la app. Cada consulta tiene un límite de 5 segundos. Si un servicio
+distinto de Auth falla, la sesión sigue abierta mientras Auth responda.
+
+Para reproducir las caídas de forma aislada, ejecuta `flutter test --no-pub
+test/service_outages_test.dart`. La prueba inicia un gateway local, simula las
+respuestas de cada servicio y cierra el socket para probar la caída completa.
+`test/widget_test.dart` comprueba el aviso y la eliminación de la navegación
+protegida al cerrar la sesión.

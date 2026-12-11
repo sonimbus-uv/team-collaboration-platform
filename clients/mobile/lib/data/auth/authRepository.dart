@@ -3,9 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../utilities/app_errors.dart';
 import 'authApiClient.dart';
 import 'googleSignIn.dart';
 import 'registrationAttempt.dart';
+
+enum SessionEndReason { ended, authUnavailable }
 
 /// Share one instance across the app so refresh-token rotation is serialized.
 class AuthRepository {
@@ -14,6 +17,7 @@ class AuthRepository {
     FlutterSecureStorage storage = const FlutterSecureStorage(),
     DateTime Function()? clock,
     GoogleBrowser googleBrowser = openGoogleBrowser,
+    this.availabilityInterval,
   }) : _google = GoogleSignInFlow(_api, googleBrowser),
        _storage = storage,
        _now = clock ?? DateTime.now;
@@ -25,8 +29,9 @@ class AuthRepository {
   final GoogleSignInFlow _google;
   final FlutterSecureStorage _storage;
   final DateTime Function() _now;
+  final Duration? availabilityInterval;
   Future<void> _pending = Future.value();
-  late final _ended = StreamController<void>.broadcast(
+  late final _ended = StreamController<SessionEndReason>.broadcast(
     onListen: () {
       if (_session case final session?) _watchDeadline(session);
     },
@@ -35,8 +40,10 @@ class AuthRepository {
   final _changes = StreamController<AuthSession?>.broadcast(sync: true);
   Stream<AuthSession?> get sessionChanges => _changes.stream;
 
-  Stream<void> get sessionEnded => _ended.stream;
+  Stream<SessionEndReason> get sessionEnded => _ended.stream;
   Timer? _deadline;
+  Timer? _availabilityTimer;
+  bool _checkingAvailability = false;
   AuthSession? _session;
 
   // Only rotate the credential that was actually rejected. Another request
@@ -49,6 +56,7 @@ class AuthRepository {
 
   void dispose() {
     _deadline?.cancel();
+    _availabilityTimer?.cancel();
     _changes.close();
     _ended.close();
   }
@@ -87,7 +95,9 @@ class AuthRepository {
         try {
           return await action(session.accessToken);
         } on LoginException catch (error) {
-          if (error.statusCode == 401 &&
+          if (error.unavailable) {
+            await _clearSession(SessionEndReason.authUnavailable);
+          } else if (error.statusCode == 401 &&
               error.problem == '/problems/invalid-access-token') {
             await _clearSession();
           }
@@ -194,13 +204,20 @@ class AuthRepository {
     await _clearSession();
   });
 
-  Future<void> _clearSession() async {
-    if (!_changes.isClosed) _changes.add(null);
+  Future<void> _clearSession([
+    SessionEndReason reason = SessionEndReason.ended,
+  ]) async {
     _session = null;
     _accessExpiresAt = null;
     _deadline?.cancel();
-    await _storage.delete(key: _key);
-    if (!_ended.isClosed) _ended.add(null);
+    _availabilityTimer?.cancel();
+    _availabilityTimer = null;
+    if (!_changes.isClosed) _changes.add(null);
+    try {
+      await _storage.delete(key: _key);
+    } finally {
+      if (!_ended.isClosed) _ended.add(reason);
+    }
   }
 
   Future<void> changePassword(String current, String replacement) =>
@@ -214,7 +231,11 @@ class AuthRepository {
         try {
           await _api.changePassword(session.accessToken, current, replacement);
         } on LoginException catch (error) {
-          if (error.statusCode == 401) await _clearSession();
+          if (error.unavailable) {
+            await _clearSession(SessionEndReason.authUnavailable);
+          } else if (error.statusCode == 401) {
+            await _clearSession();
+          }
           rethrow;
         }
         await _clearSession();
@@ -257,7 +278,11 @@ class AuthRepository {
               error.problem == '/problems/refresh-not-committed')) {
         await _storage.write(key: _key, value: token);
       } else {
-        await _clearSession();
+        await _clearSession(
+          error.unavailable
+              ? SessionEndReason.authUnavailable
+              : SessionEndReason.ended,
+        );
       }
       rethrow;
     }
@@ -269,7 +294,39 @@ class AuthRepository {
     _session = session;
     if (!_changes.isClosed) _changes.add(session);
     _watchDeadline(session);
+    final interval = availabilityInterval;
+    if (interval != null && !_ended.isClosed) {
+      _availabilityTimer ??= Timer.periodic(
+        interval,
+        (_) => checkAuthAvailability(),
+      );
+    }
     return session;
+  }
+
+  Future<void> checkAuthAvailability() async {
+    final session = _session;
+    if (session == null || _checkingAvailability || _ended.isClosed) return;
+    _checkingAvailability = true;
+    try {
+      await _api.checkAvailability();
+    } on LoginException catch (failure) {
+      if (failure.unavailable) {
+        try {
+          await _serialize(() async {
+            if (identical(_session, session) && !_ended.isClosed) {
+              await _clearSession(SessionEndReason.authUnavailable);
+            }
+          });
+        } catch (cleanupFailure, stack) {
+          AppErrors.record('auth.health-clear-session', cleanupFailure, stack);
+        }
+      }
+    } catch (failure, stack) {
+      AppErrors.record('auth.health', failure, stack);
+    } finally {
+      _checkingAvailability = false;
+    }
   }
 
   void _watchDeadline(AuthSession session) {

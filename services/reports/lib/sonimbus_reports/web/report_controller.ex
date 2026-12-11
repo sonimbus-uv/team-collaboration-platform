@@ -16,7 +16,7 @@ defmodule SonimbusReports.ReportController do
   def messages(conn, %{"group_id" => group_id}) do
     conn = prepare_query(conn)
 
-    with {:ok, group_id} <- authorize(conn, group_id),
+    with {:ok, {group_id, _account_id}} <- authorize(conn, group_id),
          {:ok, period} <- period(conn),
          {:ok, report} <- Messages.report(group_id, period) do
       conn
@@ -35,9 +35,10 @@ defmodule SonimbusReports.ReportController do
   defp query(conn, group_id, kind, report_module) do
     conn = prepare_query(conn)
 
-    with {:ok, group_id} <- authorize(conn, group_id),
+    with {:ok, {group_id, account_id}} <- authorize(conn, group_id),
          {:ok, period} <- period(conn),
          {:ok, report} <- report_module.report(group_id, period),
+         {:ok, report} <- enrich_report(report, account_id, group_id),
          {:ok, snapshot} <- ExportSnapshot.store(group_id, kind, report) do
       conn
       |> put_resp_header("x-report-snapshot", snapshot)
@@ -47,13 +48,24 @@ defmodule SonimbusReports.ReportController do
     end
   end
 
+  defp enrich_report(%{members: members} = report, account_id, group_id) do
+    ids = Enum.map(members, & &1.user_id)
+
+    with {:ok, names} <- Access.member_names(account_id, group_id, ids) do
+      {:ok,
+       %{report | members: Enum.map(members, &Map.put(&1, :display_name, names[&1.user_id]))}}
+    end
+  end
+
+  defp enrich_report(report, _account_id, _group_id), do: {:ok, report}
+
   def export_participation(conn, params),
     do: export_activity(conn, params, "participation", "participacion")
 
   def export_tasks(conn, params), do: export_activity(conn, params, "tasks", "tareas")
 
   defp export_activity(conn, %{"group_id" => group_id, "file_format" => format}, kind, filename) do
-    with {:ok, group_id} <- authorize(conn, group_id),
+    with {:ok, {group_id, _account_id}} <- authorize(conn, group_id),
          {:ok, snapshot} <- snapshot_header(conn),
          {:ok, report} <- ExportSnapshot.restore(group_id, kind, snapshot),
          {:ok, media_type, document} <- ActivityExport.render(kind, format, report) do
@@ -78,7 +90,7 @@ defmodule SonimbusReports.ReportController do
     do: Messages.validate_period(conn.query_params["start_date"], conn.query_params["end_date"])
 
   def export_messages(conn, %{"group_id" => group_id, "file_format" => format}) do
-    with {:ok, group_id} <- authorize(conn, group_id),
+    with {:ok, {group_id, _account_id}} <- authorize(conn, group_id),
          {:ok, snapshot} <- snapshot_header(conn),
          {:ok, report} <- MessageExport.restore(group_id, snapshot),
          {:ok, media_type, document} <- MessageExport.render(format, report) do
@@ -100,8 +112,8 @@ defmodule SonimbusReports.ReportController do
   defp authorize(conn, group_id) do
     with {:ok, token} <- bearer(conn),
          {:ok, group_id} <- group_uuid(group_id),
-         :ok <- Access.authorize(token, group_id) do
-      {:ok, group_id}
+         {:ok, account_id} <- Access.authorize(token, group_id) do
+      {:ok, {group_id, account_id}}
     end
   end
 

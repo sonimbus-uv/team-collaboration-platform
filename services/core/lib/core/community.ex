@@ -534,7 +534,8 @@ defmodule Core.Community do
       invitations =
         from(i in Invitation,
           where:
-            i.group_id == ^group.id and is_nil(i.revoked_at) and i.expires_at > ^now and
+            i.group_id == ^group.id and is_nil(i.revoked_at) and
+              (is_nil(i.expires_at) or i.expires_at > ^now) and
               (is_nil(i.max_uses) or i.uses < i.max_uses),
           order_by: [desc: i.created_at, asc: i.id]
         )
@@ -682,7 +683,8 @@ defmodule Core.Community do
     {count, _} =
       from(i in Invitation,
         where:
-          i.id == ^invitation_id and is_nil(i.revoked_at) and i.expires_at > ^now and
+          i.id == ^invitation_id and is_nil(i.revoked_at) and
+            (is_nil(i.expires_at) or i.expires_at > ^now) and
             (is_nil(i.max_uses) or i.uses < i.max_uses),
         select: i.id
       )

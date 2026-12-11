@@ -5,6 +5,9 @@ defmodule CoreWeb.ProjectControllerTest do
   import Ecto.Query
 
   alias Core.Community.Group
+  alias Core.Outbox.Event
+  alias Core.Projects
+  alias Core.Projects.Calendar
   alias Core.Projects.Project
   alias Core.Repo
 
@@ -30,13 +33,113 @@ defmodule CoreWeb.ProjectControllerTest do
   defp project_path(project), do: ~p"/api/v1/projects/#{project.id}"
   defp archive_path(project), do: ~p"/api/v1/projects/#{project.id}/archive"
 
+  describe "project lifecycle" do
+    test "manual finalization with unfinished tasks requires confirmation", ctx do
+      project = project_fixture(ctx.group, ctx.owner)
+      task_fixture(project, ctx.owner)
+      path = ~p"/api/v1/projects/#{project.id}/finalize"
+
+      assert %{"type" => "/problems/open-tasks"} =
+               json_response(post(ctx.admin_conn, path, %{}), 409)
+
+      assert %{"data" => %{"finalized_at" => finalized_at}} =
+               json_response(post(ctx.admin_conn, path, %{"confirm" => true}), 200)
+
+      assert is_binary(finalized_at)
+      assert %{"data" => []} = json_response(get(ctx.member_conn, projects_path(ctx)), 200)
+
+      project_id = project.id
+
+      assert %{"data" => [%{"id" => ^project_id}]} =
+               json_response(get(ctx.member_conn, projects_path(ctx) <> "?status=finalized"), 200)
+    end
+
+    test "deleted projects and tasks are inaccessible until restored under an available name",
+         ctx do
+      project = project_fixture(ctx.group, ctx.owner, %{"target_date" => Calendar.today!()})
+      task = task_fixture(project, ctx.owner)
+      project_id = project.id
+      restore = ~p"/api/v1/projects/#{project_id}/restore"
+
+      assert response(delete(ctx.admin_conn, project_path(project)), 204) == ""
+      assert response(get(ctx.member_conn, project_path(project)), 404)
+      assert response(get(ctx.member_conn, ~p"/api/v1/projects/#{project_id}/tasks"), 404)
+      assert response(get(ctx.member_conn, ~p"/api/v1/tasks/#{task.id}"), 404)
+      assert response(get(ctx.member_conn, projects_path(ctx) <> "?status=trash"), 403)
+
+      assert %{"data" => [%{"id" => ^project_id, "deleted_at" => deleted_at}]} =
+               json_response(get(ctx.admin_conn, projects_path(ctx) <> "?status=trash"), 200)
+
+      assert is_binary(deleted_at)
+      project_fixture(ctx.group, ctx.owner, %{"name" => project.name})
+
+      assert %{"type" => "/problems/conflict"} =
+               json_response(post(ctx.admin_conn, restore, %{}), 409)
+
+      assert %{
+               "data" => %{
+                 "id" => ^project_id,
+                 "name" => "Proyecto restaurado",
+                 "target_date" => nil,
+                 "finalized_at" => nil,
+                 "deleted_at" => nil
+               }
+             } =
+               json_response(
+                 post(ctx.admin_conn, restore, %{"name" => "Proyecto restaurado"}),
+                 200
+               )
+
+      assert %{"data" => [%{"id" => task_id}]} =
+               json_response(get(ctx.member_conn, ~p"/api/v1/projects/#{project_id}/tasks"), 200)
+
+      assert task_id == task.id
+      assert ["created", "deleted", "restored"] == reporting_operations(task.id)
+    end
+
+    test "automatic finalization starts after the target date and emits a single transition",
+         ctx do
+      today = Calendar.today!()
+      overdue = project_fixture(ctx.group, ctx.owner, %{"name" => "Vencido"})
+      overdue |> Ecto.Changeset.change(target_date: Date.add(today, -1)) |> Repo.update!()
+
+      due_today =
+        project_fixture(ctx.group, ctx.owner, %{
+          "name" => "Vence hoy",
+          "target_date" => today
+        })
+
+      task = task_fixture(overdue, ctx.owner)
+      overdue_id = overdue.id
+
+      assert [{^overdue_id, {:ok, %Project{archived_at: %DateTime{}}}}] =
+               Projects.finalize_due_projects(today, 100)
+
+      assert Repo.get!(Project, due_today.id).archived_at == nil
+      assert Projects.finalize_due_projects(today, 100) == []
+      assert ["created", "archived"] == reporting_operations(task.id)
+    end
+  end
+
+  defp reporting_operations(task_id) do
+    Repo.all(
+      from event in Event,
+        where: event.type == "task.reporting_updated",
+        where: fragment("?->>'task_id'", event.payload) == ^task_id,
+        order_by: event.occurred_at,
+        select: fragment("?->>'operation'", event.payload)
+    )
+  end
+
   describe "POST /groups/:id/projects" do
     test "the admin creates a project with optional fields", ctx do
+      target_date = Calendar.today!() |> Date.to_iso8601()
+
       conn =
         post(ctx.admin_conn, projects_path(ctx), %{
           "name" => "  Sitio web ",
           "description" => "Rediseño",
-          "target_date" => "2026-12-20"
+          "target_date" => target_date
         })
 
       owner = ctx.owner
@@ -46,7 +149,7 @@ defmodule CoreWeb.ProjectControllerTest do
                "data" => %{
                  "name" => "Sitio web",
                  "description" => "Rediseño",
-                 "target_date" => "2026-12-20",
+                 "target_date" => ^target_date,
                  "group_id" => ^group_id,
                  "created_by" => ^owner,
                  "archived_at" => nil
@@ -57,6 +160,22 @@ defmodule CoreWeb.ProjectControllerTest do
     test "only the target date and description are optional", ctx do
       conn = post(ctx.admin_conn, projects_path(ctx), %{"name" => "Mínimo"})
       assert %{"data" => %{"description" => nil, "target_date" => nil}} = json_response(conn, 201)
+    end
+
+    test "rejects a new past target date on create and update", ctx do
+      yesterday = Calendar.today!() |> Date.add(-1) |> Date.to_iso8601()
+
+      conn =
+        post(ctx.admin_conn, projects_path(ctx), %{"name" => "Pasado", "target_date" => yesterday})
+
+      assert %{"errors" => %{"target_date" => ["must be today or later"]}} =
+               json_response(conn, 422)
+
+      project = project_fixture(ctx.group, ctx.owner)
+      conn = patch(ctx.admin_conn, project_path(project), %{"target_date" => yesterday})
+
+      assert %{"errors" => %{"target_date" => ["must be today or later"]}} =
+               json_response(conn, 422)
     end
 
     test "invalid data is a validation error", ctx do
@@ -170,19 +289,20 @@ defmodule CoreWeb.ProjectControllerTest do
   describe "PATCH /projects/:id" do
     test "the admin changes the data", ctx do
       project = project_fixture(ctx.group, ctx.owner)
+      target_date = Calendar.today!() |> Date.add(1) |> Date.to_iso8601()
 
       conn =
         patch(ctx.admin_conn, project_path(project), %{
           "name" => "Renombrado",
           "description" => "Nueva",
-          "target_date" => "2027-01-15"
+          "target_date" => target_date
         })
 
       assert %{
                "data" => %{
                  "name" => "Renombrado",
                  "description" => "Nueva",
-                 "target_date" => "2027-01-15"
+                 "target_date" => ^target_date
                }
              } = json_response(conn, 200)
 

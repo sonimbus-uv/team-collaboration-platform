@@ -96,7 +96,7 @@ La AR02 (entregada el 20 sep 2026) se revisó el 30 sep y se ajustó con las dec
 | CU-10 Invitaciones | Administrador y moderador | Administrador y moderador (la revisión del 30 sep lo limitaba al administrador) | Equipo, 2026-10-07 |
 | CU-21 Traducir | Automática, según el idioma del sistema operativo | A petición del miembro, eligiendo el idioma | Revisión 30 sep; equipo, 2026-10-07 |
 | CU-25 Proyectos | Lo gestiona el administrador; cualquier miembro consulta | Igual, más el aviso al archivar con tareas abiertas | Unión de ambas versiones |
-| CU-26 Tareas | Crear y modificar | Crear, modificar y **eliminar** (creador o administrador) | Revisión 30 sep |
+| CU-26 Tareas | Crear y modificar | Cualquier miembro puede crear. El responsable o un administrador puede editar. Solo un administrador puede eliminar. | Revisión 11 dic |
 | CU-27 Asignar tarea | Cualquier miembro con permiso | **Solo el administrador** | Revisión 30 sep; equipo, 2026-10-07 |
 | CU-28 Estado de tarea | Cualquier miembro con permiso | **El responsable o el administrador**; se puede reabrir; se notifica al creador | Revisión 30 sep; equipo, 2026-10-07 |
 | Estados de tarea | Pendiente, en progreso, terminada | Pendiente, En progreso, **Completada** | Revisión 30 sep |

@@ -166,7 +166,7 @@ defmodule Core.CommunityTest do
     test "valida el formato del nombre", %{owner: owner, group: group} do
       assert {:error, changeset} =
                Community.create_channel(group.id, owner, %{
-                 "name" => "Con Espacios",
+                 "name" => "Nombre_no_permitido",
                  "type" => "text"
                })
 

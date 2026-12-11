@@ -9,15 +9,17 @@ defmodule Core.Concurrency.TaskRaceTest do
     group = track(group_fixture(owner))
     members = for _ <- 1..5, do: user_id()
     Enum.each(members, &member_fixture(group, &1, :member))
+    admins = for _ <- members, do: user_id()
+    Enum.each(admins, &member_fixture(group, &1, :admin))
     project = project_fixture(group, owner)
     task = task_fixture(project, owner)
-    %{owner: owner, members: members, task: task}
+    %{owner: owner, members: members, editors: [owner | admins], task: task}
   end
 
   test "many updates with the same version: one wins, the rest get the current task", ctx do
     results =
       race(
-        for {user, i} <- Enum.with_index([ctx.owner | ctx.members]) do
+        for {user, i} <- Enum.with_index(ctx.editors) do
           fn -> Tasks.update_task(ctx.task.id, user, %{"version" => 1, "title" => "T#{i}"}) end
         end
       )
@@ -54,7 +56,7 @@ defmodule Core.Concurrency.TaskRaceTest do
   end
 
   test "retrying on conflict loses no update", ctx do
-    users = [ctx.owner | ctx.members]
+    users = ctx.editors
 
     update_with_retry = fn user, i ->
       Stream.repeatedly(fn ->

@@ -541,6 +541,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "Nombre visible del miembro, cuando está disponible."
+          },
           "messages": {
             "type": "integer",
             "minimum": 0

@@ -73,7 +73,7 @@ con `CHECK`. Propuesta inicial: `group.manage`, `roles.manage`, `channels.manage
 |---|---|---|
 | `id` | uuid | PK |
 | `group_id` | uuid | NOT NULL, FK → `groups.id` |
-| `name` | text | NOT NULL, 1–80, `^[a-z0-9-]+$` |
+| `name` | text | NOT NULL, 1–80, letras latinas, dígitos, espacios, guiones y paréntesis |
 | `description` | text | NULL, ≤ 500 |
 | `type` | channel_type | NOT NULL |
 | `min_role` | group_role | NOT NULL, por defecto `member` |

@@ -1,3 +1,6 @@
+import '../../utilities/app_errors.dart';
+import '../../utilities/emailValidation.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/auth/authApiClient.dart';
@@ -16,8 +19,12 @@ class LoginViewModel extends ChangeNotifier {
 
   Future<bool> login(String email, String password) async {
     if (isLoading) return false;
-    if (email.trim().isEmpty || password.isEmpty) {
-      errorMessage = 'Todos los campos son obligatorios';
+    final address = email.trim();
+    final validation =
+        emailError(address) ??
+        (password.trim().isEmpty ? 'Escribe tu contraseña.' : null);
+    if (validation != null) {
+      errorMessage = validation;
       notifyListeners();
       return false;
     }
@@ -44,7 +51,9 @@ class LoginViewModel extends ChangeNotifier {
     } on LoginException catch (error) {
       canVerifyAccount =
           !google && error.reason == LoginFailure.invalidCredentials;
-      errorMessage = google
+      errorMessage = error.unavailable
+          ? 'El servicio de acceso no está disponible. Comprueba tu conexión e inténtalo de nuevo.'
+          : google
           ? googleSignInError(error)
           : switch (error.reason) {
               LoginFailure.invalidCredentials =>
@@ -54,10 +63,16 @@ class LoginViewModel extends ChangeNotifier {
                 'Demasiados intentos. Inténtalo más tarde.',
               _ => 'El servicio de acceso no está disponible',
             };
-    } on Exception catch (error) {
-      errorMessage = google
-          ? googleSignInError(error)
-          : 'No se pudo completar el inicio de sesión';
+    } on GoogleSignInException catch (error, stack) {
+      AppErrors.record('auth.google', error, stack);
+      errorMessage = googleSignInError(error);
+    } catch (error, stack) {
+      errorMessage = AppErrors.message(
+        'auth.login',
+        error,
+        stack,
+        'No se pudo completar el inicio de sesión.',
+      );
     } finally {
       isLoading = false;
       if (!_disposed) notifyListeners();

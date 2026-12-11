@@ -1,7 +1,6 @@
 defmodule Core.Tasks do
   import Ecto.Query
 
-  alias Core.Authorization
   alias Core.Community.{Group, Member}
   alias Core.Projects
   alias Core.Projects.{Project, Task}
@@ -22,10 +21,10 @@ defmodule Core.Tasks do
     with {:ok, _project, group, _role} <- Projects.fetch_for_member(project_id, user_id),
          {:ok, task} <-
            TaskReporting.transact(group.id, fn stream ->
-             with {:ok, project, current_group, _role} <-
+             with {:ok, project, current_group, role} <-
                     Projects.fetch_for_member(project_id, user_id),
                   :ok <- require_writable(project, current_group),
-                  {:ok, task} <- insert_task(project, user_id, attrs),
+                  {:ok, task} <- insert_task(project, user_id, role, attrs),
                   :ok <- record_change(stream, task, user_id, :created) do
                {:ok, task}
              end
@@ -35,8 +34,10 @@ defmodule Core.Tasks do
     end
   end
 
-  defp insert_task(project, user_id, attrs) do
-    %Task{project_id: project.id}
+  defp insert_task(project, user_id, role, attrs) do
+    assignee_id = if role == :admin, do: nil, else: user_id
+
+    %Task{project_id: project.id, assignee_id: assignee_id}
     |> Task.create_changeset(Map.take(attrs, ["title", "description", "due_date"]), user_id)
     |> Repo.insert()
   end
@@ -48,8 +49,9 @@ defmodule Core.Tasks do
   end
 
   def update_task(task_id, user_id, attrs) do
-    mutate_task(task_id, user_id, fn _stream, task, group, _role ->
-      with {:ok, version} <- cast_version(attrs),
+    mutate_task(task_id, user_id, fn _stream, task, group, role ->
+      with :ok <- require_assignee_or_admin(task, user_id, role),
+           {:ok, version} <- cast_version(attrs),
            changeset =
              Task.update_changeset(task, Map.take(attrs, ["title", "description", "due_date"])),
            :ok <- validate(changeset) do
@@ -60,7 +62,7 @@ defmodule Core.Tasks do
 
   def assign_task(task_id, user_id, attrs) do
     mutate_task(task_id, user_id, fn _stream, task, group, role ->
-      with :ok <- Authorization.authorize(group.id, role, :manage_projects),
+      with :ok <- require_admin(role),
            {:ok, version} <- cast_version(attrs),
            {:ok, assignee_id} <- cast_assignee(group.id, attrs) do
         changes = if task.assignee_id == assignee_id, do: %{}, else: %{assignee_id: assignee_id}
@@ -125,15 +127,17 @@ defmodule Core.Tasks do
   defp cast_status(_attrs), do: {:error, field_error(:status, "is invalid")}
 
   defp require_assignee_or_admin(%Task{assignee_id: user_id}, user_id, _role), do: :ok
-  defp require_assignee_or_admin(_task, _user_id, :admin), do: :ok
-  defp require_assignee_or_admin(_task, _user_id, _role), do: {:error, :forbidden}
+  defp require_assignee_or_admin(_task, _user_id, role), do: require_admin(role)
+
+  defp require_admin(:admin), do: :ok
+  defp require_admin(_role), do: {:error, :forbidden}
 
   def delete_task(task_id, user_id) do
     with {:ok, _task, _project, group, _role} <- fetch_for_member(task_id, user_id),
          {:ok, task} <-
            TaskReporting.transact(group.id, fn stream ->
              with {:ok, task, _current_group, role} <- fetch_writable_task(task_id, user_id),
-                  :ok <- require_creator_or_admin(task, user_id, role),
+                  :ok <- require_admin(role),
                   {1, _} <- Repo.delete_all(from t in Task, where: t.id == ^task.id),
                   :ok <-
                     record_change(stream, %{task | version: task.version + 1}, user_id, :deleted) do
@@ -222,7 +226,7 @@ defmodule Core.Tasks do
              on: g.id == p.group_id,
              join: m in Member,
              on: m.group_id == g.id and m.user_id == ^user_id,
-             where: t.id == ^task_id and is_nil(g.deleted_at),
+             where: t.id == ^task_id and is_nil(g.deleted_at) and is_nil(p.deleted_at),
              select: {t, p, g, m.role}
            )
            |> Repo.one() do
@@ -273,8 +277,4 @@ defmodule Core.Tasks do
 
   defp validate(%Ecto.Changeset{valid?: true}), do: :ok
   defp validate(%Ecto.Changeset{} = changeset), do: {:error, changeset}
-
-  defp require_creator_or_admin(%Task{created_by: user_id}, user_id, _role), do: :ok
-  defp require_creator_or_admin(_task, _user_id, :admin), do: :ok
-  defp require_creator_or_admin(_task, _user_id, _role), do: {:error, :forbidden}
 end

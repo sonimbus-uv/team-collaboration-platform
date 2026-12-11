@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/data/groups/groupRepository.dart';
 import 'package:mobile/ViewModels/groups/createGroupViewModel.dart';
 import 'package:mobile/ViewModels/groups/invitationPanelViewModel.dart';
 import 'package:mobile/ViewModels/groups/joinGroupViewModel.dart';
 import 'package:mobile/ViewModels/shell/mainMenuViewModel.dart';
+import 'package:mobile/ui/groups/invitation-panel.dart';
 
 class TestGroups extends Fake implements GroupRepository {
   final creation = Completer<Map<String, dynamic>>();
@@ -39,21 +42,21 @@ class TestGroups extends Fake implements GroupRepository {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> invitations(String id) async => [];
-  @override
   Future<Map<String, dynamic>> createInvitation(
-    String id,
-    int seconds,
-    int? uses,
-  ) async {
-    expect(uses, isNull);
-    expect(seconds, 86400);
-    return {'id': 'invite'};
-  }
-
-  @override
-  Future<void> revokeInvitation(String id, String invite) async {
-    expect(invite, 'invite');
+    String id, {
+    int? seconds,
+    int? maxUses,
+    bool neverExpires = false,
+  }) async {
+    expect(maxUses, isNull);
+    expect(seconds, isNull);
+    expect(neverExpires, isTrue);
+    return {
+      'id': 'invite',
+      'code': 'abc',
+      'expires_at': null,
+      'max_uses': null,
+    };
   }
 }
 
@@ -115,19 +118,46 @@ void main() {
     expect(model.canViewReports, isFalse);
     expect(await model.refreshReportAccess('b'), isFalse);
     await model.select('b');
-    repo.memberships = [{'id': 'b', 'role': 'member'}];
+    repo.memberships = [
+      {'id': 'b', 'role': 'member'},
+    ];
     expect(await model.refreshReportAccess('b'), isFalse);
     expect(model.canViewReports, isFalse);
   });
-  test('active invitations reflect creation and revocation', () async {
+  test('the invitation model exposes the permanent code', () async {
     final model = InvitationPanelViewModel(TestGroups(), 'g');
     addTearDown(model.dispose);
-    await model.load();
-    expect(model.items, isEmpty);
-    await model.create(86400, 0);
-    expect(model.items!.single['id'], 'invite');
-    await model.revoke('invite');
-    expect(model.items, isEmpty);
+    await model.create();
+    expect(model.generatedCode, 'abc');
+  });
+  testWidgets('mantener presionado el código lo copia sin abrir una lista', (
+    tester,
+  ) async {
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData')
+        copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: InviteCodeDialog(repository: TestGroups(), groupId: 'g'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Códigos activos'), findsNothing);
+    expect(find.text('Copiar código'), findsNothing);
+    await tester.tap(find.text('abc'));
+    expect(copied, isNull);
+    await tester.longPress(find.text('abc'));
+    await tester.pumpAndSettle();
+    expect(copied, 'abc');
+    expect(find.text('Código copiado.'), findsOneWidget);
   });
   test('an operation completing after disposal does not notify', () async {
     final repo = TestGroups();

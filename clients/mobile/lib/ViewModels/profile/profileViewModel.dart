@@ -1,3 +1,7 @@
+import '../../utilities/app_errors.dart';
+
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/auth/authRepository.dart';
@@ -15,12 +19,22 @@ class ProfileViewModel extends ChangeNotifier {
   bool _disposed = false;
   AuthProfile? profile;
   String? profileMessage;
+  Timer? _profileMessageTimer;
   bool profileBusy = false;
 
   Future<bool> loadProfile() => _runProfileAction(_repository.profile);
 
+  void clearProfileMessage() {
+    _profileMessageTimer?.cancel();
+    _profileMessageTimer = null;
+    if (profileMessage == null) return;
+    profileMessage = null;
+    notifyListeners();
+  }
+
   Future<bool> saveProfile(String input, String? avatar) async {
     if (profileBusy || profile == null) return false;
+    _profileMessageTimer?.cancel();
     final name = input.trim();
     if (name.isEmpty || name.runes.length > 100) {
       profileMessage = 'Escribe un nombre de 1 a 100 caracteres.';
@@ -43,6 +57,7 @@ class ProfileViewModel extends ChangeNotifier {
     String? success,
   }) async {
     if (profileBusy) return false;
+    _profileMessageTimer?.cancel();
     profileBusy = true;
     profileMessage = null;
     notifyListeners();
@@ -51,11 +66,22 @@ class ProfileViewModel extends ChangeNotifier {
       if (_disposed) return false;
       this.profile = profile;
       profileMessage = success;
+      if (success != null) {
+        _profileMessageTimer = Timer(
+          const Duration(seconds: 4),
+          clearProfileMessage,
+        );
+      }
       return true;
-    } on Exception {
-      profileMessage = success == null
-          ? 'No se pudo cargar el perfil.'
-          : 'No se pudo guardar el perfil.';
+    } catch (failure, stack) {
+      profileMessage = AppErrors.message(
+        'profile.load-or-save',
+        failure,
+        stack,
+        success == null
+            ? 'No se pudo cargar el perfil.'
+            : 'No se pudo guardar el perfil.',
+      );
       return false;
     } finally {
       profileBusy = false;
@@ -98,7 +124,8 @@ class ProfileViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       await action();
-    } on GoogleSignInException catch (e) {
+    } on GoogleSignInException catch (e, stack) {
+      AppErrors.record('profile.google', e, stack);
       connectionMessage = e.message;
     } on LoginException catch (e) {
       if (e.problem == '/problems/reauthentication-required')
@@ -125,9 +152,13 @@ class ProfileViewModel extends ChangeNotifier {
           'Demasiados intentos. Inténtalo más tarde.',
         _ => 'No se pudo completar la solicitud. Consulta tus conexiones e inténtalo de nuevo.',
       };
-    } on Exception {
-      connectionMessage =
-          'No se pudo completar la solicitud. Inténtalo de nuevo.';
+    } catch (failure, stack) {
+      connectionMessage = AppErrors.message(
+        'profile.google',
+        failure,
+        stack,
+        'No se pudo completar la vinculación con Google.',
+      );
     } finally {
       connectionsBusy = false;
       if (!_disposed) notifyListeners();
@@ -143,8 +174,12 @@ class ProfileViewModel extends ChangeNotifier {
     String confirmation,
   ) async {
     if (changingPassword || isLoggingOut) return PasswordChangeResult.failed;
-    if (current.isEmpty || replacement.isEmpty || confirmation.isEmpty) {
-      passwordError = 'Completa los tres campos.';
+    if (current.trim().isEmpty) {
+      passwordError = 'Escribe la contraseña actual.';
+    } else if (replacement.trim().isEmpty) {
+      passwordError = 'Escribe la nueva contraseña.';
+    } else if (confirmation.trim().isEmpty) {
+      passwordError = 'Confirma la nueva contraseña.';
     } else if (replacement != confirmation) {
       passwordError = 'Las contraseñas no coinciden.';
     } else if (current == replacement) {
@@ -176,8 +211,13 @@ class ProfileViewModel extends ChangeNotifier {
             'Demasiados intentos. Inténtalo más tarde.',
           _ => 'No se pudo confirmar el cambio. Comprueba tu conexión e inténtalo de nuevo.',
         };
-      } on Exception {
-        passwordError = 'No se pudo completar el cambio de contraseña.';
+      } catch (failure, stack) {
+        passwordError = AppErrors.message(
+          'profile.password',
+          failure,
+          stack,
+          'No se pudo completar el cambio de contraseña.',
+        );
       } finally {
         changingPassword = false;
         if (!_disposed) notifyListeners();
@@ -202,8 +242,13 @@ class ProfileViewModel extends ChangeNotifier {
     try {
       await _repository.logout();
       return true;
-    } on Exception {
-      logoutError = 'No se pudo cerrar la sesión. Inténtalo de nuevo.';
+    } catch (failure, stack) {
+      logoutError = AppErrors.message(
+        'auth.logout',
+        failure,
+        stack,
+        'No se pudo cerrar la sesión. Inténtalo de nuevo.',
+      );
       return false;
     } finally {
       isLoggingOut = false;
@@ -214,6 +259,7 @@ class ProfileViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _profileMessageTimer?.cancel();
     super.dispose();
   }
 }

@@ -2,6 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'dart:convert';
+
 import 'package:mobile/data/auth/authApiClient.dart';
 import 'package:mobile/data/auth/authRepository.dart';
 import 'package:mobile/main.dart';
@@ -10,11 +16,11 @@ class _Repository extends Fake implements AuthRepository {
   final response = Completer<AuthSession>();
   int calls = 0;
   int logoutCalls = 0;
-  final ended = StreamController<void>.broadcast();
+  final ended = StreamController<SessionEndReason>.broadcast();
   @override
   Stream<AuthSession?> get sessionChanges => const Stream.empty();
   @override
-  Stream<void> get sessionEnded => ended.stream;
+  Stream<SessionEndReason> get sessionEnded => ended.stream;
   AuthSession? restored;
 
   @override
@@ -24,9 +30,13 @@ class _Repository extends Fake implements AuthRepository {
   Future<AuthProfile> profile() async => (displayName: 'Ana', avatarId: 'sun');
 
   @override
+  Future<ContactEmail> contactEmail() async =>
+      (email: null, verified: false, pending: null);
+
+  @override
   Future<void> logout() async {
     logoutCalls++;
-    ended.add(null);
+    ended.add(SessionEndReason.ended);
   }
 
   @override
@@ -39,15 +49,66 @@ class _Repository extends Fake implements AuthRepository {
 }
 
 void main() {
-  testWidgets('opens the main screen when a saved session is restored', (tester) async {
-    final repository = _Repository()..restored = AuthSession(
-      accessToken: 'access',
-      refreshToken: 'refresh',
-      accessExpiresIn: const Duration(minutes: 1),
-      sessionExpiresAt: DateTime.utc(2030),
-      sessionId: 'session',
-      accountId: 'account',
+  testWidgets('an Auth outage clears protected navigation and shows why', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var checks = 0;
+    final client = MockClient((request) async {
+      if (request.url.path == '/health') {
+        expect(request.headers['Authorization'], isNull);
+        checks++;
+        return http.Response('', 502);
+      }
+      return http.Response(
+        jsonEncode({
+          'access_token': 'access',
+          'refresh_token': 'refresh',
+          'token_type': 'Bearer',
+          'access_expires_in': 900,
+          'session_expires_at': DateTime.now()
+              .toUtc()
+              .add(const Duration(hours: 1))
+              .toIso8601String(),
+          'sid': 'session',
+          'account_id': 'account',
+        }),
+        200,
+      );
+    });
+    final repository = AuthRepository(
+      AuthApiClient(baseUrl: Uri.https('example.test'), client: client),
     );
+    addTearDown(client.close);
+    addTearDown(repository.dispose);
+    await repository.login(email: 'persona@example.test', password: 'example');
+    await tester.pumpWidget(SonimbusApp(authRepository: repository));
+    await tester.pumpAndSettle();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushNamed('/profile');
+    await tester.pumpAndSettle();
+    expect(navigator.canPop(), isTrue);
+    await repository.checkAuthAvailability();
+    await tester.pumpAndSettle();
+    expect(checks, 1);
+    expect(find.textContaining('Se cerró tu sesión'), findsOneWidget);
+    expect(navigator.canPop(), isFalse);
+    expect(await repository.restoreSession(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('opens the main screen when a saved session is restored', (
+    tester,
+  ) async {
+    final repository = _Repository()
+      ..restored = AuthSession(
+        accessToken: 'access',
+        refreshToken: 'refresh',
+        accessExpiresIn: const Duration(minutes: 1),
+        sessionExpiresAt: DateTime.utc(2030),
+        sessionId: 'session',
+        accountId: 'account',
+      );
     await tester.pumpWidget(SonimbusApp(authRepository: repository));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ElevatedButton, 'Iniciar sesión'), findsNothing);
@@ -92,7 +153,7 @@ void main() {
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pump();
-      expect(find.text('Todos los campos son obligatorios'), findsOneWidget);
+      expect(find.text('Escribe tu correo electrónico.'), findsOneWidget);
       await tester.enterText(
         find.byType(TextFormField).first,
         ' user@example.com ',

@@ -5,7 +5,7 @@ defmodule CoreWeb.ReportsAccess do
 
   require Logger
 
-  alias Core.Community
+  alias Core.{Community, Profiles}
 
   plug Plug.RequestId
   plug :match
@@ -16,7 +16,7 @@ defmodule CoreWeb.ReportsAccess do
 
   post "/internal/v1/groups/check-access" do
     case parse_request(conn.body_params) do
-      {:ok, user_id, group_id} -> respond(conn, group_access(user_id, group_id))
+      {:ok, user_id, group_id, action} -> respond(conn, group_access(user_id, group_id, action))
       :error -> respond(conn, {:error, :invalid_request})
     end
   end
@@ -51,22 +51,38 @@ defmodule CoreWeb.ReportsAccess do
     end
   end
 
-  defp parse_request(%{"user_id" => user_id, "group_id" => group_id, "action" => "view_reports"})
+  defp parse_request(%{"user_id" => user_id, "group_id" => group_id} = params)
        when is_binary(user_id) and byte_size(user_id) == 36 and is_binary(group_id) and
               byte_size(group_id) == 36 do
     with {:ok, user_id} <- Ecto.UUID.cast(user_id),
-         {:ok, group_id} <- Ecto.UUID.cast(group_id) do
-      {:ok, user_id, group_id}
+         {:ok, group_id} <- Ecto.UUID.cast(group_id),
+         {:ok, action} <- parse_action(params) do
+      {:ok, user_id, group_id, action}
     end
   end
 
   defp parse_request(_params), do: :error
 
-  defp group_access(user_id, group_id) do
+  defp parse_action(%{"action" => "view_reports"}), do: {:ok, :view_reports}
+
+  defp parse_action(%{"action" => "report_member_names", "member_ids" => ids})
+       when is_list(ids) and length(ids) in 1..40 do
+    ids
+    |> Enum.reduce_while({:ok, []}, fn id, {:ok, members} ->
+      case Ecto.UUID.cast(id) do
+        {:ok, uuid} when is_binary(id) and byte_size(id) == 36 -> {:cont, {:ok, [uuid | members]}}
+        _ -> {:halt, :error}
+      end
+    end)
+  end
+
+  defp parse_action(_params), do: :error
+
+  defp group_access(user_id, group_id, action) do
     case Community.get_group_for_member(group_id, user_id) do
-      {:ok, _group, :admin} -> {:ok, true}
-      {:ok, _group, _role} -> {:ok, false}
-      {:error, :not_found} -> {:ok, false}
+      {:ok, _group, :admin} -> {:ok, allowed_response(action)}
+      {:ok, _group, _role} -> {:ok, %{allowed: false}}
+      {:error, :not_found} -> {:ok, %{allowed: false}}
     end
   rescue
     error in [DBConnection.ConnectionError, Postgrex.Error] ->
@@ -74,7 +90,10 @@ defmodule CoreWeb.ReportsAccess do
       {:error, :unavailable}
   end
 
-  defp respond(conn, {:ok, allowed}), do: json(conn, 200, %{allowed: allowed})
+  defp allowed_response(:view_reports), do: %{allowed: true}
+  defp allowed_response(ids), do: %{allowed: true, member_names: Profiles.display_names(ids)}
+
+  defp respond(conn, {:ok, result}), do: json(conn, 200, result)
   defp respond(conn, {:error, :invalid_request}), do: json(conn, 400, %{error: "invalid-request"})
   defp respond(conn, {:error, :unauthorized}), do: json(conn, 401, %{error: "unauthorized"})
   defp respond(conn, {:error, :not_found}), do: json(conn, 404, %{error: "not-found"})

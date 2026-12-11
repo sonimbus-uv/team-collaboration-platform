@@ -118,17 +118,34 @@
     -fx-font-size: 14px;
 }
 
-.logo-placeholder {
-    -fx-min-width: 56;
-    -fx-min-height: 56;
-    -fx-max-width: 56;
-    -fx-max-height: 56;
-    -fx-alignment: center;
-    -fx-background-color: -sn-primary;
-    -fx-background-radius: 14;
-    -fx-text-fill: -sn-on-primary;
-    -fx-font-size: 13px;
-    -fx-font-weight: bold;
+.auth-logo-frame {
+    -fx-min-width: 0;
+    -fx-max-width: 218;
+    -fx-padding: 4;
+    -fx-background-color: linear-gradient(to bottom right, -sn-accent-soft, -sn-surface);
+    -fx-background-radius: 18;
+    -fx-border-color: -sn-divider;
+    -fx-border-radius: 18;
+    -fx-effect: dropshadow(gaussian, rgba(71, 46, 109, 0.16), 12, 0, 0, 3);
+}
+
+.theme-dark .auth-logo-frame {
+    -fx-effect: dropshadow(gaussian, rgba(10, 8, 18, 0.55), 14, 0, 0, 4);
+}
+
+.auth-logo {
+    -fx-min-width: 0;
+    -fx-pref-width: 208;
+    -fx-max-width: 208;
+    -fx-pref-height: 110;
+    -fx-background-image: url("../images/Sonimbus-image-light.jpeg");
+    -fx-background-position: center;
+    -fx-background-repeat: no-repeat;
+    -fx-background-size: 120% auto;
+}
+
+.theme-dark .auth-logo {
+    -fx-background-image: url("../images/Sonimbus-image-dark.jpeg");
 }
 
 .envelope-icon {
@@ -550,20 +567,17 @@
     -fx-border-width: 2;
 }
 
-.channel-list,
-.channel-list > .virtual-flow > .clipped-container > .sheet {
-    -fx-background-color: transparent;
-    -fx-background-insets: 0;
-    -fx-padding: 0;
-}
-
-.channel-list .list-cell {
+.channel-row {
     -fx-background-color: transparent;
     -fx-background-radius: 8;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 3;
     -fx-text-fill: -sn-sidebar-muted;
     -fx-font-size: 18px;
-    -fx-padding: 0 12;
+    -fx-padding: 8 10;
     -fx-graphic-text-gap: 10;
+    -fx-alignment: center-left;
+    -fx-cursor: hand;
 }
 
 .sidebar-channel-icon {
@@ -577,18 +591,15 @@
     -fx-font-weight: bold;
 }
 
-.channel-list .list-cell:empty {
-    -fx-background-color: transparent;
-}
-
-.channel-list .list-cell:filled:hover {
+.channel-row:hover {
     -fx-background-color: -sn-sidebar-hover;
 }
 
-.channel-list:focused .list-cell:focused {
+.channel-row:focused {
     -fx-border-color: -sn-accent;
     -fx-border-width: 2;
     -fx-border-radius: 6;
+    -fx-padding: 6 8 6 11;
 }
 
 .nav-item {
@@ -2345,12 +2356,15 @@
     -fx-font-weight: bold;
 }
 
-.channel-list .list-cell:filled:selected {
+.channel-row:selected {
     -fx-background-color: -sn-sidebar-selected;
     -fx-text-fill: -sn-text;
     -fx-font-weight: bold;
     -fx-border-color: -sn-accent;
-    -fx-border-width: 0 0 0 3;
+}
+
+.channel-row:selected:focused {
+    -fx-border-color: -sn-primary;
 }
 
 .nav-item.selected {

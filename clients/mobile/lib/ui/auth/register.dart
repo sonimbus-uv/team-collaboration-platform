@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../ViewModels/auth/registerViewModel.dart';
 import '../../data/auth/authRepository.dart';
+import 'sonimbus_logo.dart';
 import 'verify-account.dart';
 import '../theme/app-theme-extension.dart';
 import '../theme/theme-scope.dart';
@@ -129,27 +130,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Logo
-                              Align(
-                                alignment: Alignment.center,
-                                child: Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.primary,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '[Logo]',
-                                    style: TextStyle(
-                                      color: colorScheme.onPrimary,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                              const SonimbusLogo(),
                               const SizedBox(height: 24),
 
                               Text(

@@ -1,3 +1,5 @@
+import '../../utilities/app_errors.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -17,6 +19,10 @@ class LoginException implements Exception {
   final LoginFailure reason;
   final int? statusCode;
   final String? problem;
+
+  bool get unavailable =>
+      reason == LoginFailure.connection ||
+      (statusCode != null && statusCode! >= 500);
 }
 
 class AuthSession {
@@ -73,6 +79,14 @@ class AuthApiClient {
 
   final Uri _baseUrl;
   final http.Client _client;
+
+  Future<void> checkAvailability() async {
+    await _checked(
+      _client.get(_baseUrl.resolve('/health')),
+      200,
+      timeout: const Duration(seconds: 5),
+    );
+  }
 
   String get sessionStorageKey =>
       'sonimbus.auth.refresh.v2.${base64Url.encode(utf8.encode(_baseUrl.origin))}';
@@ -144,8 +158,8 @@ class AuthApiClient {
     );
     try {
       return AuthSession.fromJson(_json(response));
-    } on FormatException {
-      throw const LoginException(LoginFailure.invalidResponse);
+    } on FormatException catch (failure, stack) {
+      _invalidResponse(failure, stack);
     }
   }
 
@@ -264,8 +278,8 @@ class AuthApiClient {
     final response = await _post(action, payload, 200);
     try {
       return AuthSession.fromJson(jsonDecode(utf8.decode(response.bodyBytes)));
-    } on FormatException {
-      throw const LoginException(LoginFailure.invalidResponse);
+    } on FormatException catch (failure, stack) {
+      _invalidResponse(failure, stack);
     }
   }
 
@@ -284,11 +298,19 @@ class AuthApiClient {
     attempt.email,
   );
 
+  Never _invalidResponse(FormatException failure, StackTrace stack) {
+    AppErrors.record('auth.decode', failure, stack);
+    Error.throwWithStackTrace(
+      const LoginException(LoginFailure.invalidResponse),
+      stack,
+    );
+  }
+
   Object? _json(http.Response response) {
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
-    } on FormatException {
-      throw const LoginException(LoginFailure.invalidResponse);
+    } on FormatException catch (failure, stack) {
+      _invalidResponse(failure, stack);
     }
   }
 
@@ -382,8 +404,10 @@ class AuthApiClient {
   }
 
   AuthProfile _profile(http.Response response) => switch (_json(response)) {
-    {'display_name': String? name, 'avatar_id': String? avatar} =>
-      (displayName: name, avatarId: avatar),
+    {'display_name': String? name, 'avatar_id': String? avatar} => (
+      displayName: name,
+      avatarId: avatar,
+    ),
     _ => throw const LoginException(LoginFailure.invalidResponse),
   };
 
@@ -414,13 +438,16 @@ class AuthApiClient {
     Future<http.Response> request,
     int expectedStatus, {
     int? alternateStatus,
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     final http.Response response;
     try {
-      response = await request.timeout(const Duration(seconds: 15));
-    } on http.ClientException {
+      response = await request.timeout(timeout);
+    } on http.ClientException catch (failure, stack) {
+      AppErrors.record('auth.http', failure, stack);
       throw const LoginException(LoginFailure.connection);
-    } on TimeoutException {
+    } on TimeoutException catch (failure, stack) {
+      AppErrors.record('auth.http', failure, stack);
       throw const LoginException(LoginFailure.connection);
     }
     if (response.statusCode != expectedStatus &&
@@ -433,6 +460,13 @@ class AuthApiClient {
           problem = type;
       } on FormatException {
         // The gateway may return a response without a JSON problem document.
+      }
+      if (response.statusCode >= 500) {
+        AppErrors.record(
+          'auth.http-response',
+          LoginException(LoginFailure.server, statusCode: response.statusCode),
+          StackTrace.current,
+        );
       }
       throw LoginException(
         response.statusCode == 401
