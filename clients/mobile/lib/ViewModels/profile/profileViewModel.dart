@@ -117,6 +117,10 @@ class ProfileViewModel extends ChangeNotifier {
           'La vinculación entra en conflicto con otra cuenta.',
         '/problems/invalid-access-token' =>
           'Tu sesión ha vencido. Vuelve a iniciar sesión.',
+        '/problems/account-not-allowed' =>
+          'Tu cuenta no está habilitada para vincular Google.',
+        '/problems/invalid-google-credentials' =>
+          'Auth no pudo confirmar tu identidad con Google. Inicia un nuevo intento.',
         _ when e.statusCode == 429 =>
           'Demasiados intentos. Inténtalo más tarde.',
         _ => 'No se pudo completar la solicitud. Consulta tus conexiones e inténtalo de nuevo.',
