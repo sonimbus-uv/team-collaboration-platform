@@ -35,6 +35,7 @@ import mx.uv.sonimbus.desktop.data.core.Group;
 import mx.uv.sonimbus.desktop.ui.common.AlertBox;
 import mx.uv.sonimbus.desktop.ui.common.BackgroundTasks;
 import mx.uv.sonimbus.desktop.ui.common.CoreMessages;
+import mx.uv.sonimbus.desktop.ui.common.Dialogs;
 import mx.uv.sonimbus.desktop.ui.common.TextFormDialogController;
 import mx.uv.sonimbus.desktop.ui.navigation.Navigable;
 import mx.uv.sonimbus.desktop.ui.navigation.Parameterized;
@@ -209,6 +210,29 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
 
     @FXML
     private void onLeaveGroup() {
+        if (leaveGroupButton.isDisabled() || !Dialogs.confirm(settingsPane, "Abandonar grupo",
+                "Dejarás de ver «" + currentGroup.name() + "». Tus mensajes permanecerán.", "Abandonar")) {
+            return;
+        }
+        String groupId = currentGroup.id();
+        startGeneral();
+        tasks.run(() -> {
+            core.leaveGroup(groupId);
+            return groupId;
+        }, params.groupDeleted(), error -> {
+            if (!closed) {
+                showGeneralError(error);
+                if (isLastAdmin(error)) {
+                    showGeneralNotice(AlertBox.Kind.ERROR,
+                            "Eres el único administrador. Transfiere el rol a otro miembro o elimina el grupo.");
+                }
+            }
+        });
+    }
+
+    private static boolean isLastAdmin(Throwable error) {
+        return error instanceof ApiException api
+                && api.problemType().filter("/problems/last-admin"::equals).isPresent();
     }
 
     @FXML
@@ -352,6 +376,7 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
         discardButton.setDisable(!writable || !hasGeneralChanges());
         AlertBox.setShown(dangerZoneBox, admin);
         deleteGroupButton.setDisable(!available || !admin);
+        leaveGroupButton.setDisable(!available);
         deleteConfirmField.setDisable(!available);
         cancelDeleteButton.setDisable(generalBusy);
         confirmDeleteButton.setDisable(!available || !admin
@@ -525,9 +550,7 @@ public class GroupSettingsController implements Navigable, Parameterized<GroupSe
             return;
         }
         setBusy(false);
-        boolean lastAdmin = error instanceof ApiException api
-                && api.problemType().filter("/problems/last-admin"::equals).isPresent();
-        AlertBox.show(memberNoticeBox, memberNoticeIcon, memberNoticeLabel, AlertBox.Kind.ERROR, lastAdmin
+        AlertBox.show(memberNoticeBox, memberNoticeIcon, memberNoticeLabel, AlertBox.Kind.ERROR, isLastAdmin(error)
                 ? "El grupo debe conservar al menos un administrador." : CoreMessages.forError(error));
     }
 

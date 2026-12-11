@@ -131,6 +131,10 @@ class CoreApiTest {
         assertEquals("DELETE", requestMethod);
         assertEquals("/api/v1/groups/g1", requestPath);
         assertEquals("{\"name\":\"Equipo\"}", requestBody);
+
+        api.leaveGroup("g1");
+        assertEquals("DELETE", requestMethod);
+        assertEquals("/api/v1/groups/g1/members/me", requestPath);
     }
 
     @Test
