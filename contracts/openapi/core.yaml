@@ -1650,7 +1650,10 @@ components:
         target_date:
           type: [string, "null"]
           format: date
-          description: Fecha objetivo opcional. Debe ser hoy o posterior en la zona horaria de Reports.
+          description: >-
+            Fecha objetivo opcional. No puede ser anterior a hoy en la zona horaria de Reports:
+            Core finaliza el proyecto automáticamente al llegar esa fecha. Una fecha pasada responde 422
+            con el error `target_date` «must be today or later: the project is finalized automatically after the target date».
     UpdateProject:
       type: object
       minProperties: 1
@@ -1661,7 +1664,9 @@ components:
         target_date:
           type: [string, "null"]
           format: date
-          description: Si cambia, debe ser hoy o posterior en la zona horaria de Reports. null borra la fecha.
+          description: >-
+            Si cambia, no puede ser anterior a hoy en la zona horaria de Reports (422 con el error
+            `target_date` «must be today or later: the project is finalized automatically after the target date»). null borra la fecha.
     Project:
       type: object
       required: [id, group_id, name, created_by, created_at]
@@ -1693,7 +1698,9 @@ components:
         due_date:
           type: [string, "null"]
           format: date
-          description: Fecha límite opcional. Debe ser hoy o posterior en la zona horaria de Reports.
+          description: >-
+            Fecha límite opcional. Admite fechas pasadas: la tarea queda vencida. Los clientes piden
+            confirmación antes de enviarla.
     UpdateTask:
       type: object
       required: [version]
@@ -1705,7 +1712,9 @@ components:
         due_date:
           type: [string, "null"]
           format: date
-          description: Si cambia, debe ser hoy o posterior en la zona horaria de Reports. null borra la fecha.
+          description: >-
+            Admite fechas pasadas: la tarea queda vencida. Los clientes piden confirmación antes de
+            enviarla. null borra la fecha.
     Task:
       type: object
       required: [id, project_id, title, status, version, created_by, created_at, updated_at]

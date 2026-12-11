@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/auth/authApiClient.dart';
 import '../../data/auth/authRepository.dart';
 import '../../data/auth/googleSignIn.dart';
+import '../../data/auth/registrationAttempt.dart';
 
 class LoginViewModel extends ChangeNotifier {
   LoginViewModel(this._repository);
@@ -13,6 +14,7 @@ class LoginViewModel extends ChangeNotifier {
   final AuthRepository _repository;
   bool isLoading = false;
   String? errorMessage;
+  bool canVerifyAccount = false;
   bool _disposed = false;
 
   Future<bool> login(String email, String password) async {
@@ -41,11 +43,14 @@ class LoginViewModel extends ChangeNotifier {
     if (isLoading) return false;
     isLoading = true;
     errorMessage = null;
+    canVerifyAccount = false;
     notifyListeners();
     try {
       await submit();
       return true;
     } on LoginException catch (error) {
+      canVerifyAccount =
+          !google && error.reason == LoginFailure.invalidCredentials;
       errorMessage = error.unavailable
           ? 'El servicio de acceso no está disponible. Comprueba tu conexión e inténtalo de nuevo.'
           : google
@@ -74,6 +79,9 @@ class LoginViewModel extends ChangeNotifier {
     }
     return false;
   }
+
+  Future<RegistrationAttempt?> pendingVerification(String email) =>
+      _repository.pendingVerification(email);
 
   @override
   void dispose() {
