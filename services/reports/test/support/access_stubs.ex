@@ -36,4 +36,11 @@ defmodule SonimbusReports.TestPermissions do
       "55555555-5555-4555-8555-555555555555" -> {:error, :unavailable}
     end
   end
+
+  @impl true
+  def member_names(account_id, group_id, ids) do
+    with :ok <- check(account_id, group_id) do
+      {:ok, Map.new(ids, &{&1, "Ana López"})}
+    end
+  end
 end

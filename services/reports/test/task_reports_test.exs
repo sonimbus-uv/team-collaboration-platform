@@ -55,6 +55,15 @@ defmodule SonimbusReports.TaskReportsTest do
     assert {:ok, %{total: 1, statuses: %{"done" => 1}}} =
              Tasks.report(ctx.group, period("2026-11-22"), @now)
 
+    assert {:ok, :recorded} =
+             Tasks.ingest(change(ctx, updated, 4, "restored", "done", "2026-11-23T08:00:00Z"))
+
+    assert {:ok, %{total: 1, statuses: %{"done" => 1}}} =
+             Tasks.report(ctx.group, period("2026-11-22"), @now)
+
+    assert {:ok, %{total: 2, statuses: %{"done" => 2}}} =
+             Tasks.report(ctx.group, period("2026-11-23"), @now)
+
     assert {:ok, %{coverage: :none, statuses: nil}} =
              Tasks.report(ctx.group, period("2026-11-24"), @now)
   end

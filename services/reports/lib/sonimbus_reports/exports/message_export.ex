@@ -1,6 +1,8 @@
 defmodule SonimbusReports.MessageExport do
   @moduledoc "Signs the displayed report and renders its portable formats."
 
+  alias SonimbusReports.ExportDate
+
   @salt "message-report-export-v1"
   @max_age 900
 
@@ -48,38 +50,42 @@ defmodule SonimbusReports.MessageExport do
     Enum.join(
       [
         type,
-        date,
+        ExportDate.format(date, report.time_zone),
         coverage,
         count,
-        report.start_date,
-        report.end_date,
+        ExportDate.format(report.start_date, report.time_zone),
+        ExportDate.format(report.end_date, report.time_zone),
         report.time_zone,
-        timestamp(report.collection_started_at)
+        ExportDate.format(report.collection_started_at, report.time_zone)
       ],
       ","
     ) <> "\r\n"
   end
 
   defp pdf(report) do
+    start_date = ExportDate.format(report.start_date, report.time_zone)
+    end_date = ExportDate.format(report.end_date, report.time_zone)
+    collected_on = ExportDate.format(report.collection_started_at, report.time_zone)
+
     Pdf.build([size: :a4, compress: false], fn document ->
       document
       |> Pdf.set_info(title: "Reporte de mensajes")
       |> Pdf.set_font("Helvetica", 18)
       |> Pdf.text_at({48, 790}, "Reporte de mensajes")
       |> Pdf.set_font("Helvetica", 11)
-      |> Pdf.text_at({48, 764}, "Periodo: #{report.start_date} a #{report.end_date}")
+      |> Pdf.text_at({48, 764}, "Periodo: #{start_date} a #{end_date}")
       |> Pdf.text_at({48, 747}, "Zona horaria: #{report.time_zone}")
       |> Pdf.text_at(
         {48, 730},
-        "Inicio de recopilación: #{display(report.collection_started_at)}"
+        "Inicio de recopilación: #{display(collected_on)}"
       )
-      |> draw_days(report.days)
+      |> draw_days(report.days, report.time_zone)
       |> Pdf.text_at({48, 169}, "Total: #{display(report.total)}")
       |> Pdf.export()
     end)
   end
 
-  defp draw_days(document, days) do
+  defp draw_days(document, days, time_zone) do
     document = draw_row(document, 700, "Fecha", "Cobertura", "Mensajes")
 
     days
@@ -88,7 +94,7 @@ defmodule SonimbusReports.MessageExport do
       draw_row(
         page,
         681 - 16 * index,
-        Date.to_iso8601(day.date),
+        ExportDate.format(day.date, time_zone),
         coverage(day.coverage),
         display(day.count)
       )
@@ -107,9 +113,5 @@ defmodule SonimbusReports.MessageExport do
   defp coverage(:full), do: "Completa"
 
   defp display(nil), do: "Sin datos"
-  defp display(%DateTime{} = datetime), do: DateTime.to_iso8601(datetime)
   defp display(value), do: to_string(value)
-
-  defp timestamp(nil), do: ""
-  defp timestamp(datetime), do: DateTime.to_iso8601(datetime)
 end
