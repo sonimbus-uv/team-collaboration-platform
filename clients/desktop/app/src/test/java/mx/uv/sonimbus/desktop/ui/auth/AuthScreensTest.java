@@ -449,16 +449,10 @@ class AuthScreensTest {
         ListView<?> groups = robot.lookup("#groupsList").queryAs(ListView.class);
         Node groupPanel = node(robot, "#groupPanel");
         assertEquals(List.of(group), groups.getItems());
-        assertTrue(groups.getSelectionModel().isEmpty());
-        assertFalse(groupPanel.isVisible());
-        assertFalse(groupPanel.isManaged());
-        assertEquals("Selecciona un grupo para empezar", label(robot, "#emptyStateLabel").getText());
+        assertEquals(group, groups.getSelectionModel().getSelectedItem());
         verify(core).listGroups();
-        verify(core, never()).listChannels(any());
         verify(authApi).login(EMAIL, PASSWORD);
 
-        robot.interact(() -> groups.getSelectionModel().select(0));
-        WaitForAsyncUtils.waitForFxEvents();
         assertTrue(groupPanel.isVisible());
         assertTrue(groupPanel.isManaged());
         Label initials = label(robot, "#groupInitialsLabel");

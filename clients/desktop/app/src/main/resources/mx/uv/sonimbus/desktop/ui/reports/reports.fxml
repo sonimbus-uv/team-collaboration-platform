@@ -43,11 +43,13 @@
             <FlowPane hgap="10" vgap="8" minWidth="0" alignment="BOTTOM_LEFT" rowValignment="BOTTOM">
                 <VBox spacing="4">
                     <Label text="Desde" styleClass="filter-label"/>
-                    <DatePicker fx:id="startDatePicker" prefWidth="148" promptText="dd/mm/aaaa" accessibleText="Fecha de inicio"/>
+                    <DatePicker fx:id="startDatePicker" prefWidth="164" showWeekNumbers="false"
+                                promptText="dd/mm/aaaa" accessibleText="Fecha de inicio"/>
                 </VBox>
                 <VBox spacing="4">
                     <Label text="Hasta" styleClass="filter-label"/>
-                    <DatePicker fx:id="endDatePicker" prefWidth="148" promptText="dd/mm/aaaa" accessibleText="Fecha de fin"/>
+                    <DatePicker fx:id="endDatePicker" prefWidth="164" showWeekNumbers="false"
+                                promptText="dd/mm/aaaa" accessibleText="Fecha de fin"/>
                 </VBox>
                 <Button fx:id="queryButton" text="Consultar" defaultButton="true"
                         styleClass="button-primary, button-compact, action-with-field" onAction="#onQuery"/>
